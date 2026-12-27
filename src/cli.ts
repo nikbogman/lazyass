@@ -1,16 +1,20 @@
 #!/usr/bin/env bun
-import { spawn } from "node:child_process";
-import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { baseOf, branchOf, clearIndexLock, commitAll, discardNoise, git, gitTry, loadConfig } from "./git.ts";
 import { ROOT } from "./agents.ts";
 import { run } from "./run.ts";
-import { alive, exec, featureDir, home, killTree, load, lock, logPath, save, type State, step, worktreeDir } from "./state.ts";
+import { launch, pause, resume, steer, takeLock, userWords } from "./commands.ts";
+import { messageText, pauseFile, pending } from "./steer.ts";
+import { alive, exec, featureDir, home, load, logPath, type Recipe, RECIPES, save, type State, step, worktreeDir } from "./state.ts";
 
-const USAGE = `lazyass start [--name <short-name>] [--project <name|path>] [--context <text>] [--recipe quick|feature] <request words | ->
+const USAGE = `lazyass start [--name <short-name>] [--project <name|path>] [--context <text>] [--recipe ${RECIPES.join("|")}] <request words | ->
 lazyass status [name] [--wait]
+lazyass steer <name> [--wait] <words | ->
+lazyass pause <name> [--now]
+lazyass resume <name>
 lazyass cancel <name>
 lazyass install`;
 
@@ -45,10 +49,9 @@ async function start(args: string[]) {
     allowPositionals: true,
     options: { name: { type: "string" }, project: { type: "string" }, context: { type: "string" }, recipe: { type: "string" } },
   });
-  const forced = values.recipe;
-  if (forced !== undefined && forced !== "quick" && forced !== "feature") throw new Error(`No recipe "${forced}": quick or feature.`);
-  const words = positionals.join(" ") === "-" ? await Bun.stdin.text() : positionals.join(" ");
-  const request = words.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").trim();
+  const forced = values.recipe as Recipe | undefined;
+  if (forced !== undefined && !RECIPES.includes(forced)) throw new Error(`No recipe "${forced}": ${RECIPES.join(", ")}.`);
+  const request = await userWords(positionals);
   if (!request) throw new Error(`What should be done?\n${USAGE}`);
   const project = await projectRoot(values.project);
   const config = loadConfig(project);
@@ -89,14 +92,7 @@ async function start(args: string[]) {
     rmSync(featureDir(name), { recursive: true, force: true });
     throw e;
   }
-  const out = openSync(join(featureDir(name), "run.log"), "a");
-  spawn(process.execPath, [join(ROOT, "src", "cli.ts"), "run", name], {
-    cwd: featureDir(name),
-    detached: true,
-    stdio: ["ignore", out, out],
-    windowsHide: true,
-  }).unref();
-  closeSync(out);
+  launch(name);
   console.log(`[${name}] started in ${project}`);
 }
 
@@ -104,7 +100,11 @@ function summary(s: State): string {
   if (s.status === "done") return `[${s.name}] done: ${s.prUrl}`;
   if (s.status === "stuck") return `[${s.name}] stuck: ${s.reason!.split("\n")[0]}`;
   if (s.status === "cancelled") return `[${s.name}] cancelled`;
+  if (s.status === "waiting") return `[${s.name}] waiting for an answer: ${s.question!.replace(/\s+/g, " ")}`;
+  if (s.status === "paused") return `[${s.name}] paused by you, at: ${step(s)}`;
   if (!alive(s)) return `[${s.name}] dead: the run stopped unexpectedly. Continue with: lazyass run ${s.name}`;
+  if (s.limitUntil) return `[${s.name}] waiting for a usage limit, trying again ${new Date(s.limitUntil).toLocaleString()}: ${step(s)}`;
+  if (existsSync(pauseFile(s.name))) return `[${s.name}] pausing after this task: ${step(s)}`;
   return `[${s.name}] running: ${step(s)}`;
 }
 
@@ -112,6 +112,7 @@ const details = (s: State) =>
   [
     summary(s),
     s.status === "stuck" && s.reason,
+    ...pending(s).map((id) => `Message not handled yet: ${messageText(s.name, id)}`),
     s.why && `Recipe: ${s.why}`,
     s.prUrl && `Pull request: ${s.prUrl}`,
     `Project: ${s.project}`,
@@ -140,13 +141,7 @@ async function status(args: string[]) {
 
 async function cancel(args: string[]) {
   const name = existing(args[0]).name;
-  let held = lock(name, 0);
-  for (let i = 0; !held && i < 50; i++) {
-    const { pid } = existing(name);
-    if (pid) await killTree(pid); // the lock is held, so this pid is the live run
-    held = lock(name, 200);
-  }
-  if (!held) throw new Error(`[${name}] could not stop the run.`);
+  const held = await takeLock(name);
   try {
     const s = existing(name);
     if (s.status === "cancelled") return console.log(`[${name}] already cancelled.`);
@@ -168,7 +163,8 @@ async function cancel(args: string[]) {
     // rmSync removes links without following them; git would delete what a junction points to.
     rmSync(wt, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
     await gitTry(s.project, ["worktree", "remove", "--force", wt]);
-    Object.assign(s, { status: "cancelled", reason: undefined });
+    Object.assign(s, { status: "cancelled", reason: undefined, limitUntil: undefined });
+    rmSync(pauseFile(name), { force: true });
     save(s);
     console.log([`[${name}] cancelled. The work is kept on branch ${branchOf(name)}.`, ...notes].join("\n"));
   } finally {
@@ -197,6 +193,9 @@ const commands: Record<string, () => unknown> = {
   start: () => start(args),
   status: () => status(args),
   cancel: () => cancel(args),
+  steer: () => steer(args, existing),
+  pause: () => pause(args, existing),
+  resume: () => resume(args, existing),
   run: async () => {
     await run(existing(args[0]).name);
     console.log(summary(existing(args[0])));

@@ -1,5 +1,5 @@
 // What agents write, and what the script accepts of it.
-import type { Finding, Recipe } from "./state.ts";
+import { type Finding, type Recipe, RECIPES } from "./state.ts";
 
 export type Invalid = { error: string };
 export type Spec = { stop: string } | { sections: Record<string, string>; recipe: Recipe; why: string };
@@ -21,13 +21,38 @@ export function checkSpec(spec: string, request: string, forced?: Recipe): Inval
   const verdict = sections["Recipe"] ?? "";
   if (/^(question|too big):\s*\S/i.test(verdict)) return { stop: verdict };
   const why = verdict.split("\n")[0]!.trim();
-  const recipe = /^(quick|feature)(?![\w-])/i.exec(why)?.[1]!.toLowerCase() as Recipe | undefined;
-  if (!recipe) return { error: '## Recipe must start with "quick", "feature", "question:" or "too big:".' };
+  const recipe = new RegExp(`^(${RECIPES.join("|")})(?![\\w-])`, "i").exec(why)?.[1]!.toLowerCase() as Recipe | undefined;
+  if (!recipe) return { error: `## Recipe must start with ${RECIPES.map((r) => `"${r}"`).join(", ")}, "question:" or "too big:".` };
   if (forced && recipe !== forced) return { error: `## Recipe must be "${forced}": that was chosen for this feature.` };
   for (const name of ["Goal", "Out of scope", "Assumptions", "Done when"])
     if (!sections[name]) return { error: `Section ## ${name} is missing or empty.` };
   if (!/^\s*- \[[ x]\] \S/m.test(sections["Done when"]!)) return { error: '## Done when must be a checklist ("- [ ] ...").' };
   return { sections, recipe, why };
+}
+
+export type Reply =
+  | { answer: string }
+  | { question: string }
+  | { ack: string; spec: string; stop: string }
+  | { ack: string; spec: string; recipe: Recipe; why: string };
+
+/** The Dispatcher's answer to a message: `.lazyass/reply.md`. */
+export function parseReply(reply: string, request: string, forced?: Recipe): Invalid | Reply {
+  const text = reply.replace(/\r\n/g, "\n").trim();
+  if (!text) return { error: "`.lazyass/reply.md` is missing or empty." };
+  const [, kind, body] = /^## (Answer|Question|Change)[ \t]*\n\s*(\S[\s\S]*)$/.exec(text) ?? [];
+  if (!body) return { error: "It must start with ## Answer, ## Change or ## Question, followed by text." };
+  if (kind === "Answer") return { answer: body };
+  if (kind === "Question") return { question: body };
+  const [, ack, spec] = /^(?!## )([^\n]+)\n\s*(## Request[\s\S]*)$/.exec(body) ?? [];
+  if (!spec) return { error: "After ## Change come one line of acknowledgement, then the whole spec from ## Request." };
+  const checked = checkSpec(spec, request, forced);
+  if ("error" in checked) return checked;
+  if ("stop" in checked) {
+    if (/^question:/i.test(checked.stop)) return { error: "To ask the user, write ## Question instead of a spec." };
+    return { ack: ack!.trim(), spec, stop: checked.stop };
+  }
+  return { ack: ack!.trim(), spec, recipe: checked.recipe, why: checked.why };
 }
 
 /** Splits at "## " headings, except those inside code fences. */
@@ -66,6 +91,27 @@ export function parsePlan(plan: string): Invalid | { problem: string } | { text:
     tasks.push(title);
   }
   return { text, tasks };
+}
+
+export type Cause = { text: string; summary: string; noTest?: string };
+
+export function parseCause(cause: string): Invalid | { notFound: string } | Cause {
+  const text = cause.replace(/\r\n/g, "\n").trim();
+  if (!text) return { error: "`.lazyass/cause.md` is missing or empty." };
+  const notFound = /^not found:\s*(\S[\s\S]*)/i.exec(text)?.[1];
+  if (notFound) return { notFound };
+  const doc = split(text);
+  if ("error" in doc) return doc;
+  const titles = ["Cause", "Effect", "Test", "Shared by"];
+  if (doc.head || doc.parts.map((p) => p.title).join() !== titles.join())
+    return { error: `Write exactly the sections ${titles.map((t) => `## ${t}`).join(", ")}, in that order, or make the file "not found: ...".` };
+  const empty = doc.parts.find((p) => !p.body);
+  if (empty) return { error: `Section ## ${empty.title} is empty.` };
+  const [summary, , test] = doc.parts.map((p) => p.body) as [string, string, string];
+  if (!/[a-z_\])][^\s:]*:\d+/i.test(summary)) return { error: '## Cause must name the file and line, such as "src/list.ts:12".' };
+  if (!/^no test\b/i.test(test)) return { text, summary };
+  const noTest = /^no test:\s*(\S[\s\S]*)/i.exec(test)?.[1];
+  return noTest ? { text, summary, noTest } : { error: '## Test must say why: "no test: <why>".' };
 }
 
 export function parseFindings(findings: string): Invalid | { findings: Finding[] } {

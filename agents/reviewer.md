@@ -18,4 +18,4 @@ Write `.lazyass/findings.md`, the only file you may write. Either make the whole
 
 - Blocking means it breaks the spec or causes a bug. Taste, style and ideas are notes, never blocking.
 - You may be given findings of earlier rounds. If one is still there, keep its id. A new finding gets the next free number, never a used one. Repeat an earlier note that still holds; notes you leave out are dropped. Don't report a fixed one again.
-- Findings are copied into the pull request: don't quote the user's request, and no secrets.
+- Findings are copied into the pull request: don't quote the user's request or messages, and no secrets.

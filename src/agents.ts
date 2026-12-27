@@ -5,6 +5,7 @@ import { adapter, type Level, type Permissions } from "./adapter.ts";
 import { denyRules, forbidden } from "./git.ts";
 import { block, stuck } from "./handover.ts";
 import type { Invalid } from "./parse.ts";
+import { waitForLimit } from "./steer.ts";
 import { log, save, type State, step, worktreeDir } from "./state.ts";
 
 export const ROOT = dirname(import.meta.dir);
@@ -34,7 +35,7 @@ const NEVER = ["Bash(git push:*)"];
 const BUILDER_GIT = ["git status:*", "git log:*", "git diff", "git diff HEAD", "git diff --cached", "git add:*", "git commit -m:*"];
 
 /** For agents that read the project and write one file. */
-const writerOf = (s: State, file: string): Permissions => ({
+export const writerOf = (s: State, file: string): Permissions => ({
   tools: ["Read", "Edit", "Write", "Glob", "Grep"],
   allow: ["Read(./**)", `Edit(./.lazyass/${file})`],
   deny: [...NEVER, ...secretRules(s)],
@@ -42,6 +43,7 @@ const writerOf = (s: State, file: string): Permissions => ({
 
 export const dispatcherPermissions = (s: State) => writerOf(s, "spec.md");
 export const plannerPermissions = (s: State) => writerOf(s, "plan.md");
+export const explorerPermissions = (s: State) => writerOf(s, "cause.md");
 
 export function reviewerPermissions(s: State): Permissions {
   const p = writerOf(s, "findings.md");
@@ -61,12 +63,12 @@ export const builderPermissions = (s: State): Permissions => ({
     // --output writes and --pathspec-from-file reads outside the worktree. git takes shortened option names too.
     "Bash(git *--ou*)", "Bash(git *--pa*)",
     "Edit(./.git)", "Edit(./.git/**)",
-    ...[".gitignore", "request.md", "spec.md", "plan.md", "findings.md", "diff.patch"].map((f) => `Edit(./.lazyass/${f})`),
+    ...[".gitignore", "request.md", "spec.md", "plan.md", "findings.md", "diff.patch", "cause.md", "reply.md"].map((f) => `Edit(./.lazyass/${f})`),
     ...secretRules(s),
   ],
 });
 
-type Agent = "dispatcher" | "planner" | "builder" | "reviewer";
+type Agent = "dispatcher" | "planner" | "explorer" | "builder" | "reviewer";
 
 export async function runAgent(s: State, agent: Agent, level: Level | undefined, prompt: string, permissions: Permissions, checklist?: string) {
   const { meta, body } = markdown(`agents/${agent}.md`);
@@ -80,14 +82,18 @@ export async function runAgent(s: State, agent: Agent, level: Level | undefined,
     permissions,
   };
   const run = await adapter();
-  const began = Date.now();
-  const r = await run(request);
-  log(s.name, {
-    agent, step: step(s), level: request.level, effort: request.effort, model: r.model, durationMs: Date.now() - began,
-    ok: r.ok, usage: r.usage, costUsd: r.costUsd, denials: r.denials,
-    ...(r.ok ? {} : { error: r.text }),
-  });
-  return r;
+  for (;;) {
+    const began = Date.now();
+    const r = await run(request);
+    log(s.name, {
+      agent, step: step(s), level: request.level, effort: request.effort, model: r.model, durationMs: Date.now() - began,
+      ok: r.ok, usage: r.usage, costUsd: r.costUsd, denials: r.denials,
+      ...(r.ok ? {} : { error: r.text }),
+    });
+    // A usage limit is no failed attempt: wait, then the same step again.
+    if (r.ok || !r.resetsAt) return r;
+    await waitForLimit(s, r.resetsAt);
+  }
 }
 
 export const tail = (t: string, n = 6000) => (t.length > n ? "[...]\n" + t.slice(-n) : t);
@@ -101,7 +107,7 @@ export const describe = (bad: Map<string, string>) => [...bad].slice(0, 20).map(
 export async function produce<T extends object>(
   s: State,
   agent: Exclude<Agent, "builder">,
-  file: "spec.md" | "plan.md" | "findings.md",
+  file: "spec.md" | "plan.md" | "cause.md" | "findings.md" | "reply.md",
   parse: (text: string) => Invalid | T,
   prompt: string,
   permissions: Permissions,
@@ -109,7 +115,7 @@ export async function produce<T extends object>(
 ): Promise<T | undefined> {
   const who = agent[0]!.toUpperCase() + agent.slice(1);
   // A spec written just before the run was killed is kept. No Builder has run yet, so none can have planted it.
-  let out = agent === "dispatcher" && existsSync(stateFile(s, file)) ? parse(read(s, file)) : undefined;
+  let out = file === "spec.md" && existsSync(stateFile(s, file)) ? parse(read(s, file)) : undefined;
   while (!out || "error" in out) {
     rmSync(stateFile(s, file), { recursive: true, force: true });
     mkdirSync(dirname(stateFile(s, file)), { recursive: true });

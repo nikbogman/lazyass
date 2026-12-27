@@ -4,9 +4,12 @@ import { dirname, join } from "node:path";
 import type { Request, Response } from "../src/adapter.ts";
 
 type Step = { write?: Record<string, string>; delete?: string[]; commit?: boolean };
-type Build = Step & { steps?: Step[]; hang?: boolean; fail?: string };
-/** What a Planner or Reviewer writes; null writes nothing. */
-type Answer = string | null | { hang: true };
+/** `gate`: wait for the test (see `atGate` in helpers.ts). `limit`: fail at the usage limit, which resets in so many ms. */
+type Control = { gate?: string; limit?: number; hang?: boolean };
+type Build = Step & Control & { steps?: Step[]; fail?: string };
+/** What a Planner, Explorer or Reviewer writes; null writes nothing. */
+type Answer = string | null | (Control & { text?: string });
+export const CAUSE = "## Cause\nfeature.txt:1 says bad instead of done.\n\n## Effect\nThe user sees bad.\n\n## Test\nExpect done in feature.txt.\n\n## Shared by\nNone\n";
 
 export const PLAN = "## Files\n- feature.txt\n- part.txt\n\n## Task 1: Write the feature\nPut done in feature.txt.\n\n## Task 2: Add the second part\nWrite part.txt.\n";
 
@@ -14,7 +17,11 @@ export default async function fake(r: Request): Promise<Response> {
   const dir = process.env.SCENARIO!;
   const scenario = JSON.parse(readFileSync(join(dir, "scenario.json"), "utf8"));
   const calls = join(dir, "calls.jsonl");
-  const before = existsSync(calls) ? readFileSync(calls, "utf8").split("\n").filter((l) => l.includes(`"agent":"${r.agent}"`)).length : 0;
+  const replying = r.permissions.allow.includes("Edit(./.lazyass/reply.md)");
+  const before = existsSync(calls)
+    ? readFileSync(calls, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Request)
+        .filter((c) => c.agent === r.agent && c.permissions.allow.includes("Edit(./.lazyass/reply.md)") === replying).length
+    : 0;
   appendFileSync(calls, JSON.stringify(r) + "\n");
   const done: Response = { ok: true, text: "I did it, all checks pass.", model: "fake", usage: { output_tokens: 1 }, costUsd: 0, denials: [] };
 
@@ -23,12 +30,52 @@ export default async function fake(r: Request): Promise<Response> {
     writeFileSync(join(dir, "child.pid"), String(child.pid));
     await child.exited;
   };
+  /** The limited answer, if this call is one. */
+  const control = async (c: Control): Promise<Response | undefined> => {
+    if (c.gate) {
+      writeFileSync(join(dir, `at-${c.gate}`), "");
+      while (!existsSync(join(dir, `go-${c.gate}`))) await Bun.sleep(50);
+    }
+    if (c.limit) return { ...done, ok: false, text: "You've hit your session limit", resetsAt: Date.now() + c.limit };
+    if (c.hang) await hang();
+  };
 
-  if (r.agent === "planner" || r.agent === "reviewer") {
-    const [key, file, fallback] = r.agent === "planner" ? ["plan", "plan.md", PLAN] : ["review", "findings.md", "No findings\n"];
+  if (r.agent === "planner" || r.agent === "explorer" || r.agent === "reviewer") {
+    const [key, file, fallback] = {
+      planner: ["plan", "plan.md", PLAN],
+      explorer: ["cause", "cause.md", CAUSE],
+      reviewer: ["review", "findings.md", "No findings\n"],
+    }[r.agent] as [string, string, string];
     const answer: Answer = scenario[key]?.[before] === undefined ? fallback : scenario[key][before];
-    if (typeof answer === "string") writeFileSync(join(r.cwd, ".lazyass", file), answer);
-    else if (answer) await hang();
+    const object = typeof answer === "object" ? answer : undefined;
+    const limited = object && (await control(object));
+    if (limited) return limited;
+    const text = typeof answer === "string" ? answer : object?.text ?? (object?.gate || object?.limit ? fallback : undefined);
+    if (text !== undefined) writeFileSync(join(r.cwd, ".lazyass", file), text);
+    return done;
+  }
+
+  const spec = (request: string, verdict: string, goal = "Add the feature") =>
+    `## Request\n${request}\n\n## Recipe\n${verdict}\n\n## Goal\n${goal}\n\n## Out of scope\nNothing else\n\n## Assumptions\nNone\n\n## Done when\n- [ ] feature.txt says done\n`;
+
+  // `reply`: "change", "answer: ...", "question: ...", or the whole file.
+  if (replying) {
+    let answer: Answer = scenario.reply?.[before] === undefined ? "change" : scenario.reply[before];
+    if (answer && typeof answer === "object") {
+      const limited = await control(answer);
+      if (limited) return limited;
+      answer = answer.text ?? "change";
+    }
+    if (answer === null) return done;
+    const request = /## Request \(the user's exact words\)\n([\s\S]*?)(\n\n## |$)/.exec(r.prompt)![1]!;
+    const [, kind, rest] = /^(change|answer|question)(?:: ([\s\S]*))?$/.exec(answer) ?? [];
+    const recipe = /A changed spec uses `(\w+)`/.exec(r.prompt)?.[1] ?? "quick";
+    const text =
+      kind === "change" ? `## Change\nWill do: ${rest ?? "the new way"}\n\n${spec(request, recipe, rest ?? "The new way")}`
+      : kind === "answer" ? `## Answer\n${rest}\n`
+      : kind === "question" ? `## Question\n${rest}\n`
+      : answer;
+    writeFileSync(join(r.cwd, ".lazyass", "reply.md"), text);
     return done;
   }
 
@@ -36,14 +83,15 @@ export default async function fake(r: Request): Promise<Response> {
     const kind = scenario.dispatch?.[before] ?? "ok";
     const request = /## Request \(the user's exact words\)\n([\s\S]*?)(\n\n## |$)/.exec(r.prompt)![1];
     const verdict =
-      kind === "question" ? "question: Delete the old scores too? Recommended: no" : kind === "feature" ? "feature: it has two parts" : "quick";
-    const rest = kind === "ok" || kind === "feature" ? "## Goal\nAdd the feature\n\n## Out of scope\nNothing else\n\n## Assumptions\nNone\n\n## Done when\n- [ ] feature.txt says done\n" : "";
+      kind === "question" ? "question: Delete the old scores too? Recommended: no" : kind === "feature" ? "feature: it has two parts" : kind === "bugfix" ? "bugfix: it used to work" : "quick";
+    const rest = kind === "ok" || kind === "feature" || kind === "bugfix" ? "## Goal\nAdd the feature\n\n## Out of scope\nNothing else\n\n## Assumptions\nNone\n\n## Done when\n- [ ] feature.txt says done\n" : "";
     mkdirSync(join(r.cwd, ".lazyass"), { recursive: true });
     writeFileSync(join(r.cwd, ".lazyass", "spec.md"), `## Request\n${request}\n\n## Recipe\n${verdict}\n\n${rest}`);
     return done;
   }
 
   const build: Build = scenario.build?.[before] ?? { write: { "feature.txt": "done" }, commit: true };
+  const limited = build.limit ? await control({ gate: build.gate, limit: build.limit }) : undefined;
   const git = (...args: string[]) => {
     const p = Bun.spawnSync(["git", ...args], { cwd: r.cwd, windowsHide: true });
     if (p.exitCode !== 0) throw new Error(p.stderr.toString());
@@ -62,6 +110,7 @@ export default async function fake(r: Request): Promise<Response> {
         git("commit", "-q", "-m", `work on ${paths.join(" ")}`);
     }
   }
-  if (build.hang) await hang();
+  if (limited) return limited; // after the writes: a limited Builder leaves work behind
+  await control({ gate: build.gate, hang: build.hang });
   return build.fail ? { ...done, ok: false, text: build.fail } : done;
 }

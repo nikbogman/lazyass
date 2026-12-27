@@ -70,10 +70,10 @@ describe.concurrent("quick", () => {
     expect(w.remoteBranch()).toBe("");
   });
 
-  test("a dispatcher question is stuck, with the question shown", async () => {
+  test("a dispatcher question waits for an answer, with the question shown", async () => {
     const w = world({ scenario: { dispatch: ["question"] } });
     const out = await w.feature();
-    expect(out).toContain("[feat] stuck: question: Delete the old scores too? Recommended: no");
+    expect(out).toContain("[feat] waiting for an answer: Delete the old scores too? Recommended: no");
     expect(w.calls()).toHaveLength(1);
     expect(w.gh()).toHaveLength(0);
   });

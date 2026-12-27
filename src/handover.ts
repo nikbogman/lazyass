@@ -2,9 +2,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, read } from "./agents.ts";
+import { bugSections } from "./bugfix.ts";
 import { branchOf, forbidden, git, hasChanges } from "./git.ts";
 import { checkSpec } from "./parse.ts";
 import { exec, featureDir, type Finding, save, type State, worktreeDir } from "./state.ts";
+import { between, finish } from "./steer.ts";
 
 /** Stuck with nothing pushed. */
 export function block(s: State, reason: string): false {
@@ -34,11 +36,14 @@ function writePullRequest(s: State) {
   const sections = "sections" in spec ? spec.sections : {};
   const commitList = Bun.spawnSync(["git", "log", "--reverse", "--format=- %s", `${s.baseSha}..HEAD`], { cwd: worktreeDir(s.name), windowsHide: true })
     .stdout.toString().trim();
-  const remaining = s.blocked ? (s.reviews.at(-1) ?? []).filter((f) => f.blocking) : [];
-  const notes = lastNotes(s);
+  // Findings from before a change of direction say nothing about the work as it is now.
+  const current = s.reviews.length > (s.roundsFrom ?? 0);
+  const remaining = s.blocked && current ? s.reviews.at(-1)!.filter((f) => f.blocking) : [];
+  const notes = current ? lastNotes(s) : [];
   const body = [
     s.blocked && `## Stuck\n${s.blocked.split("\n")[0]}`, // never the check output: it may print secrets
     `## Goal\n${sections["Goal"] ?? "-"}`,
+    ...bugSections(s),
     s.plan && `## Tasks\n${s.plan.tasks.map((t, i) => `${i + 1}. ${t}`).join("\n")}`,
     `## What changed\n${[commitList, read(s, "progress.md").trim()].filter(Boolean).join("\n\n")}`,
     `## Assumptions\n${sections["Assumptions"] ?? "-"}`,
@@ -78,6 +83,9 @@ async function publish(s: State): Promise<string> {
     const existing = await run(["pr", "view", branch, "--json", "url", "--jq", ".url"]);
     url = existing.code === 0 ? /https?:\/\/\S+/.exec(existing.out)?.[0] : undefined;
     if (!url) throw new Error(`gh pr create failed: ${r.err.trim() || r.out.trim()}`);
+    // Published before: bring the text up to date, and out of draft once nothing is stuck.
+    await run(["pr", "edit", url, "--title", readFileSync(bodyFile + ".title", "utf8"), "--body-file", bodyFile]);
+    if (!s.blocked) await run(["pr", "ready", url]);
   }
   return url!;
 }
@@ -85,15 +93,17 @@ async function publish(s: State): Promise<string> {
 class Forbidden extends Error {}
 
 export async function handover(s: State) {
+  await between(s);
   try {
     s.prUrl = await publish(s);
-    s.status = s.blocked ? "stuck" : "done";
-    s.reason = s.blocked;
+    save(s); // a cancel from here on closes it
   } catch (e: any) {
     if (e instanceof Forbidden) return void block(s, `Forbidden files on the branch: ${e.message}. Nothing was pushed.`);
     s.status = "stuck";
     s.reason = [s.blocked, `Handover failed: ${e.message}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass run ${s.name}`]
       .filter(Boolean).join("\n");
+    return save(s);
   }
-  save(s);
+  // A message sent while this was going on is handled before the feature counts as finished.
+  await finish(s, { status: s.blocked ? "stuck" : "done", reason: s.blocked });
 }

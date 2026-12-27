@@ -1,12 +1,22 @@
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const dir = process.env.SCENARIO!;
 const args = process.argv.slice(2);
 const at = args.indexOf("--body-file");
+const published = existsSync(join(dir, "gh.jsonl")) && readFileSync(join(dir, "gh.jsonl"), "utf8").includes('"create"');
 appendFileSync(join(dir, "gh.jsonl"), JSON.stringify({ args, body: at < 0 ? undefined : readFileSync(args[at + 1]!, "utf8") }) + "\n");
 if (existsSync(join(dir, "gh-fails"))) {
   console.error("gh: not logged in");
   process.exit(1);
 }
-if (args[1] === "create") console.log("https://github.example/pr/1");
+// The test holds the handover open here.
+if (args[1] === "create" && existsSync(join(dir, "gh-gate"))) {
+  writeFileSync(join(dir, "at-gh"), "");
+  while (existsSync(join(dir, "gh-gate"))) await Bun.sleep(50);
+}
+if (args[1] === "create" && published && !existsSync(join(dir, "gh-recreate"))) {
+  console.error("a pull request for this branch already exists");
+  process.exit(1);
+}
+if (args[1] === "create" || args[1] === "view") console.log("https://github.example/pr/1");

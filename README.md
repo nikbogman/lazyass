@@ -5,9 +5,10 @@ Say what you want; get a pull request. See [docs/spec.md](docs/spec.md).
 A Dispatcher writes a short spec and picks a recipe:
 
 - **quick**: a Builder makes the change and the project's checks run. For small things.
+- **bugfix**: an Explorer finds the cause, a Builder writes a failing test and then the fix, and a Reviewer checks that behaviour. For something that worked, or should work, and doesn't.
 - **feature**: a Planner splits the work into tasks, a fresh Builder does each, then a Reviewer and a Builder go back and forth until nothing blocking is left.
 
-Either way the result is a pull request. If lazyass gets stuck after writing code, it is a draft.
+Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft.
 
 ## Setup
 
@@ -42,8 +43,13 @@ lazyass start --name sort-by-rating --project my-app add sorting by rating
 lazyass start --recipe feature add a settings page   # choose the recipe yourself
 lazyass status
 lazyass status sort-by-rating --wait
+lazyass steer sort-by-rating --wait use stars instead   # a change, an answer or a question
+lazyass pause sort-by-rating                            # after this task; --now stops at once
+lazyass resume sort-by-rating
 lazyass cancel sort-by-rating
 ```
+
+A message is read between two steps. If lazyass has a question, the status is `waiting for an answer` and `steer` answers it. At a Claude usage limit it waits and continues by itself.
 
 `--project` is a path or the name of a folder next to lazyass. `-` as the request reads it from stdin.
 
@@ -53,4 +59,4 @@ State lives in `~/.lazyass` (`LAZYASS_HOME`): worktrees, status and a log per fe
 
 Agents get an allowlist, and nothing is pushed if a commit touches off-limits, git-ignored or copied files. This prevents accidents; it is not a sandbox, because `setup` and `check` run code the Builder wrote.
 
-The request, chat context and feature state stay on your machine. Only code commits are pushed. The pull request text quotes the spec's goal and assumptions, the task titles, the review findings and the Builders' notes.
+The request, your later messages, chat context and feature state stay on your machine. Only code commits are pushed. The pull request text quotes the spec's goal and assumptions, the task titles or the cause of a bug, the review findings and the Builders' notes.

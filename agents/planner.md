@@ -25,6 +25,8 @@ Write `.lazyass/plan.md`, the only file you may write, in exactly this form:
 - Number them 1, 2, 3. No other `##` headings.
 - Task titles appear in the pull request: don't quote the chat in them.
 
+When the spec has changed, you are given the plan so far. Tasks already done stay, with their numbers and titles; revise the ones after them, and add tasks that undo or adapt finished work.
+
 If the spec does not match what the user asked for, or the code contradicts it, write no tasks. Make the whole file:
 
 ```

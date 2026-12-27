@@ -5,8 +5,10 @@ import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSy
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Config } from "./git.ts";
+import type { Cause } from "./parse.ts";
 
-export type Recipe = "quick" | "feature";
+export const RECIPES = ["quick", "bugfix", "feature"] as const;
+export type Recipe = (typeof RECIPES)[number];
 export type Finding = { id: string; blocking: boolean; title: string; body: string };
 
 export type State = {
@@ -18,8 +20,8 @@ export type State = {
   context: string;
   base: string;
   baseSha: string;
-  status: "running" | "done" | "stuck" | "cancelled";
-  phase: "dispatch" | "plan" | "setup" | "build" | "check" | "review" | "handover" | "blocked";
+  status: "running" | "waiting" | "paused" | "done" | "stuck" | "cancelled";
+  phase: "dispatch" | "plan" | "cause" | "setup" | "build" | "check" | "review" | "handover" | "blocked";
   /** `--recipe` */
   forced?: Recipe;
   recipe?: Recipe;
@@ -29,6 +31,10 @@ export type State = {
   spec?: string;
   plan?: { text: string; tasks: string[] };
   reviews: Finding[][];
+  // bugfix: what the Explorer found, whether the checks passed before any change, and the test seen failing.
+  cause?: Cause;
+  checkedBase?: boolean;
+  test?: { sha: string; files: string[]; output: string };
   /** Tasks done, and reviews whose findings are fixed. */
   task: number;
   fixed: number;
@@ -50,6 +56,17 @@ export type State = {
   blocked?: string;
   reason?: string;
   prUrl?: string;
+  // Steering. See steer.ts.
+  /** The messages handled so far: the user's exact words and the Dispatcher's reply. */
+  messages?: { id: string; words: string; reply: string }[];
+  /** The Dispatcher's open question. */
+  question?: string;
+  /** The direction changed: the Planner has to revise the plan. */
+  replan?: boolean;
+  /** The reviews before the last change don't count against the limits. */
+  roundsFrom?: number;
+  /** The run sleeps until then, for a usage limit. */
+  limitUntil?: number;
 };
 
 // The real path: agents' "./**" rules don't match through a symlink or a Windows 8.3 short name.
@@ -89,7 +106,12 @@ export function save(s: State) {
 export function step(s: State): string {
   if (s.phase === "plan") return "planning";
   if (s.phase === "review") return `review, round ${s.reviews.length + 1}`;
+  if (s.phase === "cause") return "finding the cause";
   if (s.phase !== "build" && s.phase !== "check") return s.phase;
+  if (s.recipe === "bugfix") {
+    const fix = s.reviews.length ? `fixing, round ${s.reviews.length}` : s.test || s.cause!.noTest ? "fixing" : "writing a failing test";
+    return fix + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
+  }
   if (s.recipe !== "feature") return `${s.phase}, attempt ${s.attempts + 1}`;
   const tasks = s.plan!.tasks.length;
   const job = s.task < tasks ? `task ${s.task + 1}/${tasks}` : `fixing, round ${s.reviews.length}`;
@@ -100,8 +122,8 @@ export const log = (name: string, entry: object) =>
   appendFileSync(logPath(name), JSON.stringify({ time: new Date().toISOString(), ...entry }) + "\n");
 
 // The lock is a SQLite transaction: the OS drops it when the process dies, so it can't go stale.
-export function lock(name: string, waitMs: number): Database | undefined {
-  const db = new Database(join(featureDir(name), "lock.db"));
+export function lock(name: string, waitMs: number, file = "lock.db"): Database | undefined {
+  const db = new Database(join(featureDir(name), file));
   try {
     db.exec(`PRAGMA busy_timeout = ${waitMs}`);
     db.exec("BEGIN EXCLUSIVE");

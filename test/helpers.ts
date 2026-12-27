@@ -128,6 +128,9 @@ export function world(o: { scenario?: object; config?: object; files?: Record<st
     calls: () => jsonl(join(scenario, "calls.jsonl")),
     gh: () => jsonl(join(scenario, "gh.jsonl")),
     log: (name = "feat") => jsonl(join(home, "features", name, "log.jsonl")),
+    /** Waits until a scripted agent stands at its gate. */
+    atGate: (gate: string) => until(() => existsSync(join(scenario, `at-${gate}`)), 150_000),
+    go: (gate: string) => writeFileSync(join(scenario, `go-${gate}`), ""),
     /** Starts a feature and waits for its end. */
     async feature(words = "add the feature", extra: string[] = []) {
       const started = await cli(["start", "--name", "feat", ...extra, words]);
