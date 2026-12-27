@@ -124,7 +124,8 @@ It ends with a pull request. I merge and deploy.
 | **Planner** | Reads the code, turns the spec into ordered tasks, challenges the spec | Plan | strong | Opus, high |
 | **Builder** | Does one task, runs the checks, commits | Code, progress | standard, then strong | Sonnet, medium, then Opus for fixes |
 | **Reviewer** | Compares the diff with the spec, using a checklist | Findings | strong | Opus, high |
-| **Explorer** (later) | Answers one question about the code | Findings | standard | Sonnet, medium |
+| **Verifier** (next) | Opens the running app, tries the change and takes screenshots | Findings, screenshots | standard | Sonnet, medium |
+| **Explorer** | Answers one question about the code | Findings | standard | Sonnet, medium |
 | **Designer** (later) | Makes mockups or competing proposals | Options | strong, or max for architecture | Opus, high, or Fable |
 
 - **The Builder is the only agent that changes code.**
@@ -139,10 +140,10 @@ It ends with a pull request. I merge and deploy.
 |---|---|---|
 | **quick** | Dispatcher (one-line spec), Builder, checks | First |
 | **feature** | Dispatcher, Planner, then Builder and Reviewer (spec) in a loop | First |
-| **bugfix** | Explorer finds the cause, Builder writes a failing test and then the fix, Reviewer (behaviour) | Next, 1st |
-| **cleanup** | Explorer lists what to remove, then Builder and Reviewer (behaviour) in a loop. Behaviour must not change. Tests are added first where missing | Next, 2nd |
-| **design** | Designer offers 2-3 mockups, **I pick one**, then Builder and Reviewer (visual, at phone and desktop widths) in a loop | Next, 3rd |
-| **architecture** | Several Explorers, competing proposals, **I approve one**, Planner, then Builder and Reviewer (behaviour, structure) in a loop | Next, 4th |
+| **bugfix** | Explorer finds the cause, Builder writes a failing test and then the fix, Reviewer (behaviour) | Built |
+| **cleanup** | Explorer lists what to remove, then Builder and Reviewer (behaviour) in a loop. Behaviour must not change. Tests are added first where missing | Next, 1st |
+| **design** | Designer offers 2-3 mockups, **I pick one**, then Builder and Reviewer (visual, at phone and desktop widths) in a loop | Next, 2nd |
+| **architecture** | Several Explorers, competing proposals, **I approve one**, Planner, then Builder and Reviewer (behaviour, structure) in a loop | Next, 3rd |
 
 - Chores use **quick**, and move up to **feature** when they need real code changes.
 - Every recipe starts with the Dispatcher.
@@ -163,6 +164,34 @@ It ends with a pull request. I merge and deploy.
 - **Stuck:** 5 rounds are used up (10 for architecture), or the same finding is still blocking in a third review. The feature says what is stuck, and the work becomes a draft pull request.
 - **quick** has no Reviewer. If its checks still fail after 3 attempts, it is stuck. **(assumed)**
 - Hitting a usage limit pauses the feature instead of counting as a failed round. It resumes by itself once the limit resets. A feature I paused only resumes when I say so.
+
+### The Verifier
+
+Agreed 2026-12-27, not built yet.
+
+- **When:** on `feature` and `bugfix`, after the review is clean, and only if the change can be seen in the app. The Planner decides that for a feature and the Explorer for a bug, with a reason. Never on `quick`.
+- **What it does:** starts the app with test data, tries each "done when" point that can be seen, and takes screenshots. It doesn't change code.
+- **Something broken** is a blocking finding. It goes back to a Builder, then the checks, a review and the Verifier run again. This counts towards the same 5 rounds.
+- **Something it can't test**, such as a video player from another site, doesn't block. The pull request lists it.
+- **The pull request always says** "checked in the app", with what was tried, or "not checked, because...".
+- **Screenshots stay on my machine**, in the feature's folder. They are never committed or pushed. lazyass shows where they are when the feature is done.
+- **Only made-up data:** a test account and sample titles in the worktree's own local database. Never my account, and never production.
+- **A feature map per project:** a file in the project listing each feature, how to reach it, on which screens (phone, TV), and what it looks like when it works. `lazyass.json` names the map and a script that starts the app with test data.
+- **Keeping the map true:**
+  - A Builder that changes a screen updates its map file in the same pull request. The Reviewer treats a missing or wrong update as blocking.
+  - When the app and the map disagree, the Verifier says which is wrong. An outdated map is corrected in the same pull request. Something this change broke is a blocking finding. Something that was already broken is listed in the pull request and doesn't block.
+  - Each map file lists the screen files it covers. When a feature is done, lazyass compares them with git, without an agent, and says how many screens changed since the map was last checked.
+  - A full check runs only when I ask for it. It opens one pull request with corrections, or says that everything matches.
+- **A project without a map** is not checked in the app, and the pull request says so.
+- **Making the map is lazyass's own skill, `feature-map`.** It uses ideas from pstack's `create-verification-skill` and `maintain-verification-skill` (MIT, credited in the skill), not a copy: those are written for Cursor, and generate a whole skill per project where we need only a map and a start script. The skill:
+  1. Finds out from the code how the app starts, how to sign in and which screens there are. It asks me only what the code can't tell.
+  2. Writes the start script: from an empty local database to a usable app with a test account and sample data, on its own port, with a way to stop it.
+  3. Writes the map: an index, and one short file per feature with its behaviours, every way to reach it, what proves it works, and traps. It starts with the 3 to 5 main features. It names buttons and labels, not browser commands, so it doesn't depend on one tool.
+  4. Tries it: starts the app, follows one feature's entry, takes a screenshot, stops the app. A map that was never tried isn't finished.
+  5. Run again later, it checks the map against the app. A wrong map is corrected; a broken app is reported, never written into the map as normal.
+- couch-potato's first map and start script are made with that skill, as a normal pull request.
+
+To settle first when building it: how the Verifier controls the browser. It must be limited to the local app and work with the unattended rules below. **(open)**
 
 ### Where it stops for me
 
@@ -207,6 +236,13 @@ This applies to work done through lazyass. Working on a project live with an age
 - The Planner lists the files it expects to touch. If they overlap heavily with a running feature, the Dispatcher suggests running them one after the other.
 - A feature that falls behind `main` is updated and checked again before it is handed over.
 
+Ideas to use from Cursor's pstack (MIT) **(assumed)**:
+
+- A feature that builds on an unfinished one starts from that one's branch instead of `main`.
+- When `main` moves, update a feature only if there is a conflict, both changed the same file, or `main` changed something it depends on. Then the checks run again, with one extra review if the feature's own code changed.
+- A merged feature's worktree is removed, but never with unsaved work in it.
+- A review checklist for what a change could break elsewhere.
+
 ### Connecting a project
 
 - One small config file with commands for setup, check, preview and deploy, and what is off limits.
@@ -247,11 +283,12 @@ I can ask for a real couch-potato feature from any Claude session, leave it alon
 
 Planned for later, each with its own spec:
 
-- bugfix, cleanup, design and architecture recipes, with the Explorer and Designer
+- cleanup, design and architecture recipes, with the Designer
 - **Running remotely.** The leaning is a Dispatcher on the always-on machine and the work on the bigger one, woken when needed and sandboxed. Not decided
 - Handing a feature over between machines, and the remote agent's GitHub and Cloudflare access
 - My own phone front end. I already have an idea for it. Until then the Claude app covers the phone
 - Adapters for other vendors
+- **A caretaker agent** that does chores by itself, without being asked. Its first chore: check the feature maps from time to time, just in case. It uses the same full check, and opens a pull request only if something is wrong
 
 Not planned:
 
