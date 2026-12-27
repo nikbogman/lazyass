@@ -1,0 +1,170 @@
+// The project: lazyass.json, git, and the rules on what may reach GitHub.
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { exec, type State, worktreeDir } from "./state.ts";
+
+export type Config = {
+  setup: string[];
+  copy: string[];
+  check: string[];
+  preview?: string;
+  deploy?: string;
+  offLimits: string[];
+};
+
+export const EXAMPLE = `{
+  "setup": ["bun install"],
+  "copy": [".env"],
+  "check": ["bun test"],
+  "offLimits": ["backups/**"]
+}`;
+
+export const branchOf = (name: string) => `lazyass/${name}`;
+
+export function loadConfig(root: string): Config {
+  const file = join(root, "lazyass.json");
+  if (!existsSync(file)) throw new Error(`No lazyass.json in ${root}. A minimal one:\n{ "check": ["bun test"] }\nA fuller one:\n${EXAMPLE}`);
+  const bad = (why: string): never => {
+    throw new Error(`lazyass.json: ${why}. Example:\n${EXAMPLE}`);
+  };
+  let raw: any;
+  try {
+    raw = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+  } catch (e: any) {
+    bad(`not valid JSON (${e.message})`);
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) bad("must be an object");
+  const known = ["setup", "copy", "check", "preview", "deploy", "offLimits"];
+  for (const key of Object.keys(raw)) if (!known.includes(key)) bad(`unknown key "${key}"`);
+  const list = (key: string): string[] => {
+    const v = raw[key] ?? [];
+    if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || !x.trim())) bad(`"${key}" must be an array of non-empty strings`);
+    return v;
+  };
+  const text = (key: string): string | undefined => {
+    if (raw[key] !== undefined && typeof raw[key] !== "string") bad(`"${key}" must be a string`);
+    return raw[key];
+  };
+  const globs = (key: string) =>
+    list(key).map((g) => {
+      const p = g.replaceAll("\\", "/").replace(/^(\.\/)+/, "").replace(/\/+$/, "");
+      if (/^(\/|~|[a-z]:)/i.test(p) || p.split("/").some((part) => part === ".." || part.toLowerCase() === ".git") || !p || p === ".")
+        bad(`"${key}" entry "${g}" must be a path inside the project`);
+      if (/^!|[{}]/.test(p)) bad(`"${key}" entry "${g}": "!" and "{}" are not supported`);
+      return p;
+    });
+  const config = { setup: list("setup"), copy: globs("copy"), check: list("check"), preview: text("preview"), deploy: text("deploy"), offLimits: globs("offLimits") };
+  if (!config.check.length) bad(`"check" needs at least one command`);
+  return config;
+}
+
+/** A pattern without "/" matches at any depth; a matched folder covers everything in it. */
+export function matches(path: string, pattern: string): boolean {
+  const glob = new Bun.Glob(pattern.toLowerCase());
+  const parts = path.toLowerCase().split("/");
+  return pattern.includes("/")
+    ? parts.some((_, i) => glob.match(parts.slice(0, i + 1).join("/")))
+    : parts.some((part) => glob.match(part));
+}
+
+/** The same meaning as `matches`, written as permission rules for an agent. */
+export const denyRules = (patterns: string[]) =>
+  patterns
+    .flatMap((p) => (p.includes("/") ? [p, `${p}/**`] : [p, `${p}/**`, `**/${p}`, `**/${p}/**`]))
+    .flatMap((p) => [`Read(./${p})`, `Edit(./${p})`]);
+
+export async function git(cwd: string, args: string[], input?: string): Promise<string> {
+  const r = await gitTry(cwd, args, input);
+  if (r.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${r.err.trim() || r.out.trim()}`);
+  return r.out;
+}
+
+export const gitTry = (cwd: string, args: string[], input?: string) =>
+  exec(["git", "-c", "core.quotePath=false", ...args], { cwd, input, timeoutMs: 180_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+
+const zlist = (out: string) => out.split("\0").filter(Boolean);
+export const untracked = async (wt: string) => zlist(await git(wt, ["ls-files", "-z", "-o", "--exclude-standard"]));
+
+/** The freshly fetched default branch of origin, or the local one when there is no origin. */
+export async function baseOf(root: string): Promise<{ base: string; baseSha: string }> {
+  const sha = async (ref: string) => (await gitTry(root, ["rev-parse", "--verify", "-q", `${ref}^{commit}`])).out.trim();
+  if ((await gitTry(root, ["remote", "get-url", "origin"])).code === 0) {
+    await git(root, ["fetch", "--quiet", "origin"]);
+    const head = /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec((await git(root, ["ls-remote", "--symref", "origin", "HEAD"])))?.[1];
+    for (const base of [head, "main", "master"]) {
+      const baseSha = base && (await sha(`refs/remotes/origin/${base}`));
+      if (base && baseSha) return { base, baseSha };
+    }
+    throw new Error("Can't find the default branch of origin.");
+  }
+  const current = (await gitTry(root, ["symbolic-ref", "--short", "-q", "HEAD"])).out.trim();
+  for (const base of ["main", "master", current]) {
+    const baseSha = base && (await sha(`refs/heads/${base}`));
+    if (base && baseSha) return { base, baseSha };
+  }
+  throw new Error("The project has no commits yet.");
+}
+
+async function ignored(cwd: string, paths: string[]): Promise<string[]> {
+  if (!paths.length) return [];
+  const r = await gitTry(cwd, ["check-ignore", "--no-index", "-z", "--stdin"], paths.join("\0") + "\0");
+  if (r.code > 1) throw new Error(`git check-ignore failed: ${r.err}`);
+  return zlist(r.out);
+}
+
+/**
+ * Paths that must never reach GitHub: anything a commit on the branch touched (not just the final diff),
+ * plus uncommitted work. Returns them with the reason.
+ */
+export async function forbidden(s: State): Promise<Map<string, string>> {
+  const wt = worktreeDir(s.name);
+  const committed = zlist(await git(wt, ["log", "-z", "--format=", "--name-only", "--no-renames", "-m", `${s.baseSha}..refs/heads/${branchOf(s.name)}`]));
+  const own = new Set([...s.copied, ...s.setupFiles]);
+  const pending = [
+    ...zlist(await git(wt, ["diff", "-z", "--name-only", "--no-renames", "HEAD"])),
+    ...(await untracked(wt)).filter((p) => !own.has(p)),
+  ];
+  const paths = [...new Set([...committed, ...pending].map((p) => p.replace(/^\n/, "")))].filter(Boolean);
+  // Ignore rules of the main checkout too: an agent can edit the worktree's .gitignore.
+  const ignoredSet = new Set([...(await ignored(s.project, paths)), ...(await ignored(wt, paths))]);
+  const inBase = new Set(zlist(await git(wt, ["ls-tree", "-r", "-z", "--name-only", s.baseSha])));
+  const copied = new Set(s.copied.map((p) => p.toLowerCase()));
+  const found = new Map<string, string>();
+  for (const p of paths) {
+    if (p.toLowerCase().startsWith(".lazyass/")) found.set(p, "feature state");
+    else if (p.toLowerCase() === "lazyass.json" || s.config.offLimits.some((g) => matches(p, g))) found.set(p, "off limits");
+    else if (copied.has(p.toLowerCase())) found.set(p, "brought in by copy");
+    else if (ignoredSet.has(p) && !inBase.has(p)) found.set(p, "git-ignored");
+  }
+  return found;
+}
+
+const commitStaged = async (wt: string, message: string) => {
+  if ((await gitTry(wt, ["diff", "--cached", "--quiet"])).code !== 0) await git(wt, ["commit", "--quiet", "--no-verify", "-m", message]);
+};
+
+/** Commits leftover work, leaving out copied, setup and forbidden files. */
+export async function commitAll(s: State, message: string) {
+  const wt = worktreeDir(s.name);
+  const skip = [...s.copied, ...s.setupFiles, ...(await forbidden(s)).keys()];
+  await git(wt, ["add", "-A"]);
+  if (skip.length)
+    await git(wt, ["--literal-pathspecs", "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul"], skip.join("\0"));
+  await commitStaged(wt, message);
+}
+
+/** Throws away what `setup` or `check` left behind. Only safe after commitAll. */
+export async function discardNoise(s: State) {
+  const wt = worktreeDir(s.name);
+  await git(wt, ["reset", "--quiet", "--hard", "HEAD"]);
+  const own = new Set([...s.copied, ...s.setupFiles]);
+  for (const p of await untracked(wt)) if (!own.has(p)) rmSync(join(wt, p), { force: true, recursive: true });
+}
+
+/** A killed git process leaves this behind. Only call while holding the feature lock. */
+export async function clearIndexLock(wt: string) {
+  rmSync(resolve(wt, (await git(wt, ["rev-parse", "--git-path", "index.lock"])).trim()), { force: true });
+}
+
+export const hasChanges = async (s: State) =>
+  (await gitTry(worktreeDir(s.name), ["diff", "--quiet", s.baseSha, `refs/heads/${branchOf(s.name)}`])).code !== 0;
