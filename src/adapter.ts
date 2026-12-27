@@ -3,7 +3,10 @@ import { exec } from "./state.ts";
 
 export type Level = "standard" | "strong" | "max";
 export type Permissions = { tools: string[]; allow: string[]; deny: string[] };
+/** An MCP server over stdio for this agent, and the tools of it that the agent may use. */
+export type Mcp = { name: string; command: string[]; tools: string[] };
 export type Request = {
+  mcp?: Mcp;
   agent: string;
   instructions: string;
   prompt: string;
@@ -17,18 +20,24 @@ export type Adapter = (r: Request) => Promise<Response>;
 
 const MODELS: Record<Level, string> = { standard: "sonnet", strong: "opus", max: "fable" };
 
-export function claudeArgs(level: Level, effort: string, p: Permissions): string[] {
+export function claudeArgs(level: Level, effort: string, p: Permissions, mcp?: Mcp): string[] {
+  // `--tools` covers only built-in tools, so these are named in the allow rules: mcp__<server>__<tool>.
+  // `alwaysLoad` puts them in context at once; otherwise they are deferred behind tool search.
+  const [command, ...args] = mcp?.command ?? [];
+  const server = mcp ? ["--mcp-config", JSON.stringify({ mcpServers: { [mcp.name]: { type: "stdio", command, args, alwaysLoad: true } } })] : [];
+  const tools = mcp?.tools.map((t) => `mcp__${mcp.name}__${t}`) ?? [];
   return [
     "-p",
     "--model", MODELS[level],
     "--effort", effort,
     "--setting-sources", "", // no user or project settings: only our rules apply
     "--strict-mcp-config",
+    ...server,
     "--disable-slash-commands",
     "--no-session-persistence",
     "--permission-mode", "dontAsk",
     "--tools", p.tools.join(","),
-    "--allowedTools", ...p.allow,
+    "--allowedTools", ...p.allow, ...tools,
     "--disallowedTools", ...p.deny,
     "--output-format", "json",
   ];
@@ -84,7 +93,7 @@ const claude: Adapter = async (r) => {
   if (!bin) return { ok: false, text: "The claude CLI is not on PATH.", denials: [] };
   const env: Record<string, string | undefined> = { ...process.env };
   delete env.CLAUDECODE; // set when lazyass is started from inside a session
-  const run = await exec([bin, ...claudeArgs(r.level, r.effort, r.permissions)], {
+  const run = await exec([bin, ...claudeArgs(r.level, r.effort, r.permissions, r.mcp)], {
     cwd: r.cwd,
     input: `${r.instructions}\n\n${r.prompt}`,
     timeoutMs: 30 * 60_000,

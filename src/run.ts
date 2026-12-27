@@ -95,7 +95,7 @@ async function recipe(s: State) {
   if (s.question) await between(s); // the answer comes first
   if (s.phase === "handover") return handover(s);
   // Resuming: keep a killed Builder's work, drop a killed setup's or check's leftovers.
-  if (s.phase === "setup" || s.phase === "check") await discardNoise(s);
+  if (["setup", "check", "app", "verify"].includes(s.phase)) await discardNoise(s);
   else if (s.phase === "build") await commitAll(s, "Unfinished work from an interrupted run");
 
   // Twice round if the Planner sends the spec back.

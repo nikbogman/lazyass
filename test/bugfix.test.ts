@@ -67,6 +67,7 @@ describe.concurrent("bugfix", () => {
       expect(fixer.prompt).toContain(part);
     expect(fixer.prompt).not.toContain("The last attempt");
     expect(reviewer.instructions).toContain("Checklist: behaviour");
+    expect(reviewer.instructions).not.toContain("Checklist: spec");
     expect(reviewer.prompt).toContain("CHECK SAYS: bug.test fails");
     expect(reviewer.prompt).not.toContain("changed after that");
 

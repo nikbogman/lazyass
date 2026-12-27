@@ -8,6 +8,7 @@ import { block, handover, lastNotes, listFindings, stuck } from "./handover.ts";
 import { parseFindings, parsePlan } from "./parse.ts";
 import { save, type State, worktreeDir } from "./state.ts";
 import { between, said } from "./steer.ts";
+import { appHelp, mapNote, verify, visibleAsk } from "./verify.ts";
 
 const revision = (s: State) =>
   `## The plan so far\n${s.plan!.text}\n\n## Revise it\nThe spec has changed. ` +
@@ -40,8 +41,9 @@ export async function plan(s: State): Promise<boolean> {
     s.cause && `## Work done before the change of direction\nThis started as a bug fix. Any commits so far are on the branch, and the checks may fail now.\n\n${s.cause.text}`,
     `## Check commands\n${s.config.check.join("\n")}`,
     `## Off limits\n${offLimits(s).join("\n")}`,
+    visibleAsk(s, "between ## Files and ## Task 1"),
   ].filter(Boolean).join("\n\n");
-  const out = await produce(s, "planner", "plan.md", (text) => revised(s, parsePlan(text)), prompt, plannerPermissions(s));
+  const out = await produce(s, "planner", "plan.md", (text) => revised(s, parsePlan(text, !!s.config.verify)), prompt, plannerPermissions(s));
   if (!out) return false;
   if ("problem" in out) {
     if (s.specProblem) {
@@ -68,19 +70,21 @@ async function review(s: State, o: Reviewing): Promise<boolean> {
   rmSync(patch, { recursive: true, force: true }); // never write through a link
   writeFileSync(patch, diff);
   // Every blocking finding so far, so a fixed one that returns gets its old id.
-  const blocking = [...new Map(s.reviews.flat().filter((f) => f.blocking).map((f) => [f.id, f])).values()];
+  // The Verifier's (V) are its own to repeat.
+  const blocking = [...new Map(s.reviews.flat().filter((f) => f.blocking && !f.id.startsWith("V")).map((f) => [f.id, f])).values()];
   const notes = lastNotes(s);
   const prompt = [
     `## Request (the user's exact words)\n${s.request}`,
     said(s),
     `## Spec\n${s.spec}`,
     o.forReviewer(),
+    mapNote(s, true),
     `## Checks\nThese pass on this code:\n${s.config.check.join("\n")}`,
     "## The change\n`.lazyass/diff.patch` is the whole diff of this feature. Read it, then the code around it.",
     blocking.length && `## Blocking findings of earlier rounds\n${listFindings(blocking)}`,
     notes.length && `## Notes of the last round\n${listFindings(notes)}`,
   ].filter(Boolean).join("\n\n");
-  const out = await produce(s, "reviewer", "findings.md", parseFindings, prompt, reviewerPermissions(s), markdown(`checklists/${o.checklist}.md`).body);
+  const out = await produce(s, "reviewer", "findings.md", parseFindings, prompt, reviewerPermissions(s), { checklist: o.checklist });
   if (!out) return false;
   s.reviews.push(out.findings);
   save(s);
@@ -116,14 +120,19 @@ export async function reviewLoop(s: State, o: Reviewing) {
       if (!(await review(s, o))) return;
       continue;
     }
-    const blocking = s.reviews.at(-1)!.filter((f) => f.blocking);
-    if (!blocking.length) break;
+    let blocking = s.reviews.at(-1)!.filter((f) => f.blocking);
+    if (!blocking.length) {
+      // A clean review: now the app. What it finds joins this round.
+      if (!(await verify(s))) return;
+      blocking = s.reviews.at(-1)!.filter((f) => f.blocking);
+      if (!blocking.length) break;
+    }
     const names = (list: typeof blocking) => list.map((f) => `${f.id} ${f.title}`).join("; ");
     const counted = s.reviews.slice(s.roundsFrom ?? 0);
     if (counted.length >= rounds) return stuck(s, `Still blocking after ${rounds} review rounds: ${names(blocking)}`);
     const repeated = blocking.filter((f) => counted.filter((r) => r.some((x) => x.id === f.id)).length >= 3);
     if (repeated.length) return stuck(s, `The same finding was blocking in 3 reviews: ${names(repeated)}`);
-    const job = `${o.forBuilder}\n\n${listFindings(blocking)}`;
+    const job = [o.forBuilder, listFindings(blocking), appHelp(s, blocking)].filter(Boolean).join("\n\n");
     if (!(await buildUntilGreen(s, { attempts, job, level: "strong" }))) return;
     s.fixed++;
     s.phase = "review";

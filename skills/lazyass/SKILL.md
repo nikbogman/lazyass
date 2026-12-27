@@ -33,6 +33,6 @@ Run it in the background, show the reply word for word, then `lazyass status <na
 
 **Pause and resume**: `lazyass pause <name>` (`--now` to stop mid-task), `lazyass resume <name>`. After resuming, wait with `status --wait` again.
 
-**Ask**: `lazyass status` for everything, `lazyass status <name>` for one.
+**Ask**: `lazyass status` for everything, `lazyass status <name>` for one. Screenshots of a checked change are in the folder on its `Screenshots:` line.
 
 **Cancel**: `lazyass cancel <name>`.

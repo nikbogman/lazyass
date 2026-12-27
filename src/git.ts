@@ -10,6 +10,8 @@ export type Config = {
   preview?: string;
   deploy?: string;
   offLimits: string[];
+  /** How the Verifier checks a change in the app. */
+  verify?: { map: string; start: string; hosts: string[] };
 };
 
 export const EXAMPLE = `{
@@ -34,7 +36,7 @@ export function loadConfig(root: string): Config {
     bad(`not valid JSON (${e.message})`);
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) bad("must be an object");
-  const known = ["setup", "copy", "check", "preview", "deploy", "offLimits"];
+  const known = ["setup", "copy", "check", "preview", "deploy", "offLimits", "verify"];
   for (const key of Object.keys(raw)) if (!known.includes(key)) bad(`unknown key "${key}"`);
   const list = (key: string): string[] => {
     const v = raw[key] ?? [];
@@ -45,15 +47,32 @@ export function loadConfig(root: string): Config {
     if (raw[key] !== undefined && typeof raw[key] !== "string") bad(`"${key}" must be a string`);
     return raw[key];
   };
+  const inside = (g: string, what: string) => {
+    const p = g.replaceAll("\\", "/").replace(/^(\.\/)+/, "").replace(/\/+$/, "");
+    if (/^(\/|~|[a-z]:)/i.test(p) || p.split("/").some((part) => part === ".." || part.toLowerCase() === ".git") || !p || p === ".")
+      bad(`${what} must be a path inside the project`);
+    return p;
+  };
   const globs = (key: string) =>
     list(key).map((g) => {
-      const p = g.replaceAll("\\", "/").replace(/^(\.\/)+/, "").replace(/\/+$/, "");
-      if (/^(\/|~|[a-z]:)/i.test(p) || p.split("/").some((part) => part === ".." || part.toLowerCase() === ".git") || !p || p === ".")
-        bad(`"${key}" entry "${g}" must be a path inside the project`);
+      const p = inside(g, `"${key}" entry "${g}"`);
       if (/^!|[{}]/.test(p)) bad(`"${key}" entry "${g}": "!" and "{}" are not supported`);
       return p;
     });
-  const config = { setup: list("setup"), copy: globs("copy"), check: list("check"), preview: text("preview"), deploy: text("deploy"), offLimits: globs("offLimits") };
+  const verify = (v: any): Config["verify"] => {
+    if (v === undefined) return;
+    if (!v || typeof v !== "object" || Array.isArray(v)) bad(`"verify" must be an object`);
+    for (const key of Object.keys(v)) if (!["map", "start", "hosts"].includes(key)) bad(`unknown key "verify.${key}"`);
+    for (const key of ["map", "start"]) if (typeof v[key] !== "string" || !v[key].trim()) bad(`"verify.${key}" must be a non-empty string`);
+    const hosts = v.hosts ?? [];
+    // They go into a browser flag. A dot and a letter at the end: no "localhost", no IP addresses.
+    const label = "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
+    const host = new RegExp(`^(${label}\\.)+(?=[a-z0-9-]*[a-z])${label}$`, "i");
+    if (!Array.isArray(hosts) || hosts.some((h: unknown) => typeof h !== "string" || !host.test(h)))
+      bad(`"verify.hosts" must be an array of host names such as "images.example.com"`);
+    return { map: inside(v.map, `"verify.map"`), start: v.start, hosts };
+  };
+  const config = { setup: list("setup"), copy: globs("copy"), check: list("check"), preview: text("preview"), deploy: text("deploy"), offLimits: globs("offLimits"), verify: verify(raw.verify) };
   if (!config.check.length) bad(`"check" needs at least one command`);
   return config;
 }
@@ -158,7 +177,8 @@ export async function discardNoise(s: State) {
   const wt = worktreeDir(s.name);
   await git(wt, ["reset", "--quiet", "--hard", "HEAD"]);
   const own = new Set([...s.copied, ...s.setupFiles]);
-  for (const p of await untracked(wt)) if (!own.has(p)) rmSync(join(wt, p), { force: true, recursive: true });
+  // A process just killed may hold a file for a moment on Windows.
+  for (const p of await untracked(wt)) if (!own.has(p)) rmSync(join(wt, p), { force: true, recursive: true, maxRetries: 10, retryDelay: 100 });
 }
 
 /** A killed git process leaves this behind. Only call while holding the feature lock. */

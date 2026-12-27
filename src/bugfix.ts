@@ -7,6 +7,7 @@ import { block, stuck } from "./handover.ts";
 import { parseCause } from "./parse.ts";
 import { save, type State, worktreeDir } from "./state.ts";
 import { between, said } from "./steer.ts";
+import { visibleAsk } from "./verify.ts";
 
 /** False: the feature has ended. */
 async function findCause(s: State): Promise<boolean> {
@@ -20,8 +21,9 @@ async function findCause(s: State): Promise<boolean> {
     `## Spec\n${s.spec}`,
     `## Check commands\n${s.config.check.join("\n")}`,
     `## Off limits\n${offLimits(s).join("\n")}`,
+    visibleAsk(s, "last, after ## Shared by"),
   ].filter(Boolean).join("\n\n");
-  const out = await produce(s, "explorer", "cause.md", parseCause, prompt, explorerPermissions(s));
+  const out = await produce(s, "explorer", "cause.md", (text) => parseCause(text, !!s.config.verify), prompt, explorerPermissions(s));
   if (!out) return false;
   if ("notFound" in out) return block(s, `not found: ${out.notFound}`);
   s.cause = out;

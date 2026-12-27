@@ -1,7 +1,7 @@
 // Running agents: their files, their permissions and what they hand back.
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { adapter, type Level, type Permissions } from "./adapter.ts";
+import { adapter, type Level, type Mcp, type Permissions } from "./adapter.ts";
 import { denyRules, forbidden } from "./git.ts";
 import { block, stuck } from "./handover.ts";
 import type { Invalid } from "./parse.ts";
@@ -63,23 +63,26 @@ export const builderPermissions = (s: State): Permissions => ({
     // --output writes and --pathspec-from-file reads outside the worktree. git takes shortened option names too.
     "Bash(git *--ou*)", "Bash(git *--pa*)",
     "Edit(./.git)", "Edit(./.git/**)",
-    ...[".gitignore", "request.md", "spec.md", "plan.md", "findings.md", "diff.patch", "cause.md", "reply.md"].map((f) => `Edit(./.lazyass/${f})`),
+    ...[".gitignore", "request.md", "spec.md", "plan.md", "findings.md", "diff.patch", "cause.md", "reply.md", "verified.md"].map((f) => `Edit(./.lazyass/${f})`),
     ...secretRules(s),
   ],
 });
 
-type Agent = "dispatcher" | "planner" | "explorer" | "builder" | "reviewer";
+type Agent = "dispatcher" | "planner" | "explorer" | "builder" | "reviewer" | "verifier";
 
-export async function runAgent(s: State, agent: Agent, level: Level | undefined, prompt: string, permissions: Permissions, checklist?: string) {
+export async function runAgent(s: State, agent: Agent, level: Level | undefined, prompt: string, permissions: Permissions, checklist?: string, mcp?: Mcp) {
   const { meta, body } = markdown(`agents/${agent}.md`);
+  // The Reviewer's file ends with its checklists. It is shown only the one for this job.
+  const [own, ...lists] = body.split(/^(?=## Checklist: )/m);
   const request = {
     agent,
-    instructions: checklist ? `${body}\n\n${checklist}` : body,
+    instructions: own + (checklist ? lists.find((l) => l.startsWith(`## Checklist: ${checklist}\n`))! : ""),
     prompt,
     cwd: worktreeDir(s.name),
     level: level ?? (meta.level as Level),
     effort: meta.effort!,
     permissions,
+    mcp,
   };
   const run = await adapter();
   for (;;) {
@@ -107,11 +110,12 @@ export const describe = (bad: Map<string, string>) => [...bad].slice(0, 20).map(
 export async function produce<T extends object>(
   s: State,
   agent: Exclude<Agent, "builder">,
-  file: "spec.md" | "plan.md" | "cause.md" | "findings.md" | "reply.md",
+  file: "spec.md" | "plan.md" | "cause.md" | "findings.md" | "reply.md" | "verified.md",
   parse: (text: string) => Invalid | T,
   prompt: string,
   permissions: Permissions,
-  checklist?: string,
+  /** `failed`: what to hand back instead of being stuck, when the agent fails or its file is refused twice. */
+  { checklist, mcp, failed }: { checklist?: string; mcp?: Mcp; failed?: (why: string) => T } = {},
 ): Promise<T | undefined> {
   const who = agent[0]!.toUpperCase() + agent.slice(1);
   // A spec written just before the run was killed is kept. No Builder has run yet, so none can have planted it.
@@ -120,17 +124,25 @@ export async function produce<T extends object>(
     rmSync(stateFile(s, file), { recursive: true, force: true });
     mkdirSync(dirname(stateFile(s, file)), { recursive: true });
     const again = s.rejected && `## Your last ${file} was rejected\n${s.rejected}`;
-    const r = await runAgent(s, agent, undefined, [prompt, again].filter(Boolean).join("\n\n"), permissions, checklist);
+    const r = await runAgent(s, agent, undefined, [prompt, again].filter(Boolean).join("\n\n"), permissions, checklist, mcp);
     const bad = await forbidden(s);
     if (bad.size) return void block(s, `The ${who} touched forbidden files: ${describe(bad)}. Nothing was pushed.`);
-    if (!r.ok) return void (await stuck(s, `The ${who} failed: ${tail(r.text, 1000)}`));
+    if (!r.ok) {
+      if (!failed) return void (await stuck(s, `The ${who} failed: ${tail(r.text, 1000)}`));
+      out = failed(`the ${who} failed`); // its words are in the log only: they may hold anything
+      break;
+    }
     out = parse(read(s, file));
     if ("error" in out) {
+      if (s.rejected && failed) {
+        out = failed(`the ${who}'s report was rejected twice`);
+        break;
+      }
       if (s.rejected) return void (await stuck(s, `The ${who}'s ${file} was rejected twice. ${out.error}`));
       s.rejected = out.error;
       save(s);
     }
   }
   s.rejected = undefined;
-  return out;
+  return out as T;
 }

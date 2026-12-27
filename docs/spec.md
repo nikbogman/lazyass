@@ -124,7 +124,7 @@ It ends with a pull request. I merge and deploy.
 | **Planner** | Reads the code, turns the spec into ordered tasks, challenges the spec | Plan | strong | Opus, high |
 | **Builder** | Does one task, runs the checks, commits | Code, progress | standard, then strong | Sonnet, medium, then Opus for fixes |
 | **Reviewer** | Compares the diff with the spec, using a checklist | Findings | strong | Opus, high |
-| **Verifier** (next) | Opens the running app, tries the change and takes screenshots | Findings, screenshots | standard | Sonnet, medium |
+| **Verifier** | Opens the running app, tries the change and takes screenshots | Findings, screenshots | standard | Sonnet, medium |
 | **Explorer** | Answers one question about the code | Findings | standard | Sonnet, medium |
 | **Designer** (later) | Makes mockups or competing proposals | Options | strong, or max for architecture | Opus, high, or Fable |
 
@@ -167,7 +167,7 @@ It ends with a pull request. I merge and deploy.
 
 ### The Verifier
 
-Agreed 2026-12-27, not built yet.
+Built, except the `feature-map` skill, the full check and the count of changed screens. **(next)**
 
 - **When:** on `feature` and `bugfix`, after the review is clean, and only if the change can be seen in the app. The Planner decides that for a feature and the Explorer for a bug, with a reason. Never on `quick`.
 - **What it does:** starts the app with test data, tries each "done when" point that can be seen, and takes screenshots. It doesn't change code.
@@ -191,7 +191,7 @@ Agreed 2026-12-27, not built yet.
   5. Run again later, it checks the map against the app. A wrong map is corrected; a broken app is reported, never written into the map as normal.
 - couch-potato's first map and start script are made with that skill, as a normal pull request.
 
-To settle first when building it: how the Verifier controls the browser. It must be limited to the local app and work with the unattended rules below. **(open)**
+- **The browser:** lazyass's own small MCP server drives the installed Edge, Chrome or Chromium, headless and with an empty profile. It reaches only 127.0.0.1 and the hosts listed in `lazyass.json`. The Verifier has no shell. The README has the config and what is not protected.
 
 ### Where it stops for me
 

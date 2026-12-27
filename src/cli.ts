@@ -8,6 +8,7 @@ import { ROOT } from "./agents.ts";
 import { run } from "./run.ts";
 import { launch, pause, resume, steer, takeLock, userWords } from "./commands.ts";
 import { messageText, pauseFile, pending } from "./steer.ts";
+import { hasScreenshots, screenshotDir } from "./verify.ts";
 import { alive, exec, featureDir, home, load, logPath, type Recipe, RECIPES, save, type State, step, worktreeDir } from "./state.ts";
 
 const USAGE = `lazyass start [--name <short-name>] [--project <name|path>] [--context <text>] [--recipe ${RECIPES.join("|")}] <request words | ->
@@ -118,6 +119,7 @@ const details = (s: State) =>
     `Project: ${s.project}`,
     `Branch: ${branchOf(s.name)}`,
     s.status !== "cancelled" && `Worktree: ${worktreeDir(s.name)}`,
+    hasScreenshots(s.name) && `Screenshots: ${screenshotDir(s.name)}`,
     `Log: ${logPath(s.name)}`,
   ].filter(Boolean).join("\n");
 
@@ -149,7 +151,7 @@ async function cancel(args: string[]) {
     if (existsSync(join(wt, ".git"))) {
       await clearIndexLock(wt);
       // If this throws, the worktree stays: nothing is lost.
-      if (s.phase === "setup" || s.phase === "check") await discardNoise(s);
+      if (["setup", "check", "app", "verify"].includes(s.phase)) await discardNoise(s);
       else await commitAll(s, "Unfinished work, saved by cancel");
     }
     const kept = join(wt, ".lazyass");

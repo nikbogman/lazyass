@@ -5,6 +5,7 @@ import { commitAll, discardNoise, forbidden, hasChanges } from "./git.ts";
 import { block, stuck } from "./handover.ts";
 import { between } from "./steer.ts";
 import { exec, log, save, type State, step, worktreeDir } from "./state.ts";
+import { mapNote } from "./verify.ts";
 
 const CHECK_TIMEOUT = 15 * 60_000;
 
@@ -25,6 +26,7 @@ export async function runBuilder(s: State, o: { job?: string; level?: Level; ret
     `## Progress so far\n${read(s, "progress.md") || "Nothing yet."}`,
     `## Check commands (the only ones you may run besides git)\n${s.config.check.join("\n")}`,
     `## Off limits\n${offLimits(s).join("\n")}`,
+    mapNote(s),
     o.retry,
   ].filter(Boolean).join("\n\n");
   const r = await runAgent(s, "builder", s.attempts ? "strong" : o.level, prompt, builderPermissions(s));

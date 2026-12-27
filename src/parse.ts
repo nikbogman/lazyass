@@ -72,7 +72,15 @@ function split(text: string): Invalid | { head: string; parts: { title: string; 
   return { head: head.filter((l) => !l.startsWith("# ")).join("\n").trim(), parts: parts.map((p) => ({ title: p.title, body: p.lines.join("\n").trim() })) };
 }
 
-export function parsePlan(plan: string): Invalid | { problem: string } | { text: string; tasks: string[] } {
+export type Visible = { yes: boolean; why: string };
+
+/** The `## Visible` line, asked only of projects that can be checked in the app. */
+function parseVisible(body: string): Invalid | Visible {
+  const m = /^(yes|no):[ \t]*(\S.*)$/i.exec(body);
+  return m ? { yes: m[1]!.toLowerCase() === "yes", why: m[2]! } : { error: '## Visible must be one line: "yes: <what to look at>" or "no: <why>".' };
+}
+
+export function parsePlan(plan: string, visible = false): Invalid | { problem: string } | { text: string; tasks: string[]; visible?: Visible } {
   const text = plan.replace(/\r\n/g, "\n").trim();
   if (!text) return { error: "`.lazyass/plan.md` is missing or empty." };
   const problem = /^spec problem:\s*(\S[\s\S]*)/i.exec(text)?.[1];
@@ -82,6 +90,14 @@ export function parsePlan(plan: string): Invalid | { problem: string } | { text:
   if (doc.head) return { error: "Nothing may come before ## Files." };
   const [files, ...rest] = doc.parts;
   if (files?.title !== "Files" || !/^\s*([-*]|\d+\.) \S/m.test(files.body)) return { error: "It must start with ## Files and a list of files." };
+  let seen: Visible | undefined;
+  if (visible) {
+    const part = rest.shift();
+    if (part?.title !== "Visible") return { error: "After ## Files comes ## Visible." };
+    const parsed = parseVisible(part.body);
+    if ("error" in parsed) return parsed;
+    seen = parsed;
+  }
   if (!rest.length) return { error: "It has no tasks." };
   const tasks: string[] = [];
   for (const [i, part] of rest.entries()) {
@@ -90,28 +106,60 @@ export function parsePlan(plan: string): Invalid | { problem: string } | { text:
     if (!part.body) return { error: `Task ${i + 1} has no body.` };
     tasks.push(title);
   }
-  return { text, tasks };
+  return { text, tasks, visible: seen };
 }
 
-export type Cause = { text: string; summary: string; noTest?: string };
+export type Cause = { text: string; summary: string; noTest?: string; visible?: Visible };
 
-export function parseCause(cause: string): Invalid | { notFound: string } | Cause {
+export function parseCause(cause: string, visible = false): Invalid | { notFound: string } | Cause {
   const text = cause.replace(/\r\n/g, "\n").trim();
   if (!text) return { error: "`.lazyass/cause.md` is missing or empty." };
   const notFound = /^not found:\s*(\S[\s\S]*)/i.exec(text)?.[1];
   if (notFound) return { notFound };
   const doc = split(text);
   if ("error" in doc) return doc;
-  const titles = ["Cause", "Effect", "Test", "Shared by"];
+  const titles = ["Cause", "Effect", "Test", "Shared by", ...(visible ? ["Visible"] : [])];
   if (doc.head || doc.parts.map((p) => p.title).join() !== titles.join())
     return { error: `Write exactly the sections ${titles.map((t) => `## ${t}`).join(", ")}, in that order, or make the file "not found: ...".` };
   const empty = doc.parts.find((p) => !p.body);
   if (empty) return { error: `Section ## ${empty.title} is empty.` };
   const [summary, , test] = doc.parts.map((p) => p.body) as [string, string, string];
   if (!/[a-z_\])][^\s:]*:\d+/i.test(summary)) return { error: '## Cause must name the file and line, such as "src/list.ts:12".' };
-  if (!/^no test\b/i.test(test)) return { text, summary };
+  let seen: Visible | undefined;
+  if (visible) {
+    const parsed = parseVisible(doc.parts[4]!.body);
+    if ("error" in parsed) return parsed;
+    seen = parsed;
+  }
+  if (!/^no test\b/i.test(test)) return { text, summary, visible: seen };
   const noTest = /^no test:\s*(\S[\s\S]*)/i.exec(test)?.[1];
-  return noTest ? { text, summary, noTest } : { error: '## Test must say why: "no test: <why>".' };
+  return noTest ? { text, summary, noTest, visible: seen } : { error: '## Test must say why: "no test: <why>".' };
+}
+
+export type Verified = { notChecked: string } | { findings: Finding[]; tried: string; broken: string; untested: string };
+
+/** The Verifier's report: `.lazyass/verified.md`. */
+export function parseVerified(report: string): Invalid | Verified {
+  const text = report.replace(/\r\n/g, "\n").trim();
+  if (!text) return { error: "`.lazyass/verified.md` is missing or empty." };
+  const notChecked = /^not checked:[ \t]*(\S.*)$/i.exec(text)?.[1];
+  if (notChecked) return { notChecked };
+  const doc = split(text);
+  if ("error" in doc) return doc;
+  const form = 'Write ## Tried, then any "## Blocking V<n> (app|map): <title>", then ## Already broken and ## Not tested; or one line "not checked: <why>".';
+  const [tried, ...rest] = doc.parts;
+  const [broken, untested] = rest.splice(-2);
+  if (doc.head || tried?.title !== "Tried" || broken?.title !== "Already broken" || untested?.title !== "Not tested") return { error: form };
+  const empty = doc.parts.find((p) => !p.body);
+  if (empty) return { error: `Section ## ${empty.title} is empty.` };
+  const findings: Finding[] = [];
+  for (const { title, body } of rest) {
+    const m = /^Blocking (V[1-9]\d*) (\((?:app|map)\)): (.+)$/.exec(title);
+    if (!m) return { error: `"## ${title}" is not "## Blocking V<n> (app): <title>" or "## Blocking V<n> (map): <title>".` };
+    if (findings.some((f) => f.id === m[1])) return { error: `The id ${m[1]} is used twice.` };
+    findings.push({ id: m[1]!, blocking: true, title: `${m[2]} ${m[3]}`, body });
+  }
+  return { findings, tried: tried.body, broken: broken.body, untested: untested.body };
 }
 
 export function parseFindings(findings: string): Invalid | { findings: Finding[] } {

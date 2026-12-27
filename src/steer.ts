@@ -100,7 +100,7 @@ async function handle(s: State, id: string) {
   const { recipe } = out;
   Object.assign(s, {
     spec: out.spec, why: out.why, recipe, replan: !!s.plan, phase: recipe === "feature" ? "plan" : "setup",
-    question: undefined, specProblem: undefined, blocked: undefined, lastFailure: undefined, attempts: 0, green: false,
+    question: undefined, specProblem: undefined, blocked: undefined, lastFailure: undefined, attempts: 0, green: false, app: undefined,
     fixed: s.reviews.length, task: s.plan ? s.task : 0, roundsFrom: s.reviews.length,
   });
   writeFileSync(stateFile(s, "spec.md"), out.spec);

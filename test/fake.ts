@@ -13,6 +13,8 @@ export const CAUSE = "## Cause\nfeature.txt:1 says bad instead of done.\n\n## Ef
 
 export const PLAN = "## Files\n- feature.txt\n- part.txt\n\n## Task 1: Write the feature\nPut done in feature.txt.\n\n## Task 2: Add the second part\nWrite part.txt.\n";
 
+export const REPORT = "## Tried\n- Opened the list: it says done.\n\n## Already broken\nNone\n\n## Not tested\nNone\n";
+
 export default async function fake(r: Request): Promise<Response> {
   const dir = process.env.SCENARIO!;
   const scenario = JSON.parse(readFileSync(join(dir, "scenario.json"), "utf8"));
@@ -40,10 +42,31 @@ export default async function fake(r: Request): Promise<Response> {
     if (c.hang) await hang();
   };
 
+  if (r.agent === "verifier") {
+    // What the browser server would be given. The app has to be up while the Verifier runs.
+    const browser = JSON.parse(r.mcp!.command.at(-1)!);
+    appendFileSync(join(dir, "app.jsonl"), JSON.stringify({ ...browser, page: await (await fetch(browser.url)).text() }) + "\n");
+    const answer: Answer | (Control & { text?: string; shot?: false; fail?: string }) = scenario.verify?.[before] ?? REPORT;
+    const o = typeof answer === "string" ? { text: answer } : (answer as Control & { text?: string; shot?: false; fail?: string });
+    if (o.shot !== false) {
+      mkdirSync(browser.shots, { recursive: true });
+      writeFileSync(join(browser.shots, `shot-${before}.png`), "PNG");
+    }
+    const limited = await control(o);
+    if (limited) return limited;
+    if (o.fail) return { ...done, ok: false, text: o.fail };
+    writeFileSync(join(r.cwd, ".lazyass", "verified.md"), o.text ?? REPORT);
+    return done;
+  }
+
   if (r.agent === "planner" || r.agent === "explorer" || r.agent === "reviewer") {
+    // Asked only of a project with `verify`. `visible: false` in the scenario: nothing to see.
+    const visible = r.prompt.includes("## Visible")
+      ? `## Visible\n${scenario.visible === false ? "no: only an internal change" : "yes: the list"}\n\n`
+      : "";
     const [key, file, fallback] = {
-      planner: ["plan", "plan.md", PLAN],
-      explorer: ["cause", "cause.md", CAUSE],
+      planner: ["plan", "plan.md", PLAN.replace("## Task 1", `${visible}## Task 1`)],
+      explorer: ["cause", "cause.md", `${CAUSE}\n${visible}`],
       reviewer: ["review", "findings.md", "No findings\n"],
     }[r.agent] as [string, string, string];
     const answer: Answer = scenario[key]?.[before] === undefined ? fallback : scenario[key][before];

@@ -5,7 +5,7 @@ import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSy
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Config } from "./git.ts";
-import type { Cause } from "./parse.ts";
+import type { Cause, Visible } from "./parse.ts";
 
 export const RECIPES = ["quick", "bugfix", "feature"] as const;
 export type Recipe = (typeof RECIPES)[number];
@@ -21,7 +21,7 @@ export type State = {
   base: string;
   baseSha: string;
   status: "running" | "waiting" | "paused" | "done" | "stuck" | "cancelled";
-  phase: "dispatch" | "plan" | "cause" | "setup" | "build" | "check" | "review" | "handover" | "blocked";
+  phase: "dispatch" | "plan" | "cause" | "setup" | "build" | "check" | "review" | "app" | "verify" | "handover" | "blocked";
   /** `--recipe` */
   forced?: Recipe;
   recipe?: Recipe;
@@ -29,8 +29,13 @@ export type State = {
   why?: string;
   // Accepted agent output. The script reads these, never the files in the worktree again.
   spec?: string;
-  plan?: { text: string; tasks: string[] };
+  plan?: { text: string; tasks: string[]; visible?: Visible };
+  /** One per round. What the Verifier finds after a clean review is added to that round. */
   reviews: Finding[][];
+  /** The last check in the app, of commit `sha`. `passed`: that code needs no new one. */
+  app?: { sha: string; passed: boolean; notChecked?: string; report?: { tried: string; broken: string; untested: string } };
+  /** What a start command that failed said. For the Builder only. */
+  appFailure?: string;
   // bugfix: what the Explorer found, whether the checks passed before any change, and the test seen failing.
   cause?: Cause;
   checkedBase?: boolean;
@@ -107,6 +112,8 @@ export function step(s: State): string {
   if (s.phase === "plan") return "planning";
   if (s.phase === "review") return `review, round ${s.reviews.length + 1}`;
   if (s.phase === "cause") return "finding the cause";
+  if (s.phase === "app") return "starting the app";
+  if (s.phase === "verify") return "checking in the app";
   if (s.phase !== "build" && s.phase !== "check") return s.phase;
   if (s.recipe === "bugfix") {
     const fix = s.reviews.length ? `fixing, round ${s.reviews.length}` : s.test || s.cause!.noTest ? "fixing" : "writing a failing test";

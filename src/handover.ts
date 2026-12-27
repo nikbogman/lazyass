@@ -7,6 +7,7 @@ import { branchOf, forbidden, git, hasChanges } from "./git.ts";
 import { checkSpec } from "./parse.ts";
 import { exec, featureDir, type Finding, save, type State, worktreeDir } from "./state.ts";
 import { between, finish } from "./steer.ts";
+import { appSection } from "./verify.ts";
 
 /** Stuck with nothing pushed. */
 export function block(s: State, reason: string): false {
@@ -49,6 +50,7 @@ function writePullRequest(s: State) {
     `## Assumptions\n${sections["Assumptions"] ?? "-"}`,
     `## Checks run\n${s.config.check.map((c) => `- \`${c}\``).join("\n")}\n${s.green ? "All passed." : "Not passing, or not finished."}`,
     s.reviews.length && `## Review\n${s.reviews.length} review round${s.reviews.length > 1 ? "s" : ""}.`,
+    appSection(s),
     remaining.length && `## Remaining blocking findings\n${listFindings(remaining)}`,
     notes.length && `## Notes from review\n${listFindings(notes)}`,
     s.config.preview && `## Preview\n\`${s.config.preview}\``,

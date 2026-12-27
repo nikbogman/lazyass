@@ -99,6 +99,7 @@ export function world(o: { scenario?: object; config?: object; files?: Record<st
   Object.assign(env, {
     PATH: bin + delimiter + process.env.PATH,
     LAZYASS_HOME: home,
+    LAZYASS_BROWSER: process.execPath, // any file: the fake Verifier opens no browser
     LAZYASS_ADAPTER: "fake",
     LAZYASS_FAKE: join(REPO, "test", "fake.ts"),
     SCENARIO: scenario,
