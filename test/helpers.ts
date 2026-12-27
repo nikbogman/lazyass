@@ -6,10 +6,25 @@ import { delimiter, dirname, join } from "node:path";
 export const REPO = dirname(import.meta.dir);
 
 const temps: string[] = [];
+
+/** A test that gave up early leaves its run going. */
+function stopRun(dir: string) {
+  let s;
+  try {
+    s = JSON.parse(readFileSync(join(dir, "home", "features", "feat", "state.json"), "utf8"));
+  } catch {
+    return;
+  }
+  if (s.status !== "running" || !s.pid || !running(s.pid)) return;
+  if (process.platform === "win32") Bun.spawnSync(["taskkill", "/PID", String(s.pid), "/T", "/F"], { windowsHide: true });
+  else process.kill(s.pid, "SIGKILL");
+}
+
 /** Test files call this from afterAll. */
 export function cleanup() {
   made = undefined;
   for (const dir of temps.splice(0)) {
+    stopRun(dir);
     try {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     } catch {} // a finishing run may still hold a file

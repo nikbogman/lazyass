@@ -1,0 +1,88 @@
+// What agents write, and what the script accepts of it.
+import type { Finding, Recipe } from "./state.ts";
+
+export type Invalid = { error: string };
+export type Spec = { stop: string } | { sections: Record<string, string>; recipe: Recipe; why: string };
+
+export function checkSpec(spec: string, request: string, forced?: Recipe): Invalid | Spec {
+  const text = spec.replace(/\r\n/g, "\n");
+  const start = /^## Request[ \t]*$/m.exec(text);
+  // The last one: the user's words may contain headings of their own.
+  const recipeAt = [...text.matchAll(/^## Recipe[ \t]*$/gm)].at(-1);
+  if (!start || !recipeAt || recipeAt.index < start.index) return { error: "It needs the headings ## Request and ## Recipe." };
+  const squash = (t: string) => t.replace(/\r/g, "").replace(/^[ \t]*>[ \t]?/gm, "").replace(/\s+/g, " ").trim();
+  if (!squash(text.slice(start.index, recipeAt.index)).includes(squash(request)))
+    return { error: "## Request must contain the original words exactly." };
+  const sections: Record<string, string> = {};
+  for (const part of text.slice(recipeAt.index).split(/^## /m).slice(1)) {
+    const [title, ...body] = part.split("\n");
+    sections[title!.trim()] = body.join("\n").trim();
+  }
+  const verdict = sections["Recipe"] ?? "";
+  if (/^(question|too big):\s*\S/i.test(verdict)) return { stop: verdict };
+  const why = verdict.split("\n")[0]!.trim();
+  const recipe = /^(quick|feature)(?![\w-])/i.exec(why)?.[1]!.toLowerCase() as Recipe | undefined;
+  if (!recipe) return { error: '## Recipe must start with "quick", "feature", "question:" or "too big:".' };
+  if (forced && recipe !== forced) return { error: `## Recipe must be "${forced}": that was chosen for this feature.` };
+  for (const name of ["Goal", "Out of scope", "Assumptions", "Done when"])
+    if (!sections[name]) return { error: `Section ## ${name} is missing or empty.` };
+  if (!/^\s*- \[[ x]\] \S/m.test(sections["Done when"]!)) return { error: '## Done when must be a checklist ("- [ ] ...").' };
+  return { sections, recipe, why };
+}
+
+/** Splits at "## " headings, except those inside code fences. */
+function split(text: string): Invalid | { head: string; parts: { title: string; body: string }[] } {
+  const head: string[] = [];
+  const parts: { title: string; lines: string[] }[] = [];
+  let fence = "";
+  for (const line of text.split("\n")) {
+    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (mark && !fence) fence = mark;
+    else if (mark?.startsWith(fence)) fence = "";
+    if (!fence && line.startsWith("## ")) parts.push({ title: line.slice(3).trim(), lines: [] });
+    else (parts.at(-1)?.lines ?? head).push(line);
+  }
+  if (fence) return { error: "A code block is not closed." };
+  // A "# " title above the first heading is harmless.
+  return { head: head.filter((l) => !l.startsWith("# ")).join("\n").trim(), parts: parts.map((p) => ({ title: p.title, body: p.lines.join("\n").trim() })) };
+}
+
+export function parsePlan(plan: string): Invalid | { problem: string } | { text: string; tasks: string[] } {
+  const text = plan.replace(/\r\n/g, "\n").trim();
+  if (!text) return { error: "`.lazyass/plan.md` is missing or empty." };
+  const problem = /^spec problem:\s*(\S[\s\S]*)/i.exec(text)?.[1];
+  if (problem) return { problem };
+  const doc = split(text);
+  if ("error" in doc) return doc;
+  if (doc.head) return { error: "Nothing may come before ## Files." };
+  const [files, ...rest] = doc.parts;
+  if (files?.title !== "Files" || !/^\s*([-*]|\d+\.) \S/m.test(files.body)) return { error: "It must start with ## Files and a list of files." };
+  if (!rest.length) return { error: "It has no tasks." };
+  const tasks: string[] = [];
+  for (const [i, part] of rest.entries()) {
+    const title = new RegExp(`^Task ${i + 1}: (.+)$`).exec(part.title)?.[1];
+    if (!title) return { error: `Expected "## Task ${i + 1}: <title>", found "## ${part.title}".` };
+    if (!part.body) return { error: `Task ${i + 1} has no body.` };
+    tasks.push(title);
+  }
+  return { text, tasks };
+}
+
+export function parseFindings(findings: string): Invalid | { findings: Finding[] } {
+  const text = findings.replace(/\r\n/g, "\n").trim();
+  if (!text) return { error: "`.lazyass/findings.md` is missing or empty." };
+  if (text === "No findings") return { findings: [] };
+  const doc = split(text);
+  if ("error" in doc) return doc;
+  if (doc.head || !doc.parts.length) return { error: 'Write only "## Blocking B1: ..." and "## Note N1: ..." sections, or exactly "No findings".' };
+  const out: Finding[] = [];
+  for (const { title: heading, body } of doc.parts) {
+    const m = /^(?:Blocking (B\d+)|Note (N\d+)): (.+)$/.exec(heading);
+    if (!m) return { error: `"## ${heading}" is not "## Blocking B<n>: <title>" or "## Note N<n>: <title>".` };
+    const id = (m[1] ?? m[2])!;
+    if (out.some((f) => f.id === id)) return { error: `The id ${id} is used twice.` };
+    if (!body) return { error: `${id} has no body.` };
+    out.push({ id, blocking: !!m[1], title: m[3]!, body });
+  }
+  return { findings: out };
+}

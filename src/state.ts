@@ -6,6 +6,9 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Config } from "./git.ts";
 
+export type Recipe = "quick" | "feature";
+export type Finding = { id: string; blocking: boolean; title: string; body: string };
+
 export type State = {
   name: string;
   project: string;
@@ -16,7 +19,25 @@ export type State = {
   base: string;
   baseSha: string;
   status: "running" | "done" | "stuck" | "cancelled";
-  phase: "dispatch" | "setup" | "build" | "check" | "handover" | "blocked";
+  phase: "dispatch" | "plan" | "setup" | "build" | "check" | "review" | "handover" | "blocked";
+  /** `--recipe` */
+  forced?: Recipe;
+  recipe?: Recipe;
+  /** The Dispatcher's line: the recipe and its reason. */
+  why?: string;
+  // Accepted agent output. The script reads these, never the files in the worktree again.
+  spec?: string;
+  plan?: { text: string; tasks: string[] };
+  reviews: Finding[][];
+  /** Tasks done, and reviews whose findings are fixed. */
+  task: number;
+  fixed: number;
+  /** Why the current agent's last output was refused. It gets one retry. */
+  rejected?: string;
+  specProblem?: string;
+  /** The checks passed on the code as it is now. */
+  green?: boolean;
+  /** Failed checks of the current Builder job. */
   attempts: number;
   /** Files `copy` brought into the worktree. */
   copied: string[];
@@ -62,6 +83,17 @@ export function save(s: State) {
       Bun.sleepSync(20);
     }
   }
+}
+
+/** What a running feature is doing. */
+export function step(s: State): string {
+  if (s.phase === "plan") return "planning";
+  if (s.phase === "review") return `review, round ${s.reviews.length + 1}`;
+  if (s.phase !== "build" && s.phase !== "check") return s.phase;
+  if (s.recipe !== "feature") return `${s.phase}, attempt ${s.attempts + 1}`;
+  const tasks = s.plan!.tasks.length;
+  const job = s.task < tasks ? `task ${s.task + 1}/${tasks}` : `fixing, round ${s.reviews.length}`;
+  return job + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
 }
 
 export const log = (name: string, entry: object) =>

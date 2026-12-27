@@ -75,7 +75,7 @@ export const denyRules = (patterns: string[]) =>
 
 export async function git(cwd: string, args: string[], input?: string): Promise<string> {
   const r = await gitTry(cwd, args, input);
-  if (r.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${r.err.trim() || r.out.trim()}`);
+  if (r.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${r.err.trim() || r.out.trim() || `exit code ${r.code}`}`);
   return r.out;
 }
 

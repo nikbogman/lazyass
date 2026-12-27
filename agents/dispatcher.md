@@ -11,7 +11,7 @@ Look at the project as much as you need, then write `.lazyass/spec.md`, the only
 <the user's exact words, copied unchanged>
 
 ## Recipe
-quick
+<quick or feature>: <short reason>
 
 ## Goal
 <one line>
@@ -28,9 +28,11 @@ quick
 
 Every section needs content. Context from the chat helps you understand the request; it is not the user's words, so keep it out of `## Request`.
 
-Decide whether `quick` fits. If not, the first line under `## Recipe` is instead one of these, and the other sections after it can be left out:
+Pick the recipe that fits, from the descriptions below, and give the reason in a few words, such as `feature: touches the list, the filter and the settings`. If a recipe was already chosen, use that one.
 
-- `too big: <why this needs more than quick>`
+If neither recipe can be used, the first line under `## Recipe` is instead one of these, and the other sections after it can be left out:
+
+- `too big: <why this needs more than feature>`
 - `question: <one question> Recommended: <your answer>`
 
 Ask only when a wrong guess would be costly: deleting data, changing a schema, spending money, touching secrets, or a request with two really different meanings. Otherwise decide, and write it under Assumptions.

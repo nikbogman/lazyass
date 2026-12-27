@@ -160,7 +160,7 @@ It ends with a pull request. I merge and deploy.
 - One Builder per task, each with fresh context, committing as it goes.
 - Then a review. Only blocking findings go back to a Builder. Notes go in the pull request.
 - **Done:** the checks pass and a fresh Reviewer finds nothing blocking.
-- **Stuck:** 5 rounds are used up (10 for architecture), or the same finding comes back twice. The Dispatcher explains what is stuck, and the work becomes a draft pull request.
+- **Stuck:** 5 rounds are used up (10 for architecture), or the same finding is still blocking in a third review. The feature says what is stuck, and the work becomes a draft pull request.
 - **quick** has no Reviewer. If its checks still fail after 3 attempts, it is stuck. **(assumed)**
 - Hitting a usage limit pauses the feature instead of counting as a failed round. It resumes by itself once the limit resets. A feature I paused only resumes when I say so.
 

@@ -5,10 +5,11 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { baseOf, branchOf, clearIndexLock, commitAll, discardNoise, git, gitTry, loadConfig } from "./git.ts";
-import { ROOT, run } from "./run.ts";
-import { alive, exec, featureDir, home, killTree, load, lock, logPath, save, type State, worktreeDir } from "./state.ts";
+import { ROOT } from "./agents.ts";
+import { run } from "./run.ts";
+import { alive, exec, featureDir, home, killTree, load, lock, logPath, save, type State, step, worktreeDir } from "./state.ts";
 
-const USAGE = `lazyass start [--name <short-name>] [--project <name|path>] [--context <text>] <request words | ->
+const USAGE = `lazyass start [--name <short-name>] [--project <name|path>] [--context <text>] [--recipe quick|feature] <request words | ->
 lazyass status [name] [--wait]
 lazyass cancel <name>
 lazyass install`;
@@ -42,8 +43,10 @@ async function start(args: string[]) {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { name: { type: "string" }, project: { type: "string" }, context: { type: "string" } },
+    options: { name: { type: "string" }, project: { type: "string" }, context: { type: "string" }, recipe: { type: "string" } },
   });
+  const forced = values.recipe;
+  if (forced !== undefined && forced !== "quick" && forced !== "feature") throw new Error(`No recipe "${forced}": quick or feature.`);
   const words = positionals.join(" ") === "-" ? await Bun.stdin.text() : positionals.join(" ");
   const request = words.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").trim();
   if (!request) throw new Error(`What should be done?\n${USAGE}`);
@@ -76,7 +79,7 @@ async function start(args: string[]) {
     );
     save({
       name, project, config, request, context, base, baseSha,
-      status: "running", phase: "dispatch", attempts: 0, copied: [], setupFiles: [], spawnedAt: Date.now(),
+      status: "running", phase: "dispatch", forced, reviews: [], task: 0, fixed: 0, attempts: 0, copied: [], setupFiles: [], spawnedAt: Date.now(),
     });
   } catch (e) {
     if (added) {
@@ -102,13 +105,14 @@ function summary(s: State): string {
   if (s.status === "stuck") return `[${s.name}] stuck: ${s.reason!.split("\n")[0]}`;
   if (s.status === "cancelled") return `[${s.name}] cancelled`;
   if (!alive(s)) return `[${s.name}] dead: the run stopped unexpectedly. Continue with: lazyass run ${s.name}`;
-  return `[${s.name}] running: ${s.phase}${s.phase === "build" || s.phase === "check" ? `, attempt ${s.attempts + 1}` : ""}`;
+  return `[${s.name}] running: ${step(s)}`;
 }
 
 const details = (s: State) =>
   [
     summary(s),
     s.status === "stuck" && s.reason,
+    s.why && `Recipe: ${s.why}`,
     s.prUrl && `Pull request: ${s.prUrl}`,
     `Project: ${s.project}`,
     `Branch: ${branchOf(s.name)}`,

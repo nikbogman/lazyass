@@ -2,11 +2,16 @@
 
 Say what you want; get a pull request. See [docs/spec.md](docs/spec.md).
 
-This first slice has the `quick` recipe only: a Dispatcher writes a short spec, a Builder implements it, the project's checks run, and a pull request is opened.
+A Dispatcher writes a short spec and picks a recipe:
+
+- **quick**: a Builder makes the change and the project's checks run. For small things.
+- **feature**: a Planner splits the work into tasks, a fresh Builder does each, then a Reviewer and a Builder go back and forth until nothing blocking is left.
+
+Either way the result is a pull request. If lazyass gets stuck after writing code, it is a draft.
 
 ## Setup
 
-Needs Bun, git, `gh` (logged in) and the `claude` CLI.
+Needs Bun 1.5 or newer (1.3.8 sometimes hangs while starting on Windows), git, `gh` (logged in) and the `claude` CLI.
 
 ```sh
 bun link          # puts `lazyass` on PATH
@@ -34,6 +39,7 @@ Only `check` is required. `copy` brings git-ignored files into the worktree; age
 
 ```sh
 lazyass start --name sort-by-rating --project my-app add sorting by rating
+lazyass start --recipe feature add a settings page   # choose the recipe yourself
 lazyass status
 lazyass status sort-by-rating --wait
 lazyass cancel sort-by-rating
@@ -47,4 +53,4 @@ State lives in `~/.lazyass` (`LAZYASS_HOME`): worktrees, status and a log per fe
 
 Agents get an allowlist, and nothing is pushed if a commit touches off-limits, git-ignored or copied files. This prevents accidents; it is not a sandbox, because `setup` and `check` run code the Builder wrote.
 
-The request, chat context, spec and progress stay on your machine. Only code commits are pushed. The pull request text quotes the spec's goal and assumptions and the Builder's notes.
+The request, chat context and feature state stay on your machine. Only code commits are pushed. The pull request text quotes the spec's goal and assumptions, the task titles, the review findings and the Builders' notes.

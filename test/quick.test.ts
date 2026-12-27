@@ -50,7 +50,7 @@ describe.concurrent("quick", () => {
     // Each of these let a real agent read files outside the worktree.
     for (const leak of ["Glob", "Grep", "Bash(git commit:*)", "Bash(git diff:*)"])
       for (const agent of [dispatcher, builder]) expect(agent.permissions.allow).not.toContain(leak);
-    for (const rule of ["Read(./.env)", "Edit(./.env)", "Read(./secrets/**)", "Edit(./lazyass.json)", "Read(./local/**)", "Bash(git push:*)"])
+    for (const rule of ["Read(./.env)", "Edit(./.env)", "Read(./secrets/**)", "Edit(./lazyass.json)", "Read(./local/**)", "Bash(git push:*)", "Bash(git *--ou*)", "Bash(git *--pa*)"])
       expect(builder.permissions.deny).toContain(rule);
     expect(w.log().filter((e) => e.agent).map((e) => [e.agent, e.model, typeof e.durationMs, e.costUsd])).toEqual([
       ["dispatcher", "fake", "number", 0], ["builder", "fake", "number", 0],
@@ -65,7 +65,7 @@ describe.concurrent("quick", () => {
 
   test("an incomplete spec twice is stuck", async () => {
     const w = world({ scenario: { dispatch: ["incomplete", "incomplete"] } });
-    expect(await w.feature()).toContain("[feat] stuck: The Dispatcher's spec was rejected twice. Section ## Goal");
+    expect(await w.feature()).toContain("[feat] stuck: The Dispatcher's spec.md was rejected twice. Section ## Goal");
     expect(w.calls().map((c) => c.agent)).toEqual(["dispatcher", "dispatcher"]);
     expect(w.remoteBranch()).toBe("");
   });
