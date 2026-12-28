@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 
 import { ROOT } from "./agents.ts";
 import { leave, mailLock, pauseFile } from "./mail.ts";
-import { alive, featureDir, killTree, load, lock, save, type State } from "./state.ts";
+import { alive, featureDir, killTree, load, lock, type State, update } from "./state.ts";
 
 type Existing = (name: string | undefined) => State;
 
@@ -50,8 +50,7 @@ function restart(name: string, from: State["status"]) {
   try {
     const s = load(name)!;
     if (s.status !== from) return false;
-    Object.assign(s, { status: "running", pid: undefined, spawnedAt: Date.now() });
-    save(s);
+    update(s, { status: "running", pid: undefined, spawnedAt: Date.now() });
   } finally {
     held.close();
   }
@@ -121,8 +120,7 @@ export async function pause(args: string[], existing: Existing) {
       try {
         const now = existing(name);
         if (now.status !== "running") return console.log(`[${name}] is ${now.status}: nothing to pause.`);
-        Object.assign(now, { status: "paused", limitUntil: undefined });
-        save(now);
+        update(now, { status: "paused", limitUntil: undefined });
         rmSync(pauseFile(name), { force: true });
       } finally {
         held.close();

@@ -3,7 +3,7 @@ import { existsSync, rmSync } from "node:fs";
 
 import { hasChanges } from "./git.ts";
 import { mailLock, pauseFile } from "./mail.ts";
-import { save, type State } from "./state.ts";
+import { type State, update } from "./state.ts";
 
 /** The run ends here: paused, waiting or blocked. The state is saved. */
 export class Halt extends Error {}
@@ -23,17 +23,14 @@ export async function steered(steps: () => Promise<unknown>) {
 
 /** Ends the feature: stuck with nothing pushed. */
 export function block(s: State, reason: string): never {
-  Object.assign(s, { status: "stuck", phase: "blocked", reason });
-  save(s);
+  update(s, { status: "stuck", phase: "blocked", reason });
   throw new Halt();
 }
 
 /** Ends the feature: stuck, with any work kept as a draft pull request. */
 export async function stuck(s: State, reason: string): Promise<never> {
   if (!(await hasChanges(s))) block(s, reason);
-  s.blocked = reason;
-  s.phase = "handover";
-  save(s);
+  update(s, { blocked: reason, phase: "handover" });
   throw new Redirect();
 }
 
@@ -41,8 +38,7 @@ export function pauseIfAsked(s: State) {
   const mail = mailLock(s.name);
   try {
     if (!existsSync(pauseFile(s.name))) return;
-    Object.assign(s, { status: "paused", limitUntil: undefined });
-    save(s);
+    update(s, { status: "paused", limitUntil: undefined });
     rmSync(pauseFile(s.name), { force: true });
   } finally {
     mail.close();
@@ -52,12 +48,10 @@ export function pauseIfAsked(s: State) {
 
 /** Sleeps in short steps, by the clock: a pause works at once and a laptop that slept carries on. */
 export async function waitForLimit(s: State, until: number) {
-  s.limitUntil = until;
-  save(s);
+  update(s, { limitUntil: until });
   while (Date.now() < until) {
     pauseIfAsked(s);
     await Bun.sleep(200);
   }
-  s.limitUntil = undefined;
-  save(s);
+  update(s, { limitUntil: undefined });
 }

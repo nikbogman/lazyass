@@ -10,7 +10,7 @@ import { branchOf, forbidden, git, headOf } from "./git.ts";
 import { screensBehind } from "./map.ts";
 import { checkSpec } from "./parse.ts";
 import { blocks, listFindings } from "./prompt.ts";
-import { exec, featureDir, messageOf, save, type State, worktreeDir } from "./state.ts";
+import { exec, featureDir, messageOf, type State, update, worktreeDir } from "./state.ts";
 import { between, finish } from "./steer.ts";
 import { appSection } from "./verify.ts";
 
@@ -91,18 +91,11 @@ export async function handover(s: State) {
   await between(s);
   s.mapDrift = await screensBehind(s);
   try {
-    s.prUrl = await publish(s);
-    save(s); // a cancel from here on closes it
+    update(s, { prUrl: await publish(s) }); // a cancel from here on closes it
   } catch (e) {
     if (e instanceof Forbidden) block(s, `Forbidden files on the branch: ${e.message}. Nothing was pushed.`);
-    s.status = "stuck";
-    s.reason = [
-      s.blocked,
-      `Handover failed: ${messageOf(e)}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass run ${s.name}`,
-    ]
-      .filter(Boolean)
-      .join("\n");
-    return save(s);
+    const failure = `Handover failed: ${messageOf(e)}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass run ${s.name}`;
+    return update(s, { status: "stuck", reason: s.blocked ? `${s.blocked}\n${failure}` : failure });
   }
   // A message sent while this was going on is handled before the feature counts as finished.
   await finish(s, { status: s.blocked ? "stuck" : "done", reason: s.blocked });

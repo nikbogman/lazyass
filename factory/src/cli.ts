@@ -35,6 +35,7 @@ import {
   screenshotDir,
   type State,
   step,
+  update,
   worktreeDir,
 } from "./state.ts";
 
@@ -232,9 +233,8 @@ async function cancel(args: string[]) {
     // rmSync removes links without following them; git would delete what a junction points to.
     rmSync(wt, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
     await gitTry(s.project, ["worktree", "remove", "--force", wt]);
-    Object.assign(s, { status: "cancelled", reason: undefined, limitUntil: undefined });
     rmSync(pauseFile(name), { force: true });
-    save(s);
+    update(s, { status: "cancelled", reason: undefined, limitUntil: undefined });
     console.log([`[${name}] cancelled. The work is kept on branch ${branchOf(name)}.`, ...notes].join("\n"));
   } finally {
     held.close();

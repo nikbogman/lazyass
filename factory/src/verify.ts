@@ -8,7 +8,7 @@ import { AGENTS, produce, ROOT, tail } from "./agents.ts";
 import { findBrowser, type Options, TOOLS } from "./browser.ts";
 import { discardNoise, headOf } from "./git.ts";
 import { blocks, requestPart, said, specPart } from "./prompt.ts";
-import { featureDir, type Finding, log, messageOf, save, screenshotDir, type State, worktreeDir } from "./state.ts";
+import { featureDir, type Finding, log, messageOf, screenshotDir, type State, update, worktreeDir } from "./state.ts";
 import { between } from "./steer.ts";
 
 const START_TIMEOUT = 3 * 60_000;
@@ -94,8 +94,7 @@ export async function verify(s: State) {
   await between(s);
   const sha = await headOf(s);
   const skip = (notChecked: string) => {
-    s.app = { sha, passed: true, notChecked };
-    save(s);
+    update(s, { app: { sha, passed: true, notChecked } });
   };
   if (!existsSync(join(worktreeDir(s.name), config.map, "README.md")))
     return skip(`there is no feature map (${config.map}/README.md)`);
@@ -109,9 +108,7 @@ export async function verify(s: State) {
   const shots = screenshotDir(s.name);
   const profile = join(featureDir(s.name), "browser");
   rmSync(shots, { recursive: true, force: true });
-  s.phase = "app";
-  s.appFailure = undefined;
-  save(s);
+  update(s, { phase: "app", appFailure: undefined });
   const app = await startApp(worktreeDir(s.name), join(featureDir(s.name), "app.log"), config.start);
   try {
     if ("failure" in app) {
@@ -124,8 +121,7 @@ export async function verify(s: State) {
       });
       s.app = { sha, passed: false, notChecked: "the app did not start" };
     } else {
-      s.phase = "verify";
-      save(s);
+      update(s, { phase: "verify" });
       const earlier = [
         ...new Map(
           s.reviews
@@ -158,8 +154,7 @@ export async function verify(s: State) {
     removeProfile(profile);
     await discardNoise(s); // what the app wrote is never committed
   }
-  s.phase = "review";
-  save(s);
+  update(s, { phase: "review" });
 }
 
 /** For the pull request. Never the app's output, and no paths. */

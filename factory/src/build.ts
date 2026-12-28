@@ -4,7 +4,7 @@ import { builderPermissions, describe, read, runAgent, tail } from "./agents.ts"
 import { block, stuck } from "./end.ts";
 import { commitAll, discardNoise, forbidden, hasChanges } from "./git.ts";
 import { blocks, checksPart, mapNote, offLimitsPart, specPart } from "./prompt.ts";
-import { exec, log, save, type State, step, worktreeDir } from "./state.ts";
+import { exec, log, save, type State, step, update, worktreeDir } from "./state.ts";
 import { between } from "./steer.ts";
 
 const CHECK_TIMEOUT = 15 * 60_000;
@@ -48,13 +48,10 @@ export async function buildUntilGreen(
 ) {
   while (s.attempts < o.attempts) {
     if (!s.attempts) await between(s); // a task's retries belong to the task
-    s.phase = "build";
-    s.green = false;
-    save(s);
+    update(s, { phase: "build", green: false });
     const retry = s.lastFailure && `## The last attempt failed these checks\n${s.lastFailure}`;
     await runBuilder(s, { ...o, retry });
-    s.phase = "check";
-    save(s);
+    update(s, { phase: "check" });
     const failure = await commands(s, s.config.check);
     await discardNoise(s);
     s.attempts++;

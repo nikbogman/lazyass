@@ -5,13 +5,12 @@ import { block, stuck } from "./end.ts";
 import { reviewLoop } from "./feature.ts";
 import { branchOf, discardNoise, git, hasChanges, headOf, zlist } from "./git.ts";
 import { blocks, checksPart, contextPart, offLimitsPart, requestPart, said, specPart, visibleAsk } from "./prompt.ts";
-import { save, type State, worktreeDir } from "./state.ts";
+import { save, type State, update, worktreeDir } from "./state.ts";
 import { between } from "./steer.ts";
 
 async function findCause(s: State) {
   await between(s);
-  s.phase = "cause";
-  save(s);
+  update(s, { phase: "cause" });
   const prompt = blocks(
     requestPart(s),
     contextPart(s),
@@ -23,15 +22,13 @@ async function findCause(s: State) {
   );
   const out = await produce(s, AGENTS.explorer, prompt);
   if ("notFound" in out) block(s, `not found: ${out.notFound}`);
-  s.cause = out;
-  save(s);
+  update(s, { cause: out });
 }
 
 /** A test counts when the checks, which passed before, fail with it. */
 async function failingTest(s: State, attempts: number, cause: string) {
   const check = async () => {
-    s.phase = "check"; // a run killed here drops what the checks left behind
-    save(s);
+    update(s, { phase: "check" }); // a run killed here drops what the checks left behind
     const failure = await commands(s, s.config.check);
     await discardNoise(s);
     return failure;
@@ -45,9 +42,7 @@ async function failingTest(s: State, attempts: number, cause: string) {
   const job = `${cause}\n\n## Your job: write only a failing test\nWrite a test that shows this bug, and commit it. Don't fix the bug and don't change other code.\nThe checks pass now. Here they must fail with your test, because of the bug: not because it doesn't compile or typecheck.`;
   while (s.attempts < attempts) {
     if (!s.attempts) await between(s);
-    s.phase = "build";
-    s.green = false;
-    save(s);
+    update(s, { phase: "build", green: false });
     const retry = s.attempts
       ? "## The last attempt\nThe checks still passed, so there was no test that shows the bug."
       : undefined;
@@ -58,9 +53,7 @@ async function failingTest(s: State, attempts: number, cause: string) {
       const files = zlist(
         await git(worktreeDir(s.name), ["diff", "-z", "--name-only", "--no-renames", s.baseSha, sha]),
       );
-      s.test = { sha, files, output };
-      s.attempts = 0;
-      save(s);
+      update(s, { test: { sha, files, output }, attempts: 0 });
       return;
     }
     s.green = !output;
@@ -102,9 +95,7 @@ export async function bugfix(s: State) {
   if (!s.task) {
     const job = `${cause}\n\n## Your job: fix the bug\nFix the cause where every place that shares it goes through, not the symptom.\n${test}`;
     await buildUntilGreen(s, { attempts, job, mustChange: true });
-    s.task = 1;
-    s.phase = "review";
-    save(s);
+    update(s, { task: 1, phase: "review" });
   }
   await reviewLoop(s, {
     attempts,

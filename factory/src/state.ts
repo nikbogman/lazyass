@@ -135,6 +135,12 @@ export function save(s: State) {
   }
 }
 
+/** Changes the state and saves it, in one write. */
+export function update(s: State, patch: Partial<State>) {
+  Object.assign(s, patch);
+  save(s);
+}
+
 /** What a running feature is doing. */
 export function step(s: State): string {
   if (s.phase === "plan") return "planning";

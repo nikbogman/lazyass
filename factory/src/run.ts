@@ -11,7 +11,7 @@ import { clearIndexLock, commitAll, discardNoise, git, untracked, zlist } from "
 import { handover } from "./handover.ts";
 import { pauseFile, pending } from "./mail.ts";
 import { blocks, contextPart, offLimitsPart, requestPart, said } from "./prompt.ts";
-import { load, lock, messageOf, RECIPES, save, type State, worktreeDir } from "./state.ts";
+import { load, lock, messageOf, RECIPES, save, type State, update, worktreeDir } from "./state.ts";
 import { ask, between } from "./steer.ts";
 
 async function copyFiles(s: State) {
@@ -42,8 +42,7 @@ async function copyFiles(s: State) {
 
 /** Writes the spec and picks the recipe. */
 async function dispatch(s: State) {
-  s.phase = "dispatch";
-  save(s);
+  update(s, { phase: "dispatch" });
   const forced = chosenRecipe(s);
   const prompt = blocks(
     `## Recipes\n${RECIPES.map((r) => markdown(`recipes/${r}.md`).body).join("\n\n")}`,
@@ -60,15 +59,13 @@ async function dispatch(s: State) {
     return ask(s, out.stop.replace(/^question:\s*/i, ""));
   }
   if ("stop" in out) block(s, `${out.stop}\nTo go on, start a new feature with your answer in --context.`);
-  Object.assign(s, { spec: out.spec, recipe: out.recipe, why: out.why });
-  save(s);
+  update(s, { spec: out.spec, recipe: out.recipe, why: out.why });
 }
 
 /** Brings the worktree up: copied files and `setup`. */
 async function setUp(s: State) {
   const wt = worktreeDir(s.name);
-  s.phase = "setup";
-  save(s);
+  update(s, { phase: "setup" });
   await copyFiles(s);
   save(s);
   const broken = await commands(s, s.config.setup);
@@ -101,8 +98,7 @@ async function recipe(s: State) {
   }
   await setUp(s);
   await (s.recipe === "feature" ? feature(s) : s.recipe === "bugfix" ? bugfix(s) : quick(s));
-  s.phase = "handover";
-  save(s);
+  update(s, { phase: "handover" });
   await handover(s);
 }
 
@@ -114,14 +110,12 @@ export async function run(name: string) {
     const answered = s.status === "waiting" && pending(s).length > 0;
     if (!(s.status === "running" || answered || (s.status === "stuck" && s.phase === "handover"))) return;
     if (s.status === "stuck") rmSync(pauseFile(name), { force: true }); // left over from before it got stuck
-    Object.assign(s, { status: "running", pid: process.pid, reason: undefined, limitUntil: undefined });
-    save(s);
+    update(s, { status: "running", pid: process.pid, reason: undefined, limitUntil: undefined });
     try {
       await steered(() => recipe(s));
     } catch (e) {
       console.error(e);
-      Object.assign(s, { status: "stuck", reason: `lazyass failed: ${messageOf(e)}` });
-      save(s);
+      update(s, { status: "stuck", reason: `lazyass failed: ${messageOf(e)}` });
     }
   } finally {
     held.close();

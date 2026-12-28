@@ -15,7 +15,7 @@ import {
   parseVerified,
 } from "./parse.ts";
 import { blocks } from "./prompt.ts";
-import { hasScreenshots, log, save, type State, step, worktreeDir } from "./state.ts";
+import { hasScreenshots, log, type State, step, update, worktreeDir } from "./state.ts";
 
 /** `factory/`: the code, `agents/` and `recipes/`. `skills/` is next to it, in the repo. */
 export const ROOT = dirname(import.meta.dir);
@@ -205,8 +205,7 @@ export async function produce<T extends object>(
         break;
       }
       if (s.rejected) return stuck(s, `The ${who}'s ${file} was rejected twice. ${out.error}`);
-      s.rejected = out.error;
-      save(s);
+      update(s, { rejected: out.error });
     }
   }
   s.rejected = undefined;

@@ -18,7 +18,7 @@ import {
   specPart,
   visibleAsk,
 } from "./prompt.ts";
-import { save, type State, worktreeDir } from "./state.ts";
+import { save, type State, update, worktreeDir } from "./state.ts";
 import { between } from "./steer.ts";
 import { appHelp, verify } from "./verify.ts";
 
@@ -32,8 +32,7 @@ const revision = (s: State) =>
 /** Afterwards there is a plan, or the spec has to be written again. */
 export async function plan(s: State) {
   await between(s);
-  s.phase = "plan";
-  save(s);
+  update(s, { phase: "plan" });
   const prompt = blocks(
     requestPart(s),
     contextPart(s),
@@ -51,10 +50,8 @@ export async function plan(s: State) {
   if ("problem" in out) {
     if (s.specProblem) return stuck(s, `The Planner rejected the corrected spec too: ${out.problem}`);
     rmSync(stateFile(s, "spec.md"), { force: true }); // or the Dispatcher step would keep it
-    s.specProblem = out.problem;
-    s.spec = undefined;
-  } else Object.assign(s, { plan: out, replan: false });
-  save(s);
+    update(s, { specProblem: out.problem, spec: undefined });
+  } else update(s, { plan: out, replan: false });
 }
 
 /** How a recipe reviews: its limits, its checklist, and what the Reviewer and the fixing Builder are told. */
@@ -70,8 +67,7 @@ export type Reviewing = {
 export const lastNotes = (s: State) => (s.reviews.at(-1) ?? []).filter((f) => !f.blocking);
 
 async function review(s: State, o: Reviewing) {
-  s.phase = "review";
-  save(s);
+  update(s, { phase: "review" });
   const diff = await git(worktreeDir(s.name), [
     "diff",
     "--no-ext-diff",
@@ -156,8 +152,6 @@ export async function reviewLoop(s: State, o: Reviewing) {
     if (repeated.length) return stuck(s, `The same finding was blocking in 3 reviews: ${names(repeated)}`);
     const job = blocks(o.forBuilder, listFindings(blocking), appHelp(s, blocking));
     await buildUntilGreen(s, { attempts, job, level: "strong" });
-    s.fixed++;
-    s.phase = "review";
-    save(s);
+    update(s, { fixed: s.fixed + 1, phase: "review" });
   }
 }

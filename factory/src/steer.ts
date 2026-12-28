@@ -6,7 +6,7 @@ import { AGENTS, changedRecipe, produce, stateFile } from "./agents.ts";
 import { block, Halt, pauseIfAsked, Redirect } from "./end.ts";
 import { mailLock, messageText, pauseFile, pending } from "./mail.ts";
 import { blocks, contextPart, requestPart } from "./prompt.ts";
-import { featureDir, save, type State } from "./state.ts";
+import { featureDir, save, type State, update } from "./state.ts";
 
 // Set while the Dispatcher reads a message, and left set if that ends the feature: don't start on messages again.
 let handling = false;
@@ -40,7 +40,9 @@ async function handle(s: State, id: string) {
   if ("stop" in out) block(s, `${out.stop}\nTo go on, start a new feature.`);
   // A change of direction: what is left is built again, with fresh attempts and review rounds.
   const { recipe } = out;
-  Object.assign(s, {
+  writeFileSync(stateFile(s, "spec.md"), out.spec);
+  for (const file of ["pr.md", "pr.md.title"]) rmSync(join(featureDir(s.name), file), { force: true });
+  update(s, {
     spec: out.spec,
     why: out.why,
     recipe,
@@ -57,9 +59,6 @@ async function handle(s: State, id: string) {
     task: s.plan ? s.task : 0,
     roundsFrom: s.reviews.length,
   });
-  writeFileSync(stateFile(s, "spec.md"), out.spec);
-  for (const file of ["pr.md", "pr.md.title"]) rmSync(join(featureDir(s.name), file), { force: true });
-  save(s);
   throw new Redirect();
 }
 
@@ -81,8 +80,7 @@ export async function finish(s: State, end: Partial<State>) {
     const mail = mailLock(s.name);
     try {
       if (handling || !pending(s).length) {
-        Object.assign(s, end);
-        save(s);
+        update(s, end);
         rmSync(pauseFile(s.name), { force: true });
         return;
       }
