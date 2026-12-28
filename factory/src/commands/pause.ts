@@ -3,6 +3,7 @@ import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 import { mailLock, pauseFile } from "../run/mail.ts";
+import { places } from "../run/queue.ts";
 import { alive, update } from "../state.ts";
 import { existing, handoverFailed, queuedText, restart, revive, takeLock } from "./shared.ts";
 
@@ -49,15 +50,16 @@ export async function pause(args: string[]) {
 
 export function resume(args: string[]) {
   const { name } = existing(args[0]);
+  places(); // a wrong config.toml is refused before anything is changed
   revive();
   const mail = mailLock(name);
   try {
     const s = existing(name);
-    if (s.status === "queued") return console.log(`[${name}] is already queued: ${queuedText}`);
+    if (s.status === "queued") return console.log(`[${name}] is already queued: ${queuedText()}`);
     const ended = (s.status === "running" && !alive(s)) || handoverFailed(s);
     if (ended) rmSync(pauseFile(name), { force: true }); // it was for the run that ended
     const got = ended || s.status === "paused" ? restart(name, s.status) : undefined;
-    if (got) return console.log(got === "running" ? `[${name}] resumed.` : `[${name}] queued: ${queuedText}`);
+    if (got) return console.log(got === "running" ? `[${name}] resumed.` : `[${name}] queued: ${queuedText()}`);
     if (s.status === "running" && existsSync(pauseFile(name))) {
       rmSync(pauseFile(name), { force: true });
       return console.log(`[${name}] will not pause.`);

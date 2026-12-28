@@ -68,5 +68,5 @@ export async function updateFeature(args: string[]) {
     held.close();
   }
   launch(name);
-  console.log(got === "running" ? `[${name}] updating from main.` : `[${name}] queued: ${queuedText}`);
+  console.log(got === "running" ? `[${name}] updating from main.` : `[${name}] queued: ${queuedText()}`);
 }

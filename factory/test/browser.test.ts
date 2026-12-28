@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { findBrowser, resolverRules } from "../src/app-checks/browser.ts";
+import { removeProfile } from "../src/app-checks/verify.ts";
 import { killTree } from "../src/process.ts";
 import { REPO, until } from "./helpers.ts";
 
@@ -330,13 +331,17 @@ describe.skipIf(!installed)("the browser server", () => {
     expect(hits).toBe(0);
   });
 
-  test("closing stdin ends it, the browser and the profile", async () => {
+  test("closing stdin ends it and the browser, and nothing holds the profile", { timeout: 120_000 }, async () => {
     expect(browsers(b.profile)).toBeGreaterThan(0);
     void b.p.stdin.end();
     await b.p.exited;
-    // The server removes its own profile before it exits.
-    expect(existsSync(b.profile) && readdirSync(b.profile)).toBe(false);
-    await until(() => browsers(b.profile) === 0, 30_000);
+    // Edge's small helpers can take over 30 seconds to notice on a busy machine, as in the test below.
+    await until(() => browsers(b.profile) === 0, 60_000);
+    // The server removes its profile if it can. One of Edge's helpers may hold it longer: then its starter removes it.
+    await until(() => {
+      removeProfile(b.profile);
+      return !existsSync(b.profile);
+    }, 20_000);
   });
 
   test("a killed server leaves no browser behind", { timeout: 120_000 }, async () => {

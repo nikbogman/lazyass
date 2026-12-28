@@ -5,8 +5,8 @@ import { dirname, join, resolve } from "node:path";
 import { gitTry } from "../git.ts";
 import { REPO, ROOT } from "../paths.ts";
 import { killTree } from "../process.ts";
-import { PLACES, takePlace } from "../run/queue.ts";
-import { alive, featureDir, home, LEVELS, load, lock, RECIPES, type State, update } from "../state.ts";
+import { places, takePlace } from "../run/queue.ts";
+import { alive, featureDir, home, LEVELS, load, lock, messageOf, RECIPES, type State, update } from "../state.ts";
 
 export const USAGE = `lazyass start [--name <short-name>] [--project <name|path>] [--context <text>] [--recipe ${RECIPES.join("|")}] [--level ${LEVELS.join("|")}] <request words | ->
 lazyass status [name] [--wait]
@@ -128,7 +128,15 @@ export async function takeLock(name: string) {
 export const handoverFailed = (s: State) =>
   s.status === "stuck" && (s.phase === "handover" || s.phase === "update") && s.reason !== s.blocked;
 
-export const queuedText = `${PLACES} features run at a time. It starts by itself when a place is free.`;
+/** What a queued feature waits for. Never throws: with a wrong config.toml it says what is wrong. */
+export function queuedText() {
+  try {
+    const n = places();
+    return `${n === 1 ? "1 feature runs" : `${n} features run`} at a time. It starts by itself when a place is free.`;
+  } catch (e) {
+    return `It starts once this is fixed: ${messageOf(e)}`;
+  }
+}
 
 /** Call with the mail lock, for a feature that has no run. Says whether it runs or is queued, if either. */
 export function restart(name: string, from: State["status"]) {

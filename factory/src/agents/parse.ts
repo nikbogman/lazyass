@@ -49,6 +49,23 @@ export function checkSpec(spec: string, request: string, forced?: Recipe): Inval
   return { spec, sections, recipe, why };
 }
 
+/** The spec with a new line under `## Recipe`: the last one, as `checkSpec` reads it. */
+export function withRecipe(spec: string, line: string): string {
+  const heading = [...spec.matchAll(/^## Recipe[ \t]*$/gm)].at(-1)!;
+  const start = heading.index + heading[0].length;
+  const rest = spec.slice(start);
+  const next = rest.search(/^## /m);
+  return `${spec.slice(0, start)}\n${line}\n${next < 0 ? "" : `\n${rest.slice(next)}`}`;
+}
+
+/** The Builder's report that a quick is too big: `.lazyass/bigger.md`. */
+export function parseBigger(report: string): Invalid | { why: string } {
+  const why = /^bigger:[ \t]*(\S.*)$/.exec(report.trim())?.[1];
+  return why
+    ? { why }
+    : { error: '`.lazyass/bigger.md` must be exactly one line: "bigger: <why>", or not be written at all.' };
+}
+
 type Reply =
   | { answer: string }
   | { question: string }

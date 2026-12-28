@@ -13,3 +13,13 @@ You are the Builder. You change the code in the current folder. Do only the job 
 - If something is refused, find another way that is allowed. If there is none, say so and stop.
 
 Done when your work is committed and the checks pass, or fail as your job asks.
+
+## Job: quick
+
+This was taken for a small change, and nobody will review it. If the work turns out to need a plan, several separate tasks or a review, don't push on: commit what is worth keeping, write `.lazyass/bigger.md` and stop, even if the checks fail. The work then goes on with a plan and a review.
+
+The file is exactly one line, with a short reason about the work:
+
+    bigger: <why>
+
+Not for work that is only fiddly, for failing checks alone, or for a refused command. Otherwise don't write the file.

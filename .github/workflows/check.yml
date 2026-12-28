@@ -45,6 +45,9 @@ jobs:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
       # GitHub's image has Edge without the permissions its sandbox needs, and then Edge does not start.
+      # Its first start on a fresh machine can take over 40 seconds, so that happens here and not in a test.
       - if: runner.os == 'Linux'
-        run: sudo chown root:root /opt/microsoft/msedge/msedge-sandbox && sudo chmod 4755 /opt/microsoft/msedge/msedge-sandbox
+        run: |
+          sudo chown root:root /opt/microsoft/msedge/msedge-sandbox && sudo chmod 4755 /opt/microsoft/msedge/msedge-sandbox
+          time timeout 180 microsoft-edge --headless=new --user-data-dir="$(mktemp -d)" --dump-dom about:blank
       - run: bun test --parallel=2 --shard=${{ matrix.shard }}/3 . ../skills

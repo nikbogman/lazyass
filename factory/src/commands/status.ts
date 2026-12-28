@@ -16,7 +16,7 @@ export function summary(s: State): string {
   if (s.status === "cancelled") return `[${s.name}] cancelled`;
   if (s.status === "waiting") return `[${s.name}] waiting for an answer: ${s.question.replace(/\s+/g, " ")}`;
   if (s.status === "paused") return `[${s.name}] paused by you, at: ${step(s)}`;
-  if (s.status === "queued") return `[${s.name}] queued: ${queuedText}`;
+  if (s.status === "queued") return `[${s.name}] queued: ${queuedText()}`;
   if (!alive(s)) return `[${s.name}] dead: the run stopped unexpectedly. Continue with: lazyass resume ${s.name}`;
   if (s.limitUntil)
     return `[${s.name}] waiting for a usage limit, trying again ${new Date(s.limitUntil).toLocaleString()}: ${step(s)}`;

@@ -18,7 +18,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 | **Dispatcher** | Writes the spec, picks the recipe, handles later messages | Spec, replies | strong | high |
 | **Planner** | Checks the spec against the code, splits it into tasks and names the files the work [depends on](#updating-from-main) | Plan | strong | high |
 | **Explorer** | Finds the cause of a bug, or lists what a cleanup can remove | Cause, or the list | standard | medium |
-| **Builder** | Does one task or fix, runs the checks, commits | Code, progress | standard, `strong` for retries, review fixes and [updating from main](#updating-from-main) | medium |
+| **Builder** | Does one task or fix, runs the checks, commits | Code, progress; on `quick`, a report that the work is [too big](#recipes) | standard, `strong` for retries, review fixes and [updating from main](#updating-from-main) | medium |
 | **Reviewer** | Compares the diff with the spec, using a checklist | Findings | strong | high |
 | **Verifier** | Tries the change in the running app | Findings, screenshots | standard | medium |
 | **Mapper** | Compares the feature map with the app, for `lazyass map check` | A report | standard | medium |
@@ -40,6 +40,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 
 - The Dispatcher picks the recipe and gives a reason. `--recipe` overrides it.
 - Work too big for `feature` is refused, with the reason.
+- **Moving up:** a `quick` that turns out too big continues as a `feature`. Its Builder decides, because it is the first to see the code: if the work needs a plan, several separate tasks or a review, it reports that with a short reason and stops. The run goes on by itself, in the same worktree, branch and place in the queue. The goal, scope and "done when" points stay. Work already done is committed and kept, and the Planner is told about it. Attempts start again, and from then on everything that holds for a `feature` holds, the review and the Verifier included. Failed checks alone don't move it up. Only `quick` does this, and never with `--recipe quick`, because the user asked for less.
 - **bugfix:** the checks must pass before the test is written and fail with it. Otherwise the test proves nothing. The Explorer can say that no automated test is reasonable; the pull request then gives the reason.
 - **cleanup:** only removes unused code, files and dependencies, and needless duplicates. The checks must pass on the untouched code, or unchanged behaviour couldn't be shown. Missing tests are written and committed before anything is removed. What the Explorer is unsure about stays, and the pull request reports it.
 
@@ -110,6 +111,8 @@ Config, the start script, the browser's protection and the upkeep of the map are
 
 - **Each run is its own process** and survives the session that started it. A lock allows one run per feature.
 - **At most 3 features run** on a machine, across all projects (all under one `LAZYASS_HOME`). The rest are `queued` and start by themselves, first come, first served. The 3 is a guess that has not been measured against usage limits. `map check` doesn't count.
+- **The number can be set** with `features = 5` in `config.toml` in `LAZYASS_HOME` (`~/.lazyass`): a whole number of 1 or more. A missing or empty file, or one without `features`, means 3. The file is read each time a place is given out, also by features already queued. Running features carry on; with a lower number, no new one starts until enough have ended.
+- **A wrong `config.toml`** (invalid TOML, an unknown key or a wrong value) never falls back to 3. `start`, `resume` and an answer by `steer` are refused before they change anything. Queued features keep their position and wait until the file is right; `status` shows what is wrong, and `pause` and `cancel` work.
 - **Only a live run holds a place,** also while it sleeps for a usage limit or is still pausing after its task. Done, stuck, paused, a question, cancelled or killed frees it.
 - **`start`, `resume`, `update` and an answer by `steer` go through the queue.** A resumed or updated feature joins at the end. `start` still makes the branch and worktree at once, so its errors show at once; no agent, `setup` or check runs while a feature is queued.
 - **Each queued feature has a waiting process,** which becomes its run. There is no daemon. If that process is gone, say after a reboot, the next `start`, `status`, `pause`, `resume`, `cancel`, `update` or `clean` brings it back, in the same position and with that command's environment.

@@ -6,6 +6,7 @@ import { exec } from "../process.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
 import { type Level, log, save, type State, step, update, worktreeDir } from "../state.ts";
+import { dropReport, moveUp, rejectedReport } from "./move-up.ts";
 
 const CHECK_TIMEOUT = 15 * 60_000;
 
@@ -34,8 +35,11 @@ export async function checkUntouched(s: State, otherwise: string) {
   s.checkedBase = true;
 }
 
+type Building = { job?: string; level?: Level; mustChange?: boolean; mayMoveUp?: boolean };
+
 /** One fresh Builder, its work committed. */
-export async function runBuilder(s: State, o: { job?: string; level?: Level; retry?: string; mustChange?: boolean }) {
+export async function runBuilder(s: State, o: Building & { retry?: string }): Promise<void> {
+  if (o.mayMoveUp) dropReport(s);
   const prompt = blocks(
     specPart(s),
     o.job,
@@ -44,13 +48,17 @@ export async function runBuilder(s: State, o: { job?: string; level?: Level; ret
     offLimitsPart(s),
     mapNote(s),
     o.retry,
+    o.mayMoveUp && rejectedReport(s),
   );
   const level = s.attempts ? "strong" : o.level;
-  const r = await runAgent(s, "builder", { level, prompt, permissions: builderPermissions(s) });
+  const part = o.mayMoveUp ? "Job: quick" : undefined;
+  const r = await runAgent(s, "builder", { level, prompt, part, permissions: builderPermissions(s) });
   const bad = await forbidden(s);
   if (bad.size) block(s, `The Builder touched forbidden files: ${describe(bad)}. Nothing was pushed.`);
   await commitAll(s, r.ok ? "Builder's leftover changes" : "Unfinished work of a failed Builder");
   if (!r.ok) await stuck(s, `The Builder failed: ${tail(r.text, 1000)}`);
+  // Before the checks: a Builder that reports may leave them failing, or have changed nothing.
+  if (o.mayMoveUp && (await moveUp(s))) return runBuilder(s, o);
   if (o.mustChange && !(await hasChanges(s))) block(s, `The Builder changed nothing. It said: ${tail(r.text, 1000)}`);
 }
 
@@ -61,13 +69,7 @@ export async function runBuilder(s: State, o: { job?: string; level?: Level; ret
  */
 export async function buildUntilGreen(
   s: State,
-  o: {
-    attempts: number;
-    job?: string;
-    level?: Level;
-    mustChange?: boolean;
-    beforeChecks?: () => Promise<string | undefined>;
-  },
+  o: Building & { attempts: number; beforeChecks?: () => Promise<string | undefined> },
 ) {
   while (s.attempts < o.attempts) {
     if (!s.attempts) await between(s); // a task's retries belong to the task

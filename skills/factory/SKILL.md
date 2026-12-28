@@ -16,13 +16,13 @@ EOF
 - In PowerShell, pipe a here-string instead: `@'...'@ | lazyass start --name <short-name> -`
 - Name: two or three words, `a-z`, `0-9`, `-`.
 - Project: leave out if the current folder is in it. If you can't tell which project is meant, ask.
-- Recipe: leave out; lazyass picks one. Pass it only if the user asks for more care (`feature`: planned and reviewed; `bugfix`: for something broken, with the cause found, a test and a review; `cleanup`: for removing unused code without changing behaviour, which is not `lazyass clean`) or less (`quick`: no review).
+- Recipe: leave out; lazyass picks one. Pass it only if the user asks for more care (`feature`: planned and reviewed; `bugfix`: for something broken, with the cause found, a test and a review; `cleanup`: for removing unused code without changing behaviour, which is not `lazyass clean`) or less (`quick`: no review; a chosen `quick` stays one even if the work turns out bigger).
 - Level: leave out unless the user asks for it. "The strongest model" is `max`, "a stronger model" is `strong`. Still pass the user's words unchanged. It is a minimum, so `standard` never weakens an agent; it only overrides a project's higher `level`. For a whole project, use the `factory-setup` skill instead. It can't be changed after the start; tell the user that if they ask.
 - Context: only what the request needs from this chat, such as "what we just discussed". Keep it apart from the user's words. It can shape the pull request, so no secrets or personal data.
 
 Show what lazyass prints, word for word. Then run `lazyass status <name> --wait` in the background, and when it returns, show that word for word too.
 
-**Queued**: only 3 features run at a time. `queued` is no error and needs no action: the feature starts by itself, and `status --wait` keeps waiting until its run ends. `start`, `resume` and an answer may all lead to it; `resume` joins the queue at the end.
+**Queued**: only so many features run at a time: 3, unless `config.toml` in the lazyass home folder (`~/.lazyass`, or `LAZYASS_HOME`) sets `features`. `queued` is no error and needs no action: the feature starts by itself, and `status --wait` keeps waiting until its run ends. `start`, `resume` and an answer may all lead to it; `resume` joins the queue at the end.
 
 **Steer**: a change, an answer to its question, or a question about the work. Pass the user's words exactly; lazyass works out which it is.
 

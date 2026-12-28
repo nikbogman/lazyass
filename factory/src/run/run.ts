@@ -43,7 +43,8 @@ async function dispatch(s: State) {
 
 async function quick(s: State) {
   const attempts = Number(markdown("recipes/quick.md").meta.attempts);
-  await buildUntilGreen(s, { attempts, mustChange: true });
+  // A chosen quick stays one: the user asked for less.
+  await buildUntilGreen(s, { attempts, mustChange: true, mayMoveUp: s.forced !== "quick" });
 }
 
 async function recipe(s: State) {
