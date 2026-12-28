@@ -98,4 +98,4 @@ Show the user what the map covers, what it doesn't, and any bugs found. Then a n
 
 ---
 
-The idea of a feature map, and parts of this approach, come from `create-verification-skill` and `maintain-verification-skill` in [pstack](https://github.com/cursor/pstack) (MIT).
+The idea of a feature map, and parts of this approach, come from `create-verification-skill` and `maintain-verification-skill` in [pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT, Lauren Tan).
