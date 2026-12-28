@@ -82,7 +82,15 @@ lazyass map check home.md                              # compare the map with th
 
 A message is read between two steps. If lazyass has a question, the status is `waiting for an answer` and `steer` answers it. At a Claude usage limit it waits and continues by itself.
 
-At most 3 features run at a time, across all projects. Another one is `queued`: it starts by itself, first come, first served, when a running one is done, stuck, paused, cancelled, waiting for an answer or killed. `resume` and an answer join the queue too, at the end. After a reboot, `lazyass status` gets the queued features waiting again. [More about the queue](docs/spec.md#commands).
+At most 3 features run at a time, across all projects, unless you set another number in `config.toml` in `~/.lazyass` (`LAZYASS_HOME`); the file is optional:
+
+```toml
+features = 5 # a whole number of 1 or more
+```
+
+The 3 is a guess, not measured against usage limits. A change counts the next time a place is given out, also for features already queued; lowering it stops no running feature. With a wrong value, an unknown key or invalid TOML, `start`, `resume` and an answer are refused with a message, and queued features wait until the file is right.
+
+Another one is `queued`: it starts by itself, first come, first served, when a running one is done, stuck, paused, cancelled, waiting for an answer or killed. `resume` and an answer join the queue too, at the end. After a reboot, `lazyass status` gets the queued features waiting again. [More about the queue](docs/spec.md#commands).
 
 `--project` is a path or the name of a folder next to lazyass. `-` as the request reads it from stdin.
 
