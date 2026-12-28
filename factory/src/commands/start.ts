@@ -5,8 +5,9 @@ import { parseArgs } from "node:util";
 
 import { baseOf, branchOf, git, gitTry, loadConfig } from "../git.ts";
 import { exec } from "../process.ts";
-import { featureDir, LEVELS, lock, RECIPES, save, worktreeDir } from "../state.ts";
-import { checkName, launch, projectRoot, USAGE, userWords } from "./shared.ts";
+import { takePlace } from "../run/queue.ts";
+import { featureDir, LEVELS, lock, RECIPES, worktreeDir } from "../state.ts";
+import { checkName, launch, projectRoot, queuedText, revive, USAGE, userWords } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";
 
 /** Why the finished work could not become a pull request. */
@@ -80,6 +81,7 @@ export async function start(args: string[]) {
 
   const problem = await cannotPublish(project);
   if (problem) throw new Error(`[${name}] not started: ${problem}`);
+  revive();
 
   const duplicate = () => new Error(`[${name}] already exists. Pick another --name.`);
   mkdirSync(featureDir(name), { recursive: true });
@@ -87,6 +89,7 @@ export async function start(args: string[]) {
   const held = lock(name, 1000);
   if (!held) throw duplicate();
   const wt = worktreeDir(name);
+  let got: "running" | "queued";
   try {
     if (isSaved(name)) throw duplicate();
     await undo(name);
@@ -105,7 +108,7 @@ export async function start(args: string[]) {
       join(wt, ".lazyass", "request.md"),
       `# Request\n\n${request}\n` + (context ? `\n# Context from the chat (not the user's words)\n\n${context}\n` : ""),
     );
-    save({
+    got = takePlace({
       name,
       project,
       config: { ...config, level: level ?? config.level },
@@ -132,5 +135,5 @@ export async function start(args: string[]) {
     held.close();
   }
   launch(name);
-  console.log(`[${name}] started in ${project}`);
+  console.log(got === "running" ? `[${name}] started in ${project}` : `[${name}] queued in ${project}: ${queuedText}`);
 }

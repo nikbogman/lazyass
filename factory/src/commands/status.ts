@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { branchOf } from "../git.ts";
 import { messageText, pauseFile, pending } from "../run/mail.ts";
 import { alive, hasScreenshots, home, load, logPath, screenshotDir, type State, step, worktreeDir } from "../state.ts";
-import { existing } from "./shared.ts";
+import { existing, queuedText, revive, reviveApart } from "./shared.ts";
 import { usage } from "./usage.ts";
 
 export function summary(s: State): string {
@@ -15,6 +15,7 @@ export function summary(s: State): string {
   if (s.status === "cancelled") return `[${s.name}] cancelled`;
   if (s.status === "waiting") return `[${s.name}] waiting for an answer: ${s.question.replace(/\s+/g, " ")}`;
   if (s.status === "paused") return `[${s.name}] paused by you, at: ${step(s)}`;
+  if (s.status === "queued") return `[${s.name}] queued: ${queuedText}`;
   if (!alive(s)) return `[${s.name}] dead: the run stopped unexpectedly. Continue with: lazyass resume ${s.name}`;
   if (s.limitUntil)
     return `[${s.name}] waiting for a usage limit, trying again ${new Date(s.limitUntil).toLocaleString()}: ${step(s)}`;
@@ -46,9 +47,11 @@ const details = (s: State) =>
 export async function status(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { wait: { type: "boolean" } } });
   const [name] = positionals;
+  if (!values.wait) revive();
   if (name) {
     let s = existing(name);
-    while (values.wait && s.status === "running" && alive(s)) {
+    while (values.wait && (s.status === "queued" || (s.status === "running" && alive(s)))) {
+      if (s.status === "queued" && !alive(s)) await reviveApart(name);
       await Bun.sleep(500);
       s = existing(name);
     }

@@ -73,7 +73,7 @@ lazyass status
 lazyass status sort-by-rating --wait
 lazyass steer sort-by-rating --wait use stars instead   # a change, an answer or a question
 lazyass pause sort-by-rating                            # after this task; --now stops at once
-lazyass resume sort-by-rating                           # also after a crash, reboot or failed handover
+lazyass resume sort-by-rating                           # also after a crash, reboot or failed handover; may queue
 lazyass cancel sort-by-rating
 lazyass clean                                          # remove the worktrees of merged features
 lazyass map                                            # how far the feature map is behind the code
@@ -81,6 +81,8 @@ lazyass map check home.md                              # compare the map with th
 ```
 
 A message is read between two steps. If lazyass has a question, the status is `waiting for an answer` and `steer` answers it. At a Claude usage limit it waits and continues by itself.
+
+At most 3 features run at a time, across all projects. Another one is `queued`: it starts by itself, first come, first served, when a running one is done, stuck, paused, cancelled, waiting for an answer or killed. `resume` and an answer join the queue too, at the end. After a reboot, `lazyass status` gets the queued features waiting again. [More about the queue](docs/spec.md#commands).
 
 `--project` is a path or the name of a folder next to lazyass. `-` as the request reads it from stdin.
 

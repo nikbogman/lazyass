@@ -4,11 +4,12 @@ import { parseArgs } from "node:util";
 
 import { mailLock, pauseFile } from "../run/mail.ts";
 import { alive, update } from "../state.ts";
-import { existing, handoverFailed, restart, takeLock } from "./shared.ts";
+import { existing, handoverFailed, queuedText, restart, revive, takeLock } from "./shared.ts";
 
 export async function pause(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { now: { type: "boolean" } } });
   const { name } = existing(positionals[0]);
+  revive(name);
   const mail = mailLock(name);
   let atOnce: boolean;
   try {
@@ -18,12 +19,15 @@ export async function pause(args: string[]) {
       return console.log(
         `[${name}] is waiting for an answer, so nothing is running. Answer with: lazyass steer ${name} <words>`,
       );
-    if (s.status !== "running") return console.log(`[${name}] is ${s.status}: nothing to pause.`);
-    if (values.now || !alive(s)) {
+    if (s.status !== "running" && s.status !== "queued")
+      return console.log(`[${name}] is ${s.status}: nothing to pause.`);
+    // A queued feature has no task to finish. If it has begun to run by now, `takeLock` stops it.
+    if (values.now || s.status === "queued" || !alive(s)) {
       const held = await takeLock(name);
       try {
         const now = existing(name);
-        if (now.status !== "running") return console.log(`[${name}] is ${now.status}: nothing to pause.`);
+        if (now.status !== "running" && now.status !== "queued")
+          return console.log(`[${name}] is ${now.status}: nothing to pause.`);
         update(now, { status: "paused" });
         rmSync(pauseFile(name), { force: true });
       } finally {
@@ -45,12 +49,15 @@ export async function pause(args: string[]) {
 
 export function resume(args: string[]) {
   const { name } = existing(args[0]);
+  revive();
   const mail = mailLock(name);
   try {
     const s = existing(name);
+    if (s.status === "queued") return console.log(`[${name}] is already queued: ${queuedText}`);
     const ended = (s.status === "running" && !alive(s)) || handoverFailed(s);
     if (ended) rmSync(pauseFile(name), { force: true }); // it was for the run that ended
-    if ((ended || s.status === "paused") && restart(name, s.status)) return console.log(`[${name}] resumed.`);
+    const got = ended || s.status === "paused" ? restart(name, s.status) : undefined;
+    if (got) return console.log(got === "running" ? `[${name}] resumed.` : `[${name}] queued: ${queuedText}`);
     if (s.status === "running" && existsSync(pauseFile(name))) {
       rmSync(pauseFile(name), { force: true });
       return console.log(`[${name}] will not pause.`);

@@ -15,6 +15,7 @@ The `lazyass` command, TypeScript on Bun. What it does and why is in [docs/spec.
 | **Blocking finding** | Breaks the spec or causes a bug. Anything else is a **note**. |
 | **Feature state** | The files describing a feature: request, spec, plan, progress, findings. |
 | **Feature map** | Files in a project that describe its screens, for the Verifier. |
+| **Queue** | The features waiting for one of the 3 places to run, first come, first served. |
 
 ## Working on the code
 
@@ -24,7 +25,7 @@ The `lazyass` command, TypeScript on Bun. What it does and why is in [docs/spec.
 - `agents/`: the adapter, what each agent hands back and may do, prompts, parsers
 - `app-checks/`: the browser, starting and stopping the project's app, the Verifier's step, the feature map
 - `recipes/`: the steps of a build, bugfix, cleanup and feature
-- `run/`: one run from start to pull request, its messages, and how it ends. `end.ts`, `mail.ts` and `steer.ts` are lower down: agents and recipes use them to stop, wait and read messages
+- `run/`: one run from start to pull request, the queue for a place to run, its messages, and how it ends. `end.ts`, `mail.ts` and `steer.ts` are lower down: agents and recipes use them to stop, wait and read messages
 - `commands/`: one file per command; `cli.ts` picks one
 
 Run from this folder:

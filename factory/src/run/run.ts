@@ -13,6 +13,7 @@ import { isWhole, leftNoise, load, lock, messageOf, RECIPES, save, type State, u
 import { block, steered, stuck } from "./end.ts";
 import { handover } from "./handover.ts";
 import { pauseFile, pending } from "./mail.ts";
+import { enter, seemsFree } from "./queue.ts";
 import { ask, between } from "./steer.ts";
 
 async function copyFiles(s: State) {
@@ -107,27 +108,57 @@ async function recipe(s: State) {
   await handover(s);
 }
 
-export async function run(name: string) {
-  const held = lock(name, 3000);
-  if (!held) throw new Error(`[${name}] is already running.`);
+/** The run itself, once the feature has its place. */
+async function work(s: State) {
   try {
-    const s = load(name);
-    if (!s) throw new Error(`[${name}] no such feature.`);
-    const answered = s.status === "waiting" && pending(s).length > 0;
-    if (!(s.status === "running" || answered || (s.status === "stuck" && s.phase === "handover"))) return;
-    if (s.status === "stuck") rmSync(pauseFile(name), { force: true }); // left over from before it got stuck
-    if (!isWhole(name)) {
-      const reason = `Its worktree is incomplete: a cancel did not finish. Close what uses ${worktreeDir(name)}, then: lazyass cancel ${name}`;
-      return update(s, { status: "stuck", reason });
-    }
-    update(s, { status: "running", pid: process.pid });
-    try {
-      await steered(() => recipe(s));
-    } catch (e) {
-      console.error(e);
-      update(s, { status: "stuck", reason: `lazyass failed: ${messageOf(e)}` });
+    await steered(() => recipe(s));
+  } catch (e) {
+    console.error(e);
+    update(s, { status: "stuck", reason: `lazyass failed: ${messageOf(e)}` });
+  }
+}
+
+/** Waits in the queue if it has to, then runs. */
+export async function run(name: string) {
+  // Held while this process waits for a place. It is what makes a queued feature alive.
+  let waiter: ReturnType<typeof lock>;
+  try {
+    for (let first = true; ; first = false) {
+      if (!first) {
+        await Bun.sleep(500);
+        const s = load(name);
+        if (s?.status !== "queued") return; // paused or cancelled, or another process runs it
+        if (!seemsFree(s)) continue;
+      }
+      const held = lock(name, first ? 3000 : 100);
+      if (!held) {
+        if (first) throw new Error(`[${name}] is already running.`);
+        continue; // a command has it for a moment
+      }
+      try {
+        const s = load(name);
+        if (!s) throw new Error(`[${name}] no such feature.`);
+        const answered = s.status === "waiting" && pending(s).length > 0;
+        const wanted = s.status === "running" || s.status === "queued" || answered;
+        if (!(wanted || (s.status === "stuck" && s.phase === "handover"))) return;
+        if (s.status === "stuck") rmSync(pauseFile(name), { force: true }); // left over from before it got stuck
+        if (!isWhole(name)) {
+          const reason = `Its worktree is incomplete: a cancel did not finish. Close what uses ${worktreeDir(name)}, then: lazyass cancel ${name}`;
+          return update(s, { status: "stuck", reason });
+        }
+        if (enter(s)) {
+          waiter?.close();
+          waiter = undefined;
+          return await work(s);
+        }
+      } finally {
+        held.close();
+      }
+      // A little patience: whoever asks whether it is alive holds the file for a moment.
+      waiter ??= lock(name, 100, "waiter.db");
+      if (!waiter) return; // another process waits for this feature
     }
   } finally {
-    held.close();
+    waiter?.close();
   }
 }
