@@ -1,14 +1,33 @@
 # lazyass
 
-Say what you want; get a pull request. See [docs/spec.md](docs/spec.md).
+My workflow for building software with AI agents.
 
-A Dispatcher writes a short spec and picks a recipe:
+## How it works
+
+I ask for something from any Claude session ("tell lazyass to ..."). It is built in the background, in its own git worktree, by a few agents that each have one job.
+
+### Agents
+
+| Agent | Job |
+|---|---|
+| **Dispatcher** | The one I talk to. Turns my request into a short spec, picks the recipe, and answers when I ask or change something |
+| **Planner** | Reads the code and splits the spec into tasks |
+| **Explorer** | Finds the cause of a bug |
+| **Builder** | Writes the code, one task at a time. The only one that changes it |
+| **Reviewer** | Compares the result with the spec, without having seen the work being done |
+| **Verifier** | Opens the running app and tries the change, if it can be seen there |
+
+Their instructions are in [agents/](agents).
+
+### Recipes
+
+The Dispatcher picks one:
 
 - **quick**: a Builder makes the change and the project's checks run. For small things.
 - **bugfix**: an Explorer finds the cause, a Builder writes a failing test and then the fix, and a Reviewer checks that behaviour. For something that worked, or should work, and doesn't.
 - **feature**: a Planner splits the work into tasks, a fresh Builder does each, then a Reviewer and a Builder go back and forth until nothing blocking is left.
 
-Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft.
+Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft. The whole design is in [docs/spec.md](docs/spec.md).
 
 ## Setup
 
@@ -35,6 +54,27 @@ Add `lazyass.json` to its root:
 ```
 
 Only `check` is required. `copy` brings git-ignored files into the worktree; agents can't read them and they are never committed. `preview` and `deploy` are only quoted in the pull request. A pattern without `/` matches at any depth.
+
+## Use
+
+```sh
+lazyass start --name sort-by-rating --project my-app add sorting by rating
+lazyass start --recipe feature add a settings page   # choose the recipe yourself
+lazyass status
+lazyass status sort-by-rating --wait
+lazyass steer sort-by-rating --wait use stars instead   # a change, an answer or a question
+lazyass pause sort-by-rating                            # after this task; --now stops at once
+lazyass resume sort-by-rating
+lazyass cancel sort-by-rating
+lazyass map                                            # how far the feature map is behind the code
+lazyass map check home.md                              # compare the map with the running app
+```
+
+A message is read between two steps. If lazyass has a question, the status is `waiting for an answer` and `steer` answers it. At a Claude usage limit it waits and continues by itself.
+
+`--project` is a path or the name of a folder next to lazyass. `-` as the request reads it from stdin.
+
+State lives in `~/.lazyass` (`LAZYASS_HOME`): worktrees, status and a log per feature.
 
 ## Checking in the app
 
@@ -73,27 +113,6 @@ checked: 2026-12-27
 `lazyass map` needs no agent: it lists the map files whose covered files changed since the last commit that touched them. When a feature is done, `lazyass status <name>` counts those on its branch.
 
 `lazyass map check` runs `start` **in your project folder itself**, uncommitted work included, and has an agent compare the map (all of it, or the files named) with the app. It reports and changes nothing; the agent can't read git-ignored files. What `start` writes in your folder stays. Screenshots and logs are in `~/.lazyass/maps`.
-
-## Use
-
-```sh
-lazyass start --name sort-by-rating --project my-app add sorting by rating
-lazyass start --recipe feature add a settings page   # choose the recipe yourself
-lazyass status
-lazyass status sort-by-rating --wait
-lazyass steer sort-by-rating --wait use stars instead   # a change, an answer or a question
-lazyass pause sort-by-rating                            # after this task; --now stops at once
-lazyass resume sort-by-rating
-lazyass cancel sort-by-rating
-lazyass map                                            # how far the feature map is behind the code
-lazyass map check home.md                              # compare the map with the running app
-```
-
-A message is read between two steps. If lazyass has a question, the status is `waiting for an answer` and `steer` answers it. At a Claude usage limit it waits and continues by itself.
-
-`--project` is a path or the name of a folder next to lazyass. `-` as the request reads it from stdin.
-
-State lives in `~/.lazyass` (`LAZYASS_HOME`): worktrees, status and a log per feature.
 
 ## Safety
 
