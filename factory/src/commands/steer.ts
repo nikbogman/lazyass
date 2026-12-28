@@ -2,6 +2,7 @@
 import { parseArgs } from "node:util";
 
 import { leave, mailLock } from "../run/mail.ts";
+import { places } from "../run/queue.ts";
 import { alive } from "../state.ts";
 import { existing, handoverFailed, queuedText, restart, reviveApart, userWords } from "./shared.ts";
 
@@ -24,11 +25,12 @@ export async function steer(args: string[]) {
       throw new Error(
         `[${name}] is ${s.status} and can't be steered. Start a new feature: lazyass start --name <new-name> <what to do>`,
       );
+    if (s.status === "waiting") places(); // an answer needs a place: a wrong config.toml refuses it unsaved
     id = leave(name, words);
     if (s.status === "paused") console.log(`[${name}] message saved. It is applied on: lazyass resume ${name}`);
     else if (s.status === "waiting") {
       const queued = restart(name, "waiting") === "queued";
-      console.log(`[${name}] message saved; ${queued ? `queued: ${queuedText}` : "continuing."}`);
+      console.log(`[${name}] message saved; ${queued ? `queued: ${queuedText()}` : "continuing."}`);
     } else if (s.status === "queued") console.log(`[${name}] message saved. It is queued, and reads it once it runs.`);
     else if (alive(s)) console.log(`[${name}] message saved. It is read before the next step.`);
     else
