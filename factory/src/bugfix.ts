@@ -3,7 +3,7 @@ import { AGENTS, markdown, produce } from "./agents.ts";
 import { buildUntilGreen, commands, runBuilder } from "./build.ts";
 import { block, stuck } from "./end.ts";
 import { reviewLoop } from "./feature.ts";
-import { branchOf, discardNoise, git, hasChanges } from "./git.ts";
+import { branchOf, discardNoise, git, hasChanges, headOf, zlist } from "./git.ts";
 import { blocks, checksPart, contextPart, offLimitsPart, requestPart, said, specPart, visibleAsk } from "./prompt.ts";
 import { save, type State, worktreeDir } from "./state.ts";
 import { between } from "./steer.ts";
@@ -54,10 +54,10 @@ async function failingTest(s: State, attempts: number, cause: string) {
     await runBuilder(s, { job, retry });
     const output = await check();
     if (output && (await hasChanges(s))) {
-      const sha = (await git(worktreeDir(s.name), ["rev-parse", `refs/heads/${branchOf(s.name)}`])).trim();
-      const files = (await git(worktreeDir(s.name), ["diff", "-z", "--name-only", "--no-renames", s.baseSha, sha]))
-        .split("\0")
-        .filter(Boolean);
+      const sha = await headOf(s);
+      const files = zlist(
+        await git(worktreeDir(s.name), ["diff", "-z", "--name-only", "--no-renames", s.baseSha, sha]),
+      );
       s.test = { sha, files, output };
       s.attempts = 0;
       save(s);
@@ -71,13 +71,10 @@ async function failingTest(s: State, attempts: number, cause: string) {
 }
 
 /** The files of the failing test that were changed or deleted since it was seen failing. */
-function testChanges(s: State): string {
+async function testChanges(s: State): Promise<string> {
   if (!s.test) return "";
   const args = [
-    "git",
     "--literal-pathspecs",
-    "-c",
-    "core.quotePath=false",
     "diff",
     "--name-status",
     "--no-renames",
@@ -86,9 +83,7 @@ function testChanges(s: State): string {
     "--",
     ...s.test.files,
   ];
-  return Bun.spawnSync(args, { cwd: worktreeDir(s.name), windowsHide: true })
-    .stdout.toString()
-    .trim();
+  return (await git(worktreeDir(s.name), args)).trim();
 }
 
 const testFiles = (s: State) => s.test!.files.map((f) => `\`${f}\``).join(", ");
@@ -115,9 +110,9 @@ export async function bugfix(s: State) {
     attempts,
     rounds: Number(meta.rounds),
     checklist: "behaviour",
-    forReviewer: () => {
+    forReviewer: async () => {
       if (!s.test) return `${cause}\n\n## Test\n${test}`;
-      const changed = testChanges(s);
+      const changed = await testChanges(s);
       return blocks(
         cause,
         `## The failing test\nWritten before the fix, in ${testFiles(s)}. The checks then failed with the output below. Did they fail for the right reason? Don't quote the output in your findings.\n${s.test.output}`,
@@ -129,9 +124,9 @@ export async function bugfix(s: State) {
 }
 
 /** For the pull request. Never the check output. */
-export function bugSections(s: State): string[] {
+export async function bugSections(s: State): Promise<string[]> {
   if (!s.cause) return [];
-  const changed = testChanges(s);
+  const changed = await testChanges(s);
   const test = s.cause.noTest
     ? `No automated test: ${s.cause.noTest}`
     : !s.test

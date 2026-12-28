@@ -6,19 +6,14 @@ import { join } from "node:path";
 import type { Mcp } from "./adapter.ts";
 import { AGENTS, produce, ROOT, tail } from "./agents.ts";
 import { findBrowser, type Options, TOOLS } from "./browser.ts";
-import { branchOf, discardNoise } from "./git.ts";
+import { discardNoise, headOf } from "./git.ts";
 import { blocks, requestPart, said, specPart } from "./prompt.ts";
-import { featureDir, type Finding, log, save, screenshotDir, type State, worktreeDir } from "./state.ts";
+import { featureDir, type Finding, log, messageOf, save, screenshotDir, type State, worktreeDir } from "./state.ts";
 import { between } from "./steer.ts";
 
 const START_TIMEOUT = 3 * 60_000;
 /** The finding for an app that did not start. The Verifier numbers from V1. */
 const NO_START = "V0";
-
-const head = (s: State) =>
-  Bun.spawnSync(["git", "rev-parse", `refs/heads/${branchOf(s.name)}`], { cwd: worktreeDir(s.name), windowsHide: true })
-    .stdout.toString()
-    .trim();
 
 /** What the Planner or the Explorer said about seeing the change. */
 const visibility = (s: State) =>
@@ -43,7 +38,9 @@ export const browserMcp = (o: Options): Mcp => ({
 export function removeProfile(profile: string) {
   try {
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-  } catch {} // still held: the next check removes it
+  } catch {
+    // Still held: the next check removes it.
+  }
 }
 
 /** Starts `verify.start` in `cwd`, its output in `file`, and waits for its ready line. */
@@ -93,9 +90,9 @@ export async function startApp(
 export async function verify(s: State) {
   const config = s.config.verify;
   const visible = visibility(s);
-  if (!config || !visible?.yes || (s.app?.passed && s.app.sha === head(s))) return;
+  if (!config || !visible?.yes || (s.app?.passed && s.app.sha === (await headOf(s)))) return;
   await between(s);
-  const sha = head(s);
+  const sha = await headOf(s);
   const skip = (notChecked: string) => {
     s.app = { sha, passed: true, notChecked };
     save(s);
@@ -104,8 +101,8 @@ export async function verify(s: State) {
     return skip(`there is no feature map (${config.map}/README.md)`);
   try {
     findBrowser();
-  } catch (e: any) {
-    log(s.name, { error: e.message });
+  } catch (e) {
+    log(s.name, { error: messageOf(e) });
     return skip("no browser is installed");
   }
 
@@ -166,8 +163,8 @@ export async function verify(s: State) {
 }
 
 /** For the pull request. Never the app's output, and no paths. */
-export function appSection(s: State): string {
-  const sha = head(s);
+export async function appSection(s: State): Promise<string> {
+  const sha = await headOf(s);
   const report = s.app?.sha === sha ? s.app.report : undefined;
   if (report)
     return `## Checked in the app\n### Tried\n${report.tried}\n\n### Already broken before this change\n${report.broken}\n\n### Not tested\n${report.untested}`;

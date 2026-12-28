@@ -6,25 +6,22 @@ import { describe, read } from "./agents.ts";
 import { bugSections } from "./bugfix.ts";
 import { block } from "./end.ts";
 import { lastNotes } from "./feature.ts";
-import { branchOf, forbidden, git } from "./git.ts";
+import { branchOf, forbidden, git, headOf } from "./git.ts";
 import { screensBehind } from "./map.ts";
 import { checkSpec } from "./parse.ts";
 import { blocks, listFindings } from "./prompt.ts";
-import { exec, featureDir, save, type State, worktreeDir } from "./state.ts";
+import { exec, featureDir, messageOf, save, type State, worktreeDir } from "./state.ts";
 import { between, finish } from "./steer.ts";
 import { appSection } from "./verify.ts";
 
-function writePullRequest(s: State) {
+async function writePullRequest(s: State) {
   const file = join(featureDir(s.name), "pr.md");
   if (existsSync(file)) return file;
   const spec = checkSpec(s.spec ?? "", s.request);
   const sections = "sections" in spec ? spec.sections : {};
-  const commitList = Bun.spawnSync(["git", "log", "--reverse", "--format=- %s", `${s.baseSha}..HEAD`], {
-    cwd: worktreeDir(s.name),
-    windowsHide: true,
-  })
-    .stdout.toString()
-    .trim();
+  const commitList = (
+    await git(worktreeDir(s.name), ["log", "--reverse", "--format=- %s", `${s.baseSha}..HEAD`])
+  ).trim();
   // Findings from before a change of direction say nothing about the work as it is now.
   const current = s.reviews.length > (s.roundsFrom ?? 0);
   const remaining = s.blocked && current ? s.reviews.at(-1)!.filter((f) => f.blocking) : [];
@@ -32,13 +29,13 @@ function writePullRequest(s: State) {
   const body = blocks(
     s.blocked && `## Stuck\n${s.blocked.split("\n")[0]}`, // never the check output: it may print secrets
     `## Goal\n${sections["Goal"] ?? "-"}`,
-    ...bugSections(s),
+    ...(await bugSections(s)),
     s.plan && `## Tasks\n${s.plan.tasks.map((t, i) => `${i + 1}. ${t}`).join("\n")}`,
     `## What changed\n${[commitList, read(s, "progress.md").trim()].filter(Boolean).join("\n\n")}`,
     `## Assumptions\n${sections["Assumptions"] ?? "-"}`,
     `## Checks run\n${s.config.check.map((c) => `- \`${c}\``).join("\n")}\n${s.green ? "All passed." : "Not passing, or not finished."}`,
     s.reviews.length && `## Review\n${s.reviews.length} review round${s.reviews.length > 1 ? "s" : ""}.`,
-    appSection(s),
+    await appSection(s),
     remaining.length && `## Remaining blocking findings\n${listFindings(remaining)}`,
     notes.length && `## Notes from review\n${listFindings(notes)}`,
     s.config.preview && `## Preview\n\`${s.config.preview}\``,
@@ -54,11 +51,11 @@ function writePullRequest(s: State) {
 async function publish(s: State): Promise<string> {
   const wt = worktreeDir(s.name);
   const branch = branchOf(s.name);
-  const bodyFile = writePullRequest(s);
+  const bodyFile = await writePullRequest(s);
   const bad = await forbidden(s);
   if (bad.size) throw new Forbidden(describe(bad));
   // Push the exact commit that was just scanned.
-  const sha = (await git(wt, ["rev-parse", `refs/heads/${branch}`])).trim();
+  const sha = await headOf(s);
   await git(wt, ["push", "--quiet", "origin", `${sha}:refs/heads/${branch}`]);
   const gh = Bun.which("gh");
   if (!gh) throw new Error("gh is not on PATH");
@@ -96,12 +93,12 @@ export async function handover(s: State) {
   try {
     s.prUrl = await publish(s);
     save(s); // a cancel from here on closes it
-  } catch (e: any) {
+  } catch (e) {
     if (e instanceof Forbidden) block(s, `Forbidden files on the branch: ${e.message}. Nothing was pushed.`);
     s.status = "stuck";
     s.reason = [
       s.blocked,
-      `Handover failed: ${e.message}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass run ${s.name}`,
+      `Handover failed: ${messageOf(e)}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass run ${s.name}`,
     ]
       .filter(Boolean)
       .join("\n");

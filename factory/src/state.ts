@@ -109,11 +109,14 @@ export const screenshotDir = (name: string) => join(featureDir(name), "screensho
 export const hasScreenshots = (name: string) =>
   existsSync(screenshotDir(name)) && readdirSync(screenshotDir(name)).length > 0;
 
+export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+export const hasCode = (e: unknown, code: string) => e instanceof Error && "code" in e && e.code === code;
+
 export function load(name: string): State | undefined {
   try {
     return JSON.parse(readFileSync(join(featureDir(name), "state.json"), "utf8"));
-  } catch (e: any) {
-    if (e.code === "ENOENT") return undefined;
+  } catch (e) {
+    if (hasCode(e, "ENOENT")) return undefined;
     throw e;
   }
 }

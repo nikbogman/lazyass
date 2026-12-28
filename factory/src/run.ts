@@ -7,18 +7,16 @@ import { bugfix } from "./bugfix.ts";
 import { buildUntilGreen, commands } from "./build.ts";
 import { block, steered, stuck } from "./end.ts";
 import { feature, plan } from "./feature.ts";
-import { clearIndexLock, commitAll, discardNoise, git, untracked } from "./git.ts";
+import { clearIndexLock, commitAll, discardNoise, git, untracked, zlist } from "./git.ts";
 import { handover } from "./handover.ts";
 import { pauseFile, pending } from "./mail.ts";
 import { blocks, contextPart, offLimitsPart, requestPart, said } from "./prompt.ts";
-import { load, lock, RECIPES, save, type State, worktreeDir } from "./state.ts";
+import { load, lock, messageOf, RECIPES, save, type State, worktreeDir } from "./state.ts";
 import { ask, between } from "./steer.ts";
 
-function copyFiles(s: State) {
+async function copyFiles(s: State) {
   const wt = worktreeDir(s.name);
-  const tracked = new Set(
-    Bun.spawnSync(["git", "ls-files", "-z"], { cwd: wt, windowsHide: true }).stdout.toString().split("\0"),
-  );
+  const tracked = new Set(zlist(await git(wt, ["ls-files", "-z"])));
   const root = realpathSync(s.project);
   const copied = new Set(s.copied);
   for (const pattern of s.config.copy) {
@@ -71,7 +69,7 @@ async function setUp(s: State) {
   const wt = worktreeDir(s.name);
   s.phase = "setup";
   save(s);
-  copyFiles(s);
+  await copyFiles(s);
   save(s);
   const broken = await commands(s, s.config.setup);
   if (broken) {
@@ -120,9 +118,9 @@ export async function run(name: string) {
     save(s);
     try {
       await steered(() => recipe(s));
-    } catch (e: any) {
+    } catch (e) {
       console.error(e);
-      Object.assign(s, { status: "stuck", reason: `lazyass failed: ${e.message}` });
+      Object.assign(s, { status: "stuck", reason: `lazyass failed: ${messageOf(e)}` });
       save(s);
     }
   } finally {

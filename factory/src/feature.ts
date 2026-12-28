@@ -62,7 +62,7 @@ export type Reviewing = {
   attempts: number;
   rounds: number;
   checklist: string;
-  forReviewer: () => string;
+  forReviewer: () => string | Promise<string>;
   forBuilder: string;
 };
 
@@ -99,7 +99,7 @@ async function review(s: State, o: Reviewing) {
     requestPart(s),
     said(s),
     specPart(s),
-    o.forReviewer(),
+    await o.forReviewer(),
     mapNote(s, true),
     `## Checks\nThese pass on this code:\n${s.config.check.join("\n")}`,
     "## The change\n`.lazyass/diff.patch` is the whole diff of this feature. Read it, then the code around it.",
