@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { exec, type State, worktreeDir } from "./state.ts";
+import { exec, messageOf, type State, worktreeDir } from "./state.ts";
 
 export type Config = {
   setup: string[];
@@ -20,6 +20,9 @@ setup = ["bun install"]
 copy = [".env"]
 offLimits = ["backups/**"]`;
 
+/** What agents may not read or change. */
+export const offLimits = (s: Pick<State, "config">) => ["lazyass.toml", ...s.config.offLimits, ...s.config.copy];
+
 export const branchOf = (name: string) => `lazyass/${name}`;
 
 export function loadConfig(root: string): Config {
@@ -31,23 +34,27 @@ export function loadConfig(root: string): Config {
   const bad = (why: string): never => {
     throw new Error(`lazyass.toml: ${why}. Example:\n${EXAMPLE}`);
   };
-  let raw: any;
-  try {
-    raw = Bun.TOML.parse(readFileSync(file, "utf8"));
-  } catch (e: any) {
-    bad(`not valid TOML (${e.message})`);
-  }
+  const parse = (): unknown => {
+    try {
+      return Bun.TOML.parse(readFileSync(file, "utf8"));
+    } catch (e) {
+      return bad(`not valid TOML (${messageOf(e)})`);
+    }
+  };
+  const isTable = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+  const isTexts = (v: unknown): v is string[] =>
+    Array.isArray(v) && v.every((x) => typeof x === "string" && x.trim() !== "");
+  const parsed = parse();
+  const raw = isTable(parsed) ? parsed : {};
   const known = ["setup", "copy", "check", "preview", "deploy", "offLimits", "verify"];
   for (const key of Object.keys(raw)) if (!known.includes(key)) bad(`unknown key "${key}"`);
   const list = (key: string): string[] => {
     const v = raw[key] ?? [];
-    if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || !x.trim()))
-      bad(`"${key}" must be an array of non-empty strings`);
-    return v;
+    return isTexts(v) ? v : bad(`"${key}" must be an array of non-empty strings`);
   };
   const text = (key: string): string | undefined => {
-    if (raw[key] !== undefined && typeof raw[key] !== "string") bad(`"${key}" must be a string`);
-    return raw[key];
+    const v = raw[key];
+    return v === undefined || typeof v === "string" ? v : bad(`"${key}" must be a string`);
   };
   const inside = (g: string, what: string) => {
     const p = g
@@ -69,19 +76,21 @@ export function loadConfig(root: string): Config {
       if (/^!|[{}]/.test(p)) bad(`"${key}" entry "${g}": "!" and "{}" are not supported`);
       return p;
     });
-  const verify = (v: any): Config["verify"] => {
+  const verify = (v: unknown): Config["verify"] => {
     if (v === undefined) return;
-    if (!v || typeof v !== "object" || Array.isArray(v)) bad(`"verify" must be a table`);
+    if (!isTable(v)) return bad(`"verify" must be a table`);
     for (const key of Object.keys(v)) if (!["map", "start", "hosts"].includes(key)) bad(`unknown key "verify.${key}"`);
-    for (const key of ["map", "start"])
-      if (typeof v[key] !== "string" || !v[key].trim()) bad(`"verify.${key}" must be a non-empty string`);
-    const hosts = v.hosts ?? [];
+    const needed = (key: string): string => {
+      const value = v[key];
+      return typeof value === "string" && value.trim() ? value : bad(`"verify.${key}" must be a non-empty string`);
+    };
+    const [map, start, hosts] = [needed("map"), needed("start"), v.hosts ?? []];
     // They go into a browser flag. A dot and a letter at the end: no "localhost", no IP addresses.
     const label = "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
     const host = new RegExp(`^(${label}\\.)+(?=[a-z0-9-]*[a-z])${label}$`, "i");
-    if (!Array.isArray(hosts) || hosts.some((h: unknown) => typeof h !== "string" || !host.test(h)))
-      bad(`"verify.hosts" must be an array of host names such as "images.example.com"`);
-    return { map: inside(v.map, `"verify.map"`), start: v.start, hosts };
+    if (!isTexts(hosts) || hosts.some((h) => !host.test(h)))
+      return bad(`"verify.hosts" must be an array of host names such as "images.example.com"`);
+    return { map: inside(map, `"verify.map"`), start, hosts };
   };
   const config = {
     setup: list("setup"),
@@ -230,6 +239,10 @@ export async function discardNoise(s: State) {
 export async function clearIndexLock(wt: string) {
   rmSync(resolve(wt, (await git(wt, ["rev-parse", "--git-path", "index.lock"])).trim()), { force: true });
 }
+
+/** The last commit of the feature's branch. */
+export const headOf = async (s: State) =>
+  (await git(worktreeDir(s.name), ["rev-parse", `refs/heads/${branchOf(s.name)}`])).trim();
 
 export const hasChanges = async (s: State) =>
   (await gitTry(worktreeDir(s.name), ["diff", "--quiet", s.baseSha, `refs/heads/${branchOf(s.name)}`])).code !== 0;

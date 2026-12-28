@@ -2,14 +2,25 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { markdown, offLimits, plannerPermissions, produce, reviewerPermissions, stateFile } from "./agents.ts";
+import { AGENTS, markdown, produce, stateFile } from "./agents.ts";
 import { buildUntilGreen } from "./build.ts";
+import { block, stuck } from "./end.ts";
 import { branchOf, git, hasChanges } from "./git.ts";
-import { block, handover, lastNotes, listFindings, stuck } from "./handover.ts";
-import { parseFindings, parsePlan } from "./parse.ts";
-import { save, type State, worktreeDir } from "./state.ts";
-import { between, said } from "./steer.ts";
-import { appHelp, mapNote, verify, visibleAsk } from "./verify.ts";
+import {
+  blocks,
+  checksPart,
+  contextPart,
+  listFindings,
+  mapNote,
+  offLimitsPart,
+  requestPart,
+  said,
+  specPart,
+  visibleAsk,
+} from "./prompt.ts";
+import { save, type State, update, worktreeDir } from "./state.ts";
+import { between } from "./steer.ts";
+import { appHelp, verify } from "./verify.ts";
 
 const revision = (s: State) =>
   `## The plan so far\n${s.plan!.text}\n\n## Revise it\nThe spec has changed. ` +
@@ -18,59 +29,29 @@ const revision = (s: State) =>
     : "No task is done yet. ") +
   "Revise the rest to meet the spec, adding tasks that undo or adapt finished work where needed. Write the whole plan.";
 
-/** A revised plan keeps what is done, and has something left to build when everything was. */
-function revised(s: State, out: ReturnType<typeof parsePlan>) {
-  if (!s.replan || !s.plan || !("tasks" in out)) return out;
-  if (s.plan.tasks.slice(0, s.task).some((title, i) => out.tasks[i] !== title))
-    return { error: `Tasks 1 to ${s.task} are done: keep them first, with the same titles.` };
-  // Without one, nothing would run the checks on what the change leaves behind.
-  if (out.tasks.length <= s.task)
-    return {
-      error: `Tasks 1 to ${s.task} are done. Add at least one after them: for the change, or to clean up what is no longer wanted and check the rest.`,
-    };
-  return out;
-}
-
-/** False: the feature has ended. Otherwise there is a plan, or the spec has to be written again. */
-export async function plan(s: State): Promise<boolean> {
+/** Afterwards there is a plan, or the spec has to be written again. */
+export async function plan(s: State) {
   await between(s);
-  s.phase = "plan";
-  save(s);
-  const prompt = [
-    `## Request (the user's exact words)\n${s.request}`,
-    s.context && `## Context from the chat (not the user's words)\n${s.context}`,
+  update(s, { phase: "plan" });
+  const prompt = blocks(
+    requestPart(s),
+    contextPart(s),
     said(s),
-    `## Spec\n${s.spec}`,
+    specPart(s),
     s.replan && s.plan && revision(s),
     // A bug whose direction changed after the cause was found. Its failing test may be committed, without the fix.
     s.cause &&
       `## Work done before the change of direction\nThis started as a bug fix. Any commits so far are on the branch, and the checks may fail now.\n\n${s.cause.text}`,
-    `## Check commands\n${s.config.check.join("\n")}`,
-    `## Off limits\n${offLimits(s).join("\n")}`,
+    checksPart(s),
+    offLimitsPart(s),
     visibleAsk(s, "between ## Files and ## Task 1"),
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  const out = await produce(
-    s,
-    "planner",
-    "plan.md",
-    (text) => revised(s, parsePlan(text, !!s.config.verify)),
-    prompt,
-    plannerPermissions(s),
   );
-  if (!out) return false;
+  const out = await produce(s, AGENTS.planner, prompt);
   if ("problem" in out) {
-    if (s.specProblem) {
-      await stuck(s, `The Planner rejected the corrected spec too: ${out.problem}`);
-      return false;
-    }
+    if (s.specProblem) return stuck(s, `The Planner rejected the corrected spec too: ${out.problem}`);
     rmSync(stateFile(s, "spec.md"), { force: true }); // or the Dispatcher step would keep it
-    s.specProblem = out.problem;
-    s.spec = undefined;
-  } else Object.assign(s, { plan: out, replan: false });
-  save(s);
-  return true;
+    update(s, { specProblem: out.problem, spec: undefined });
+  } else update(s, { plan: out, replan: false });
 }
 
 /** How a recipe reviews: its limits, its checklist, and what the Reviewer and the fixing Builder are told. */
@@ -78,13 +59,15 @@ export type Reviewing = {
   attempts: number;
   rounds: number;
   checklist: string;
-  forReviewer: () => string;
+  forReviewer: () => string | Promise<string>;
   forBuilder: string;
 };
 
-async function review(s: State, o: Reviewing): Promise<boolean> {
-  s.phase = "review";
-  save(s);
+/** What the last review said. Each review repeats the earlier notes that still hold. */
+export const lastNotes = (s: State) => (s.reviews.at(-1) ?? []).filter((f) => !f.blocking);
+
+async function review(s: State, o: Reviewing) {
+  update(s, { phase: "review" });
   const diff = await git(worktreeDir(s.name), [
     "diff",
     "--no-ext-diff",
@@ -108,26 +91,20 @@ async function review(s: State, o: Reviewing): Promise<boolean> {
     ).values(),
   ];
   const notes = lastNotes(s);
-  const prompt = [
-    `## Request (the user's exact words)\n${s.request}`,
+  const prompt = blocks(
+    requestPart(s),
     said(s),
-    `## Spec\n${s.spec}`,
-    o.forReviewer(),
+    specPart(s),
+    await o.forReviewer(),
     mapNote(s, true),
     `## Checks\nThese pass on this code:\n${s.config.check.join("\n")}`,
     "## The change\n`.lazyass/diff.patch` is the whole diff of this feature. Read it, then the code around it.",
     blocking.length && `## Blocking findings of earlier rounds\n${listFindings(blocking)}`,
     notes.length && `## Notes of the last round\n${listFindings(notes)}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  const out = await produce(s, "reviewer", "findings.md", parseFindings, prompt, reviewerPermissions(s), {
-    checklist: o.checklist,
-  });
-  if (!out) return false;
+  );
+  const out = await produce(s, AGENTS.reviewer, prompt, { checklist: o.checklist });
   s.reviews.push(out.findings);
   save(s);
-  return true;
 }
 
 export async function feature(s: State) {
@@ -137,7 +114,7 @@ export async function feature(s: State) {
   const { text, tasks } = s.plan!;
   while (s.task < tasks.length) {
     const job = `## Plan\n${text}\n\n## Your task\nTask ${s.task + 1} of ${tasks.length}: ${tasks[s.task]}\nDo only this task. Earlier tasks are done; later ones are for other Builders.`;
-    if (!(await buildUntilGreen(s, { attempts, job }))) return;
+    await buildUntilGreen(s, { attempts, job });
     s.task++;
     if (s.task === tasks.length) s.phase = "review";
     save(s);
@@ -151,35 +128,30 @@ export async function feature(s: State) {
   });
 }
 
-/** Reviewer and Builder in turn until nothing blocking is left, then the pull request. */
+/** Reviewer and Builder in turn until nothing blocking is left. */
 export async function reviewLoop(s: State, o: Reviewing) {
   const { attempts, rounds } = o;
   for (;;) {
     if (s.reviews.length === s.fixed) {
-      if (!(await hasChanges(s))) return void block(s, "The Builders changed nothing.");
+      if (!(await hasChanges(s))) block(s, "The Builders changed nothing.");
       await between(s);
-      if (!(await review(s, o))) return;
+      await review(s, o);
       continue;
     }
     let blocking = s.reviews.at(-1)!.filter((f) => f.blocking);
     if (!blocking.length) {
       // A clean review: now the app. What it finds joins this round.
-      if (!(await verify(s))) return;
+      await verify(s);
       blocking = s.reviews.at(-1)!.filter((f) => f.blocking);
-      if (!blocking.length) break;
+      if (!blocking.length) return;
     }
     const names = (list: typeof blocking) => list.map((f) => `${f.id} ${f.title}`).join("; ");
     const counted = s.reviews.slice(s.roundsFrom ?? 0);
     if (counted.length >= rounds) return stuck(s, `Still blocking after ${rounds} review rounds: ${names(blocking)}`);
     const repeated = blocking.filter((f) => counted.filter((r) => r.some((x) => x.id === f.id)).length >= 3);
     if (repeated.length) return stuck(s, `The same finding was blocking in 3 reviews: ${names(repeated)}`);
-    const job = [o.forBuilder, listFindings(blocking), appHelp(s, blocking)].filter(Boolean).join("\n\n");
-    if (!(await buildUntilGreen(s, { attempts, job, level: "strong" }))) return;
-    s.fixed++;
-    s.phase = "review";
-    save(s);
+    const job = blocks(o.forBuilder, listFindings(blocking), appHelp(s, blocking));
+    await buildUntilGreen(s, { attempts, job, level: "strong" });
+    update(s, { fixed: s.fixed + 1, phase: "review" });
   }
-  s.phase = "handover";
-  save(s);
-  await handover(s);
 }

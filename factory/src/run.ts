@@ -2,21 +2,21 @@
 import { cpSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
-import { dispatcherPermissions, markdown, produce, stateFile } from "./agents.ts";
+import { AGENTS, chosenRecipe, markdown, produce, stateFile } from "./agents.ts";
 import { bugfix } from "./bugfix.ts";
 import { buildUntilGreen, commands } from "./build.ts";
+import { block, steered, stuck } from "./end.ts";
 import { feature, plan } from "./feature.ts";
-import { clearIndexLock, commitAll, discardNoise, git, untracked } from "./git.ts";
-import { block, handover, stuck } from "./handover.ts";
-import { checkSpec } from "./parse.ts";
-import { load, lock, RECIPES, save, type State, worktreeDir } from "./state.ts";
-import { ask, between, pauseFile, pending, said, steered } from "./steer.ts";
+import { clearIndexLock, commitAll, discardNoise, git, untracked, zlist } from "./git.ts";
+import { handover } from "./handover.ts";
+import { pauseFile, pending } from "./mail.ts";
+import { blocks, contextPart, offLimitsPart, requestPart, said } from "./prompt.ts";
+import { load, lock, messageOf, RECIPES, save, type State, update, worktreeDir } from "./state.ts";
+import { ask, between } from "./steer.ts";
 
-function copyFiles(s: State) {
+async function copyFiles(s: State) {
   const wt = worktreeDir(s.name);
-  const tracked = new Set(
-    Bun.spawnSync(["git", "ls-files", "-z"], { cwd: wt, windowsHide: true }).stdout.toString().split("\0"),
-  );
+  const tracked = new Set(zlist(await git(wt, ["ls-files", "-z"])));
   const root = realpathSync(s.project);
   const copied = new Set(s.copied);
   for (const pattern of s.config.copy) {
@@ -40,68 +40,47 @@ function copyFiles(s: State) {
   s.copied = [...copied];
 }
 
-/** Writes the spec and picks the recipe. False: the feature has ended. */
-async function dispatch(s: State): Promise<boolean> {
-  s.phase = "dispatch";
-  save(s);
-  // A spec the Planner sent back stays a feature.
-  const forced = s.specProblem ? "feature" : s.forced;
-  const prompt = [
+/** Writes the spec and picks the recipe. */
+async function dispatch(s: State) {
+  update(s, { phase: "dispatch" });
+  const forced = chosenRecipe(s);
+  const prompt = blocks(
     `## Recipes\n${RECIPES.map((r) => markdown(`recipes/${r}.md`).body).join("\n\n")}`,
     forced && `## Chosen recipe\nUse \`${forced}\`. It was chosen for this request.`,
-    `## Request (the user's exact words)\n${s.request}`,
-    s.context && `## Context from the chat (not the user's words)\n${s.context}`,
+    requestPart(s),
+    contextPart(s),
     said(s),
-    `## Off limits\n${["lazyass.toml", ...s.config.offLimits].join("\n")}`,
+    offLimitsPart(s, ["lazyass.toml", ...s.config.offLimits]),
     s.specProblem && `## Correct your last spec\nThe Planner read the code and says: ${s.specProblem}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  let spec = "";
-  const out = await produce(
-    s,
-    "dispatcher",
-    "spec.md",
-    (text) => checkSpec((spec = text), s.request, forced),
-    prompt,
-    dispatcherPermissions(s),
   );
-  if (!out) return false;
+  const out = await produce(s, AGENTS.dispatcher, prompt);
   if ("stop" in out && /^question:/i.test(out.stop)) {
     rmSync(stateFile(s, "spec.md"), { force: true }); // or the next Dispatcher step would keep it
     return ask(s, out.stop.replace(/^question:\s*/i, ""));
   }
-  if ("stop" in out) return block(s, `${out.stop}\nTo go on, start a new feature with your answer in --context.`);
-  Object.assign(s, { spec, recipe: out.recipe, why: out.why });
-  save(s);
-  return true;
+  if ("stop" in out) block(s, `${out.stop}\nTo go on, start a new feature with your answer in --context.`);
+  update(s, { spec: out.spec, recipe: out.recipe, why: out.why });
 }
 
-/** Brings the worktree up: copied files and `setup`. False: the feature has ended. */
-async function setUp(s: State): Promise<boolean> {
+/** Brings the worktree up: copied files and `setup`. */
+async function setUp(s: State) {
   const wt = worktreeDir(s.name);
-  s.phase = "setup";
-  save(s);
-  copyFiles(s);
+  update(s, { phase: "setup" });
+  await copyFiles(s);
   save(s);
   const broken = await commands(s, s.config.setup);
   if (broken) {
     s.green = false;
     await stuck(s, `Setup failed. ${broken}`);
-    return false;
   }
   await git(wt, ["reset", "--quiet", "--hard", "HEAD"]); // e.g. a lockfile rewritten by the install
   const copied = new Set(s.copied);
   s.setupFiles = [...new Set([...s.setupFiles, ...(await untracked(wt)).filter((p) => !copied.has(p))])];
-  return true;
 }
 
 async function quick(s: State) {
   const attempts = Number(markdown("recipes/quick.md").meta.attempts);
-  if (!(await buildUntilGreen(s, { attempts, mustChange: true }))) return;
-  s.phase = "handover";
-  save(s);
-  await handover(s);
+  await buildUntilGreen(s, { attempts, mustChange: true });
 }
 
 async function recipe(s: State) {
@@ -114,11 +93,13 @@ async function recipe(s: State) {
 
   // Twice round if the Planner sends the spec back.
   while (!s.spec || (s.recipe === "feature" && (!s.plan || s.replan))) {
-    if (!s.spec && !(await dispatch(s))) return;
-    if (s.recipe === "feature" && !(await plan(s))) return;
+    if (!s.spec) await dispatch(s);
+    if (s.recipe === "feature") await plan(s);
   }
-  if (!(await setUp(s))) return;
+  await setUp(s);
   await (s.recipe === "feature" ? feature(s) : s.recipe === "bugfix" ? bugfix(s) : quick(s));
+  update(s, { phase: "handover" });
+  await handover(s);
 }
 
 export async function run(name: string) {
@@ -129,14 +110,12 @@ export async function run(name: string) {
     const answered = s.status === "waiting" && pending(s).length > 0;
     if (!(s.status === "running" || answered || (s.status === "stuck" && s.phase === "handover"))) return;
     if (s.status === "stuck") rmSync(pauseFile(name), { force: true }); // left over from before it got stuck
-    Object.assign(s, { status: "running", pid: process.pid, reason: undefined, limitUntil: undefined });
-    save(s);
+    update(s, { status: "running", pid: process.pid, reason: undefined, limitUntil: undefined });
     try {
       await steered(() => recipe(s));
-    } catch (e: any) {
+    } catch (e) {
       console.error(e);
-      Object.assign(s, { status: "stuck", reason: `lazyass failed: ${e.message}` });
-      save(s);
+      update(s, { status: "stuck", reason: `lazyass failed: ${messageOf(e)}` });
     }
   } finally {
     held.close();

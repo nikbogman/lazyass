@@ -3,11 +3,19 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { adapter, type Level, type Mcp, type Permissions } from "./adapter.ts";
-import { denyRules, forbidden } from "./git.ts";
-import { block, stuck } from "./handover.ts";
-import type { Invalid } from "./parse.ts";
-import { log, save, type State, step, worktreeDir } from "./state.ts";
-import { waitForLimit } from "./steer.ts";
+import { block, stuck, waitForLimit } from "./end.ts";
+import { denyRules, forbidden, offLimits } from "./git.ts";
+import {
+  checkSpec,
+  type Invalid,
+  parseCause,
+  parseFindings,
+  parseReply,
+  parseRevisedPlan,
+  parseVerified,
+} from "./parse.ts";
+import { blocks } from "./prompt.ts";
+import { hasScreenshots, log, type State, step, update, worktreeDir } from "./state.ts";
 
 /** `factory/`: the code, `agents/` and `recipes/`. `skills/` is next to it, in the repo. */
 export const ROOT = dirname(import.meta.dir);
@@ -17,7 +25,11 @@ export const REPO = dirname(ROOT);
 export function markdown(path: string): { meta: Record<string, string>; body: string } {
   const text = readFileSync(join(ROOT, path), "utf8").replace(/\r\n/g, "\n");
   const [, head, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text)!;
-  return { meta: Object.fromEntries(head!.split("\n").map((l) => l.split(/:\s*/))), body: body!.trim() };
+  const pair = (line: string): [string, string] => {
+    const [key = "", value = ""] = line.split(/:\s*/);
+    return [key, value];
+  };
+  return { meta: Object.fromEntries(head!.split("\n").map(pair)), body: body!.trim() };
 }
 
 /** A file of the feature state in the worktree. */
@@ -28,7 +40,6 @@ export const read = (s: State, file: string) => {
   return existsSync(path) ? readFileSync(path, "utf8") : "";
 };
 
-export const offLimits = (s: Pick<State, "config">) => ["lazyass.toml", ...s.config.offLimits, ...s.config.copy];
 export const secretRules = (s: Pick<State, "config">) => denyRules(offLimits(s));
 export const NEVER = ["Bash(git push:*)"];
 
@@ -45,22 +56,53 @@ const BUILDER_GIT = [
   "git commit -m:*",
 ];
 
-/** For agents that read the project and write one file. */
-export const writerOf = (s: State, file: string): Permissions => ({
-  tools: ["Read", "Edit", "Write", "Glob", "Grep"],
-  allow: ["Read(./**)", `Edit(./.lazyass/${file})`],
-  deny: [...NEVER, ...secretRules(s)],
-});
+type Name = "dispatcher" | "planner" | "explorer" | "builder" | "reviewer" | "verifier";
 
-export const dispatcherPermissions = (s: State) => writerOf(s, "spec.md");
-export const plannerPermissions = (s: State) => writerOf(s, "plan.md");
-export const explorerPermissions = (s: State) => writerOf(s, "cause.md");
+/** An agent that reads the project and hands back one file in `.lazyass/`. */
+type Agent<T extends object> = {
+  name: Exclude<Name, "builder">;
+  file: string;
+  parse: (text: string, s: State) => Invalid | T;
+  /** Denied on top of what no agent may do. */
+  deny?: string[];
+  /** What to go on with, instead of being stuck, when the agent fails or its file is refused twice. */
+  failed?: (why: string) => T;
+};
 
-export function reviewerPermissions(s: State): Permissions {
-  const p = writerOf(s, "findings.md");
-  // It judges the code, not what the Builders said about it.
-  return { ...p, deny: [...p.deny, "Read(./.lazyass/progress.md)"] };
-}
+/** The recipe a spec must use, if that is settled. A spec the Planner sent back stays a feature. */
+export const chosenRecipe = (s: State) => (s.specProblem ? "feature" : s.forced);
+/** The same for a changed spec. Once a bug's cause is known there may be a test and a fix, which only a plan can take in a new direction. */
+export const changedRecipe = (s: State) => (s.recipe === "feature" || s.cause ? "feature" : s.forced);
+
+// Those that judge the work don't see what the Builders said about it.
+const NO_PROGRESS = ["Read(./.lazyass/progress.md)"];
+
+export const AGENTS = {
+  dispatcher: { name: "dispatcher", file: "spec.md", parse: (text, s) => checkSpec(text, s.request, chosenRecipe(s)) },
+  /** The Dispatcher again, for a message from the user. */
+  dispatcherReply: {
+    name: "dispatcher",
+    file: "reply.md",
+    parse: (text, s) => parseReply(text, s.request, changedRecipe(s)),
+  },
+  planner: { name: "planner", file: "plan.md", parse: (text, s) => parseRevisedPlan(s, text) },
+  explorer: { name: "explorer", file: "cause.md", parse: (text, s) => parseCause(text, !!s.config.verify) },
+  reviewer: { name: "reviewer", file: "findings.md", parse: (text) => parseFindings(text), deny: NO_PROGRESS },
+  verifier: {
+    name: "verifier",
+    file: "verified.md",
+    parse: (text, s) => {
+      const out = parseVerified(text);
+      if ("error" in out || "notChecked" in out || out.findings.length || hasScreenshots(s.name)) return out;
+      return { error: "Take at least one screenshot of the result." };
+    },
+    deny: NO_PROGRESS,
+    failed: (why) => ({ notChecked: why }), // not the change's fault
+  },
+} satisfies Record<string, Agent<object>>;
+
+/** What a Builder must not change in `.lazyass/`: what the other agents hand back, and the script's own files. */
+const NOT_THE_BUILDERS = [...Object.values(AGENTS).map((a) => a.file), ".gitignore", "request.md", "diff.patch"];
 
 export const builderPermissions = (s: State): Permissions => ({
   tools: ["Read", "Edit", "Write", "Glob", "Grep", "Bash"],
@@ -77,32 +119,14 @@ export const builderPermissions = (s: State): Permissions => ({
     "Bash(git *--pa*)",
     "Edit(./.git)",
     "Edit(./.git/**)",
-    ...[
-      ".gitignore",
-      "request.md",
-      "spec.md",
-      "plan.md",
-      "findings.md",
-      "diff.patch",
-      "cause.md",
-      "reply.md",
-      "verified.md",
-    ].map((f) => `Edit(./.lazyass/${f})`),
+    ...NOT_THE_BUILDERS.map((f) => `Edit(./.lazyass/${f})`),
     ...secretRules(s),
   ],
 });
 
-type Agent = "dispatcher" | "planner" | "explorer" | "builder" | "reviewer" | "verifier";
+type Job = { prompt: string; permissions: Permissions; level?: Level; checklist?: string; mcp?: Mcp };
 
-export async function runAgent(
-  s: State,
-  agent: Agent,
-  level: Level | undefined,
-  prompt: string,
-  permissions: Permissions,
-  checklist?: string,
-  mcp?: Mcp,
-) {
+export async function runAgent(s: State, agent: Name, { prompt, permissions, level, checklist, mcp }: Job) {
   const { meta, body } = markdown(`agents/${agent}.md`);
   // The Reviewer's file ends with its checklists. It is shown only the one for this job.
   const [own, ...lists] = body.split(/^(?=## Checklist: )/m);
@@ -147,54 +171,43 @@ export const describe = (bad: Map<string, string>) =>
     .map(([path, why]) => `${path} (${why})`)
     .join(", ");
 
-/**
- * Runs an agent that hands back one file in `.lazyass/`, with one retry if the file is refused.
- * Returns nothing when the feature has ended.
- */
+/** Runs an agent for its file, with one retry if the file is refused. */
 export async function produce<T extends object>(
   s: State,
-  agent: Exclude<Agent, "builder">,
-  file: "spec.md" | "plan.md" | "cause.md" | "findings.md" | "reply.md" | "verified.md",
-  parse: (text: string) => Invalid | T,
+  { name, file, parse, deny = [], failed }: Agent<T>,
   prompt: string,
-  permissions: Permissions,
-  /** `failed`: what to hand back instead of being stuck, when the agent fails or its file is refused twice. */
-  { checklist, mcp, failed }: { checklist?: string; mcp?: Mcp; failed?: (why: string) => T } = {},
-): Promise<T | undefined> {
-  const who = agent[0]!.toUpperCase() + agent.slice(1);
+  more: Pick<Job, "checklist" | "mcp"> = {},
+): Promise<T> {
+  const who = name[0]!.toUpperCase() + name.slice(1);
+  const permissions = {
+    tools: ["Read", "Edit", "Write", "Glob", "Grep"],
+    allow: ["Read(./**)", `Edit(./.lazyass/${file})`],
+    deny: [...NEVER, ...secretRules(s), ...deny],
+  };
   // A spec written just before the run was killed is kept. No Builder has run yet, so none can have planted it.
-  let out = file === "spec.md" && existsSync(stateFile(s, file)) ? parse(read(s, file)) : undefined;
+  let out = file === "spec.md" && existsSync(stateFile(s, file)) ? parse(read(s, file), s) : undefined;
   while (!out || "error" in out) {
     rmSync(stateFile(s, file), { recursive: true, force: true });
     mkdirSync(dirname(stateFile(s, file)), { recursive: true });
     const again = s.rejected && `## Your last ${file} was rejected\n${s.rejected}`;
-    const r = await runAgent(
-      s,
-      agent,
-      undefined,
-      [prompt, again].filter(Boolean).join("\n\n"),
-      permissions,
-      checklist,
-      mcp,
-    );
+    const r = await runAgent(s, name, { prompt: blocks(prompt, again), permissions, ...more });
     const bad = await forbidden(s);
-    if (bad.size) return void block(s, `The ${who} touched forbidden files: ${describe(bad)}. Nothing was pushed.`);
+    if (bad.size) block(s, `The ${who} touched forbidden files: ${describe(bad)}. Nothing was pushed.`);
     if (!r.ok) {
-      if (!failed) return void (await stuck(s, `The ${who} failed: ${tail(r.text, 1000)}`));
+      if (!failed) return stuck(s, `The ${who} failed: ${tail(r.text, 1000)}`);
       out = failed(`the ${who} failed`); // its words are in the log only: they may hold anything
       break;
     }
-    out = parse(read(s, file));
+    out = parse(read(s, file), s);
     if ("error" in out) {
       if (s.rejected && failed) {
         out = failed(`the ${who}'s report was rejected twice`);
         break;
       }
-      if (s.rejected) return void (await stuck(s, `The ${who}'s ${file} was rejected twice. ${out.error}`));
-      s.rejected = out.error;
-      save(s);
+      if (s.rejected) return stuck(s, `The ${who}'s ${file} was rejected twice. ${out.error}`);
+      update(s, { rejected: out.error });
     }
   }
   s.rejected = undefined;
-  return out as T;
+  return out;
 }

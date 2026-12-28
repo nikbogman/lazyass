@@ -3,9 +3,11 @@ import { Database } from "bun:sqlite";
 import {
   appendFileSync,
   closeSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -102,12 +104,18 @@ export function home(): string {
 export const featureDir = (name: string) => join(home(), "features", name);
 export const worktreeDir = (name: string) => join(home(), "worktrees", name);
 export const logPath = (name: string) => join(featureDir(name), "log.jsonl");
+export const screenshotDir = (name: string) => join(featureDir(name), "screenshots");
+export const hasScreenshots = (name: string) =>
+  existsSync(screenshotDir(name)) && readdirSync(screenshotDir(name)).length > 0;
+
+export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+export const hasCode = (e: unknown, code: string) => e instanceof Error && "code" in e && e.code === code;
 
 export function load(name: string): State | undefined {
   try {
     return JSON.parse(readFileSync(join(featureDir(name), "state.json"), "utf8"));
-  } catch (e: any) {
-    if (e.code === "ENOENT") return undefined;
+  } catch (e) {
+    if (hasCode(e, "ENOENT")) return undefined;
     throw e;
   }
 }
@@ -124,6 +132,12 @@ export function save(s: State) {
       Bun.sleepSync(20);
     }
   }
+}
+
+/** Changes the state and saves it, in one write. */
+export function update(s: State, patch: Partial<State>) {
+  Object.assign(s, patch);
+  save(s);
 }
 
 /** What a running feature is doing. */
