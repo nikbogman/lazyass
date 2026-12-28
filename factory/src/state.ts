@@ -197,8 +197,8 @@ const isState = (v: unknown): v is State => isCommon(v) && Object.values(isStatu
 
 function parseState(text: string): State {
   const v: unknown = JSON.parse(text);
-  // The first version had no plans and reviews.
-  const s = isTable(v) ? { reviews: [], task: 0, fixed: 0, ...v } : v;
+  // The first version had no plans and reviews. Earlier ones were also done when `gh` succeeded without printing a URL.
+  const s = isTable(v) ? { reviews: [], task: 0, fixed: 0, ...(v.status === "done" ? { prUrl: "" } : {}), ...v } : v;
   if (!isState(s)) throw new Error("it is not the state of a feature");
   return s;
 }

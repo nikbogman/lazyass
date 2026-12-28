@@ -128,27 +128,19 @@ export const gitTry = (cwd: string, args: string[], input?: string) =>
 export const zlist = (out: string) => out.split("\0").filter(Boolean);
 export const untracked = async (wt: string) => zlist(await git(wt, ["ls-files", "-z", "-o", "--exclude-standard"]));
 
-/** The freshly fetched default branch of origin, or the local one when there is no origin. */
+/** The freshly fetched default branch of origin. */
 export async function baseOf(root: string): Promise<{ base: string; baseSha: string }> {
   const sha = async (ref: string) =>
     (await gitTry(root, ["rev-parse", "--verify", "-q", `${ref}^{commit}`])).out.trim();
-  if ((await gitTry(root, ["remote", "get-url", "origin"])).code === 0) {
-    await git(root, ["fetch", "--quiet", "origin"]);
-    const head = /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec(
-      await git(root, ["ls-remote", "--symref", "origin", "HEAD"]),
-    )?.[1];
-    for (const base of [head, "main", "master"]) {
-      const baseSha = base && (await sha(`refs/remotes/origin/${base}`));
-      if (base && baseSha) return { base, baseSha };
-    }
-    throw new Error("Can't find the default branch of origin.");
-  }
-  const current = (await gitTry(root, ["symbolic-ref", "--short", "-q", "HEAD"])).out.trim();
-  for (const base of ["main", "master", current]) {
-    const baseSha = base && (await sha(`refs/heads/${base}`));
+  await git(root, ["fetch", "--quiet", "origin"]);
+  const head = /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec(
+    await git(root, ["ls-remote", "--symref", "origin", "HEAD"]),
+  )?.[1];
+  for (const base of [head, "main", "master"]) {
+    const baseSha = base && (await sha(`refs/remotes/origin/${base}`));
     if (base && baseSha) return { base, baseSha };
   }
-  throw new Error("The project has no commits yet.");
+  throw new Error("Can't find the default branch of origin.");
 }
 
 async function ignored(cwd: string, paths: string[]): Promise<string[]> {

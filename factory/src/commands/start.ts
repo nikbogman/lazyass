@@ -1,11 +1,48 @@
 // `lazyass start`.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { baseOf, branchOf, git, gitTry, loadConfig } from "../git.ts";
-import { featureDir, hasCode, home, RECIPES, save, worktreeDir } from "../state.ts";
+import { exec } from "../process.ts";
+import { featureDir, lock, RECIPES, save, worktreeDir } from "../state.ts";
 import { checkName, launch, projectRoot, USAGE, userWords } from "./shared.ts";
+import { removeWorktree } from "./worktree.ts";
+
+/** Why the finished work could not become a pull request. */
+async function cannotPublish(project: string): Promise<string | undefined> {
+  const origin = await gitTry(project, ["remote", "get-url", "origin"]);
+  if (origin.code !== 0)
+    return `the project has no "origin" remote to open a pull request on. Add it with: git remote add origin <url>`;
+  const gh = Bun.which("gh");
+  if (!gh) return "gh is not on PATH. Install it from https://cli.github.com, then: gh auth login";
+  // An ssh address may name an alias from the user's ssh config, which gh doesn't know: then gh checks all its hosts.
+  const host = /^https:/.test(origin.out) ? ["--hostname", new URL(origin.out.trim()).hostname] : [];
+  const status = (more: string[]) =>
+    exec([gh, "auth", "status", ...host, ...more], { cwd: project, timeoutMs: 60_000 });
+  const auth = await status([]);
+  if (auth.code === 0) return;
+  // Without a connection the text says "The token is invalid". Only the JSON, which older versions don't have, says why.
+  const why = await status(["--json", "hosts", "--jq", ".hosts[][].error // empty"]);
+  const reason = why.code === 0 && !why.out.includes("401 Unauthorized") && why.out.trim(); // for 401 the text is right
+  const said = reason || auth.err.trim() || auth.out.trim() || `exit code ${auth.code}`;
+  return `gh can't use GitHub: ${said.replace(/\s+/g, " ").replace(/\.$/, "")}. Check your connection, or log in with: gh auth login`;
+}
+
+/** Holds the project's path from just before the worktree and branch are made until the state is saved. */
+const unfinished = (name: string) => join(featureDir(name), "starting");
+
+const isSaved = (name: string) => existsSync(join(featureDir(name), "state.json"));
+
+/** Removes the worktree and branch of a start that failed or was killed. Call with the feature's lock. */
+async function undo(name: string) {
+  if (isSaved(name) || !existsSync(unfinished(name))) return;
+  const project = readFileSync(unfinished(name), "utf8");
+  const there = existsSync(project); // else only the folder is left to remove
+  await removeWorktree({ name, project: there ? project : featureDir(name) });
+  if (there) await gitTry(project, ["branch", "-D", branchOf(name)]);
+  rmSync(unfinished(name));
+}
 
 export async function start(args: string[]) {
   const { values, positionals } = parseArgs({
@@ -33,22 +70,24 @@ export async function start(args: string[]) {
         .replace(/^-+|-+$/g, ""),
   );
 
+  const problem = await cannotPublish(project);
+  if (problem) throw new Error(`[${name}] not started: ${problem}`);
+
   const duplicate = () => new Error(`[${name}] already exists. Pick another --name.`);
-  mkdirSync(join(home(), "features"), { recursive: true });
-  try {
-    mkdirSync(featureDir(name)); // claims the name
-  } catch (e) {
-    throw hasCode(e, "EEXIST") ? duplicate() : e;
-  }
+  mkdirSync(featureDir(name), { recursive: true });
+  // The lock and then the saved state claim the name. The folder alone doesn't: a start that failed leaves it.
+  const held = lock(name, 1000);
+  if (!held) throw duplicate();
   const wt = worktreeDir(name);
-  let added = false;
   try {
+    if (isSaved(name)) throw duplicate();
+    await undo(name);
     const { base, baseSha } = await baseOf(project);
     for (const ref of [`refs/heads/${branchOf(name)}`, `refs/remotes/origin/${branchOf(name)}`])
       if ((await gitTry(project, ["rev-parse", "--verify", "-q", ref])).code === 0) throw duplicate();
     mkdirSync(dirname(wt), { recursive: true });
+    writeFileSync(unfinished(name), project);
     await git(project, ["worktree", "add", "--quiet", "-b", branchOf(name), wt, baseSha]);
-    added = true;
     const context = values.context?.trim() ?? "";
     mkdirSync(join(wt, ".lazyass"), { recursive: true });
     writeFileSync(join(wt, ".lazyass", ".gitignore"), "*\n"); // the folder ignores itself: feature state stays on this machine
@@ -75,13 +114,12 @@ export async function start(args: string[]) {
       setupFiles: [],
       spawnedAt: Date.now(),
     });
+    rmSync(unfinished(name));
   } catch (e) {
-    if (added) {
-      await gitTry(project, ["worktree", "remove", "--force", wt]);
-      await gitTry(project, ["branch", "-D", branchOf(name)]);
-    }
-    rmSync(featureDir(name), { recursive: true, force: true });
+    await undo(name);
     throw e;
+  } finally {
+    held.close();
   }
   launch(name);
   console.log(`[${name}] started in ${project}`);

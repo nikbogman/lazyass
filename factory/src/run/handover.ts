@@ -99,7 +99,7 @@ export async function handover(s: State) {
     update(s, { prUrl }); // a cancel from here on closes it
   } catch (e) {
     if (e instanceof Forbidden) block(s, `Forbidden files on the branch: ${e.message}. Nothing was pushed.`);
-    const failure = `Handover failed: ${messageOf(e)}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass run ${s.name}`;
+    const failure = `Handover failed: ${messageOf(e)}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass resume ${s.name}`;
     return update(s, { status: "stuck", reason: s.blocked ? `${s.blocked}\n${failure}` : failure });
   }
   // A message sent while this was going on is handled before the feature counts as finished.

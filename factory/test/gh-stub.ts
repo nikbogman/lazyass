@@ -3,6 +3,14 @@ import { join } from "node:path";
 
 const dir = process.env.SCENARIO!;
 const args = process.argv.slice(2);
+// Not recorded: every start asks. "gh-auth" is what gh prints, "gh-auth-error" the reason in its JSON.
+if (args[0] === "auth") {
+  const [text, reason] = [join(dir, "gh-auth"), join(dir, "gh-auth-error")];
+  if (!existsSync(text)) process.exit(0);
+  if (!args.includes("--json")) console.error(readFileSync(text, "utf8"));
+  else if (existsSync(reason)) console.log(readFileSync(reason, "utf8"));
+  process.exit(args.includes("--json") ? 0 : 1);
+}
 const at = args.indexOf("--body-file");
 const published = existsSync(join(dir, "gh.jsonl")) && readFileSync(join(dir, "gh.jsonl"), "utf8").includes('"create"');
 appendFileSync(
@@ -22,4 +30,6 @@ if (args[1] === "create" && published && !existsSync(join(dir, "gh-recreate"))) 
   console.error("a pull request for this branch already exists");
   process.exit(1);
 }
-if (args[1] === "create" || args[1] === "view") console.log("https://github.example/pr/1");
+const pr = join(dir, "pr.json"); // what `gh pr view --json state,headRefOid` answers
+if (args.includes("state,headRefOid")) console.log(readFileSync(pr, "utf8"));
+else if (args[1] === "create" || args[1] === "view") console.log("https://github.example/pr/1");

@@ -169,8 +169,7 @@ export function parseCause(cause: string, visible = false): Invalid | { notFound
   return noTest ? { text, summary, noTest, visible: seen } : { error: '## Test must say why: "no test: <why>".' };
 }
 
-type Verified =
-  { notChecked: string } | { findings: Finding[]; tried: string; broken: string; untested: string };
+type Verified = { notChecked: string } | { findings: Finding[]; tried: string; broken: string; untested: string };
 
 /** The Verifier's report: `.lazyass/verified.md`. */
 export function parseVerified(report: string): Invalid | Verified {

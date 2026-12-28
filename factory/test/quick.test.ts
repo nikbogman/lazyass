@@ -129,6 +129,9 @@ describe.concurrent("quick", () => {
     expect(w.gh()[0].body).not.toContain("CHECK SAYS");
     expect(sh(w.origin, "git", "show", "lazyass/feat:feature.txt")).toBe("try 3");
     expect(w.files(w.origin, "lazyass/feat")).not.toContain(".lazyass/spec.md");
+    // It has its pull request: this handover did not fail.
+    expect((await w.cli(["resume", "feat"])).out).toBe("[feat] is not paused: it is stuck.");
+    expect((await w.cli(["steer", "feat", "use stars"])).err).toContain("Start a new feature");
   });
 
   test("a Builder that changes nothing is stuck", async () => {
@@ -138,14 +141,18 @@ describe.concurrent("quick", () => {
     expect(w.remoteBranch()).toBe("");
   });
 
-  test("a failed handover is shown, and run retries it", async () => {
+  test("a failed handover is shown, and resume retries it", async () => {
     const w = world();
     writeFileSync(join(w.scenario, "gh-fails"), "");
     const out = await w.feature();
     expect(out).toStartWith("[feat] stuck: Handover failed: gh pr create failed: gh: not logged in");
-    expect(out).toContain("lazyass run feat");
+    expect(out).toContain("Fix the problem, then: lazyass resume feat");
+    expect((await w.cli(["steer", "feat", "use stars"])).err).toBe(
+      "[feat] is stuck and can't be steered. Fix the problem in `lazyass status feat`, then: lazyass resume feat",
+    );
     Bun.spawnSync([process.execPath, "-e", `require("fs").rmSync(${JSON.stringify(join(w.scenario, "gh-fails"))})`]);
-    expect((await w.cli(["run", "feat"])).out).toBe("[feat] done: https://github.example/pr/1");
+    expect((await w.cli(["resume", "feat"])).out).toBe("[feat] resumed.");
+    expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith("[feat] done: https://github.example/pr/1");
     expect(w.calls()).toHaveLength(2); // no agent ran again
   });
 

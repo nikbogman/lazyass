@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { claudeArgs } from "../src/agents/adapter.ts";
 import { denyRules, matches } from "../src/git.ts";
-import { cleanup, REPO, toml, world, write } from "./helpers.ts";
+import { cleanup, REPO, sh, toml, world, write } from "./helpers.ts";
 
 setDefaultTimeout(120_000);
 afterAll(cleanup);
@@ -126,6 +126,43 @@ describe.concurrent("start", () => {
     await fails(["add it"], 'check = ["bun test"]');
     expect(existsSync(join(w.home, "features", "feat"))).toBe(false);
     expect((await w.cli(["status"])).out).toBe("No features yet.");
+  });
+
+  test("refuses a project that can't get a pull request, before it creates anything", async () => {
+    const w = world();
+    const refused = async (message: string, env = {}) => {
+      const r = await w.cli(["start", "--name", "feat", "add it"], { env });
+      expect([r.code, r.out, r.err]).toEqual([1, "", message]);
+      expect(existsSync(join(w.home, "features"))).toBe(false);
+      expect(sh(w.project, "git", "branch", "--list", "lazyass/*")).toBe("");
+    };
+    let git = dirname(Bun.which("git")!);
+    if (process.platform !== "win32") {
+      git = join(w.root, "only-git"); // gh may be in the same folder as the real one
+      mkdirSync(git);
+      symlinkSync(Bun.which("git")!, join(git, "git"));
+    }
+    await refused(
+      "[feat] not started: gh is not on PATH. Install it from https://cli.github.com, then: gh auth login",
+      {
+        PATH: git,
+      },
+    );
+    const auth = (why: string) =>
+      `[feat] not started: gh can't use GitHub: ${why} Check your connection, or log in with: gh auth login`;
+    write(w.scenario, { "gh-auth": "You are not logged into any GitHub hosts. To log in, run: gh auth login\n" });
+    await refused(auth("You are not logged into any GitHub hosts. To log in, run: gh auth login."));
+    // Offline, gh's text blames the token. Only its JSON has the real reason.
+    write(w.scenario, {
+      "gh-auth":
+        "github.com\n  X Failed to log in to github.com account me (keyring)\n  - The token in keyring is invalid.\n",
+      "gh-auth-error": 'Get "https://api.github.com/": dial tcp: lookup api.github.com: no such host',
+    });
+    await refused(auth('Get "https://api.github.com/": dial tcp: lookup api.github.com: no such host.'));
+    sh(w.project, "git", "remote", "remove", "origin");
+    await refused(
+      '[feat] not started: the project has no "origin" remote to open a pull request on. Add it with: git remote add origin <url>',
+    );
   });
 
   test("install links the skill and never overwrites", async () => {

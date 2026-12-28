@@ -11,6 +11,7 @@ afterAll(cleanup);
 /** Made by the code from before the state was split by status, 2026-12-28. "first" is from the first version. */
 const OLD = JSON.parse(readFileSync(join(import.meta.dir, "old-states.json"), "utf8"));
 const REQUEST = "add the feature";
+const DAMAGED = /features[\\/]feat[\\/]state\.json is damaged: [^\n]+$/;
 
 type World = ReturnType<typeof world>;
 const put = (w: World, name: string, state: unknown) =>
@@ -27,10 +28,12 @@ describe.concurrent("old state files", () => {
   test("status shows every one", async () => {
     const w = world();
     for (const [name, state] of Object.entries<object>(OLD)) put(w, name, { ...state, name });
+    put(w, "no-url", { ...OLD.done, name: "no-url", prUrl: undefined });
     expect((await out(w, "status")).split("\n")).toEqual([
       "[cancelled] cancelled",
       "[done] done: https://github.example/pr/1",
       "[first] stuck: Checks still fail after 3 attempts.",
+      "[no-url] done: ",
       "[paused] paused by you, at: task 2/2",
       "[stuck] stuck: Checks still fail after 3 attempts.",
       "[waiting] waiting for an answer: Delete the old scores too? Recommended: no",
@@ -85,6 +88,9 @@ test("a damaged state file is named", async () => {
     put(w, "feat", state);
     const r = await w.cli(["status", "feat"]);
     expect([r.code, r.out]).toEqual([1, ""]);
-    expect(r.err).toMatch(/features[\\/]feat[\\/]state\.json is damaged: [^\n]+$/);
+    expect(r.err).toMatch(DAMAGED);
   }
+  expect((await w.cli(["cancel", "feat"])).err).toMatch(DAMAGED);
+  expect(await out(w, "clean")).toMatch(DAMAGED);
+  expect(await out(w, "status")).toMatch(/^\[feat\] can't be read: .*features[\\/]feat[\\/]state\.json$/);
 });
