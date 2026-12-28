@@ -178,13 +178,13 @@ function server(o: Options) {
   const note = (line: string) => problems.length < 50 && problems.push(cut(line, 300));
   const bySession = (session: string) => [...screens.values()].find((s) => s.session === session);
 
-  function send(method: string, params: object = {}, sessionId?: string): Promise<any> {
+  function send(method: string, params: object = {}, sessionId?: string, waitMs = 20_000): Promise<any> {
     return new Promise((done, fail) => {
       if (!child) return fail(new Error("The browser closed. Open the page again."));
       const n = ++id;
       const timer = setTimeout(
         () => (waiting.delete(n), fail(new Error(`The browser did not answer (${method}).`))),
-        20_000,
+        waitMs,
       );
       waiting.set(n, { done: (v) => (clearTimeout(timer), done(v)), fail: (e) => (clearTimeout(timer), fail(e)) });
       unsent = Buffer.concat([unsent, Buffer.from(JSON.stringify({ id: n, method, params, sessionId }) + "\0")]);
@@ -337,7 +337,8 @@ function server(o: Options) {
     };
     await connect({ fd: fromBrowser!, socket: { data } });
     input = await connect({ fd: toBrowser!, socket: { data() {}, drain: flush } });
-    await send("Target.setDiscoverTargets", { discover: true });
+    // The first answer comes after the browser has started, which took over 20 s on a fresh Linux machine.
+    await send("Target.setDiscoverTargets", { discover: true }, undefined, 50_000);
     await send("Browser.setDownloadBehavior", { behavior: "deny" });
   }
 
