@@ -7,7 +7,7 @@ import { loadConfig } from "../src/git.ts";
 import { parseCause, parsePlan, parseVerified } from "../src/parse.ts";
 import { killTree } from "../src/state.ts";
 import { CAUSE, PLAN, REPORT } from "./fake.ts";
-import { cleanup, CONFIG, running, sh, until, world, write } from "./helpers.ts";
+import { cleanup, toml, CONFIG, running, sh, until, world, write } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
 afterAll(cleanup);
@@ -90,10 +90,10 @@ test("the report format", () => {
   for (const text of bad) expect([text, "error" in parseVerified(text)]).toEqual([text, true]);
 });
 
-test("verify in lazyass.json", () => {
+test("verify in lazyass.toml", () => {
   const w = world();
   const load = (verify: unknown) => {
-    write(w.project, { "lazyass.json": JSON.stringify({ ...CONFIG, verify }) });
+    write(w.project, { "lazyass.toml": toml({ ...CONFIG, verify }) });
     return loadConfig(w.project).verify;
   };
   expect(load(undefined)).toBeUndefined();
@@ -109,7 +109,7 @@ test("verify in lazyass.json", () => {
     { ...VERIFY, hosts: "a.com" },
     ...["*", "*.tmdb.org", "localhost", "192.168.0.1", "10.1", "a.com , EXCLUDE *", "a.com:80", "https://a.com", "a..com"].map((h) => ({ ...VERIFY, hosts: [h] })),
   ];
-  for (const verify of bad) expect(() => load(verify)).toThrow("lazyass.json:");
+  for (const verify of bad) expect(() => load(verify)).toThrow("lazyass.toml:");
 });
 
 test("the browser goes to Claude as an MCP server with only its tools allowed", () => {
@@ -138,7 +138,7 @@ describe.concurrent("checked in the app", () => {
     // The browser and its one file; no Bash.
     expect(verifier.permissions.tools).toEqual(["Read", "Edit", "Write", "Glob", "Grep"]);
     expect(verifier.permissions.allow).toEqual(["Read(./**)", "Edit(./.lazyass/verified.md)"]);
-    for (const rule of ["Bash(git push:*)", "Read(./secrets/**)", "Edit(./lazyass.json)", "Read(./.lazyass/progress.md)"]) expect(verifier.permissions.deny).toContain(rule);
+    for (const rule of ["Bash(git push:*)", "Read(./secrets/**)", "Edit(./lazyass.toml)", "Read(./.lazyass/progress.md)"]) expect(verifier.permissions.deny).toContain(rule);
     expect(verifier.mcp.name).toBe("browser");
     expect(verifier.mcp.tools).toEqual(["open", "look", "click", "type", "press", "wait", "screenshot", "problems"]);
     for (const builder of of(w, "builder")) {

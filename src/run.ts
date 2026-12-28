@@ -47,7 +47,7 @@ async function dispatch(s: State): Promise<boolean> {
     `## Request (the user's exact words)\n${s.request}`,
     s.context && `## Context from the chat (not the user's words)\n${s.context}`,
     said(s),
-    `## Off limits\n${["lazyass.json", ...s.config.offLimits].join("\n")}`,
+    `## Off limits\n${["lazyass.toml", ...s.config.offLimits].join("\n")}`,
     s.specProblem && `## Correct your last spec\nThe Planner read the code and says: ${s.specProblem}`,
   ].filter(Boolean).join("\n\n");
   let spec = "";

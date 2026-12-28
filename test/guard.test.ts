@@ -6,7 +6,7 @@ const good = { write: { "feature.txt": "done" }, commit: true };
 const cases: [string, object, string][] = [
   ["an off-limits file", { steps: [good, { write: { "secrets/key.txt": "k" }, commit: true }] }, "secrets/key.txt (off limits)"],
   ["an off-limits file, uncommitted", { steps: [good, { write: { "secrets/key.txt": "k" } }] }, "secrets/key.txt (off limits)"],
-  ["lazyass.json", { steps: [good, { write: { "lazyass.json": '{"check":["true"]}' }, commit: true }] }, "lazyass.json (off limits)"],
+  ["lazyass.toml", { steps: [good, { write: { "lazyass.toml": 'check = ["true"]' }, commit: true }] }, "lazyass.toml (off limits)"],
   ["feature state", { steps: [good, { write: { ".lazyass/progress.md": "x" }, commit: true }] }, ".lazyass/progress.md (feature state)"],
   ["a git-ignored file", { steps: [good, { write: { ".env": "KEY=1" }, commit: true }] }, ".env (git-ignored)"],
   ["a git-ignored file after un-ignoring it", { steps: [good, { write: { ".gitignore": "", ".env": "KEY=1" }, commit: true }] }, ".env (git-ignored)"],

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CONFIG, sh, world, write, cleanup } from "./helpers.ts";
+import { CONFIG, sh, world, write, cleanup, toml } from "./helpers.ts";
 
 setDefaultTimeout(120_000);
 afterAll(cleanup);
@@ -25,7 +25,7 @@ describe.concurrent("quick", () => {
     expect((await w.cli(["status"])).out).toBe("[feat] done: https://github.example/pr/1");
     expect(snapshot()).toEqual(before);
     const tree = w.files(w.origin, "lazyass/feat");
-    expect(tree.sort()).toEqual([".gitignore", "check.ts", "feature.txt", "lazyass.json", "setup.ts"]);
+    expect(tree.sort()).toEqual([".gitignore", "check.ts", "feature.txt", "lazyass.toml", "setup.ts"]);
     // Only code is pushed: no commit, not even a removed one, holds the request or its context.
     expect(sh(w.origin, "git", "log", "--format=", "--name-only", "main..lazyass/feat")).toBe("feature.txt");
     expect(sh(w.origin, "git", "log", "-p", "main..lazyass/feat")).not.toContain("we talked about stars");
@@ -50,7 +50,7 @@ describe.concurrent("quick", () => {
     // Each of these let a real agent read files outside the worktree.
     for (const leak of ["Glob", "Grep", "Bash(git commit:*)", "Bash(git diff:*)"])
       for (const agent of [dispatcher, builder]) expect(agent.permissions.allow).not.toContain(leak);
-    for (const rule of ["Read(./.env)", "Edit(./.env)", "Read(./secrets/**)", "Edit(./lazyass.json)", "Read(./local/**)", "Bash(git push:*)", "Bash(git *--ou*)", "Bash(git *--pa*)"])
+    for (const rule of ["Read(./.env)", "Edit(./.env)", "Read(./secrets/**)", "Edit(./lazyass.toml)", "Read(./local/**)", "Bash(git push:*)", "Bash(git *--ou*)", "Bash(git *--pa*)"])
       expect(builder.permissions.deny).toContain(rule);
     expect(w.log().filter((e) => e.agent).map((e) => [e.agent, e.model, typeof e.durationMs, e.costUsd])).toEqual([
       ["dispatcher", "fake", "number", 0], ["builder", "fake", "number", 0],
@@ -121,9 +121,9 @@ describe.concurrent("quick", () => {
 
   test("the config is a snapshot taken at start", async () => {
     const w = world({ scenario: { build: [{ write: { "feature.txt": "half" } }] } });
-    const changed = JSON.stringify({ check: ["bun --version"], offLimits: [] });
+    const changed = toml({ check: ["bun --version"], offLimits: [] });
     await w.cli(["start", "--name", "feat", "add the feature"]);
-    writeFileSync(join(w.project, "lazyass.json"), changed);
+    writeFileSync(join(w.project, "lazyass.toml"), changed);
     expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith("[feat] done");
     const [, first, second] = w.calls();
     expect(second.permissions).toEqual(first.permissions);

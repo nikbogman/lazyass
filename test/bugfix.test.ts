@@ -74,7 +74,7 @@ describe.concurrent("bugfix", () => {
     // The Explorer reads and writes its one file; no Bash, no bare Glob or Grep rules.
     expect(explorer.permissions.tools).toEqual(["Read", "Edit", "Write", "Glob", "Grep"]);
     expect(explorer.permissions.allow).toEqual(["Read(./**)", "Edit(./.lazyass/cause.md)"]);
-    for (const rule of ["Bash(git push:*)", "Read(./secrets/**)", "Edit(./lazyass.json)"]) expect(explorer.permissions.deny).toContain(rule);
+    for (const rule of ["Bash(git push:*)", "Read(./secrets/**)", "Edit(./lazyass.toml)"]) expect(explorer.permissions.deny).toContain(rule);
     for (const builder of [writer, fixer]) expect(builder.permissions.deny).toContain("Edit(./.lazyass/cause.md)");
 
     const [pr] = w.gh();

@@ -42,18 +42,18 @@ lazyass install
 
 ## Connect a project
 
-Add a `lazyass.json` to its root. Only `check` is required.
+In a Claude session in the project, say "connect this project to lazyass". The `connect-project` skill works out the settings, tries them in a fresh copy and writes `lazyass.toml` to the project's root:
 
-```json
-{
-  "check": ["bun test"],
-  "setup": ["bun install"],
-  "copy": [".env"],
-  "offLimits": ["backups/**"],
-  "preview": "bun dev",
-  "deploy": "bun run deploy"
-}
+```toml
+check = ["bun test"]
+setup = ["bun install"]
+copy = [".env"]
+offLimits = ["backups/**"]
+preview = "bun dev"
+deploy = "bun run deploy"
 ```
+
+Only `check` is required.
 
 - **check**: tests the code
 - **setup**: prepares a fresh copy of the project
@@ -86,8 +86,11 @@ State lives in `~/.lazyass` (`LAZYASS_HOME`): worktrees, status and a log per fe
 
 Optional, for `feature` and `bugfix`:
 
-```json
-"verify": { "map": "docs/features", "start": "bun scripts/verify.ts", "hosts": ["image.tmdb.org"] }
+```toml
+[verify]
+map = "docs/features"
+start = "bun scripts/verify.ts"
+hosts = ["image.tmdb.org"]
 ```
 
 If the Planner or Explorer says the change can be seen, a clean review is followed by a Verifier that tries it in a headless Edge, Chrome or Chromium (`LAZYASS_BROWSER` picks one). What it finds broken goes back to a Builder. The pull request says what was checked, or why not. Screenshots stay in `~/.lazyass/features/<name>/screenshots`.

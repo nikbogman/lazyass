@@ -25,7 +25,7 @@ export const read = (s: State, file: string) => {
   return existsSync(path) ? readFileSync(path, "utf8") : "";
 };
 
-export const offLimits = (s: Pick<State, "config">) => ["lazyass.json", ...s.config.offLimits, ...s.config.copy];
+export const offLimits = (s: Pick<State, "config">) => ["lazyass.toml", ...s.config.offLimits, ...s.config.copy];
 export const secretRules = (s: Pick<State, "config">) => denyRules(offLimits(s));
 export const NEVER = ["Bash(git push:*)"];
 

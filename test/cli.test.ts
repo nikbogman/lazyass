@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { claudeArgs } from "../src/adapter.ts";
 import { denyRules, matches } from "../src/git.ts";
-import { cleanup, REPO, world, write } from "./helpers.ts";
+import { cleanup, toml, REPO, world, write } from "./helpers.ts";
 
 setDefaultTimeout(120_000);
 afterAll(cleanup);
@@ -66,7 +66,7 @@ describe.concurrent("start", () => {
     await fails(["--name", "Feat", "add it"], "Invalid feature name");
     await fails([], "What should be done?");
     const config = async (value: unknown, message: string) => {
-      write(w.project, { "lazyass.json": JSON.stringify(value) });
+      write(w.project, { "lazyass.toml": typeof value === "string" ? value : toml(value as object) });
       await fails(["--name", "feat", "add it"], message);
     };
     await config({ check: ["x"], copy: ["../.env"] }, "inside the project");
@@ -74,11 +74,13 @@ describe.concurrent("start", () => {
     await config({ check: ["x"], offlimits: [] }, 'unknown key "offlimits"');
     await config({ check: [] }, "at least one command");
     await config({ check: "bun test" }, "array");
+    await config('check = ["x"]\noffLimits = [*.sql]', "not valid TOML");
+    await config('[verify]\nmap = "docs"\nstart = "x"\ncheck = ["x"]', 'unknown key "verify.check"');
     cpSync(join(w.project, ".gitignore"), join(w.root, "plain", "x"), { recursive: true });
     const none = await w.cli(["start", "add it"], { cwd: join(w.root, "plain") });
     expect(none.err).toContain("not in a git repository");
-    Bun.spawnSync(["git", "rm", "-q", "-f", "lazyass.json"], { cwd: w.project });
-    await fails(["add it"], '{ "check": ["bun test"] }');
+    Bun.spawnSync(["git", "rm", "-q", "-f", "lazyass.toml"], { cwd: w.project });
+    await fails(["add it"], 'check = ["bun test"]');
     expect(existsSync(join(w.home, "features", "feat"))).toBe(false);
     expect((await w.cli(["status"])).out).toBe("No features yet.");
   });

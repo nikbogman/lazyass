@@ -1,4 +1,4 @@
-// The project: lazyass.json, git, and the rules on what may reach GitHub.
+// The project: lazyass.toml, git, and the rules on what may reach GitHub.
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { exec, type State, worktreeDir } from "./state.ts";
@@ -14,28 +14,25 @@ export type Config = {
   verify?: { map: string; start: string; hosts: string[] };
 };
 
-export const EXAMPLE = `{
-  "setup": ["bun install"],
-  "copy": [".env"],
-  "check": ["bun test"],
-  "offLimits": ["backups/**"]
-}`;
+export const EXAMPLE = `check = ["bun test"]
+setup = ["bun install"]
+copy = [".env"]
+offLimits = ["backups/**"]`;
 
 export const branchOf = (name: string) => `lazyass/${name}`;
 
 export function loadConfig(root: string): Config {
-  const file = join(root, "lazyass.json");
-  if (!existsSync(file)) throw new Error(`No lazyass.json in ${root}. A minimal one:\n{ "check": ["bun test"] }\nA fuller one:\n${EXAMPLE}`);
+  const file = join(root, "lazyass.toml");
+  if (!existsSync(file)) throw new Error(`No lazyass.toml in ${root}. Ask Claude to "connect this project to lazyass", or write one. Only "check" is required:\n${EXAMPLE}`);
   const bad = (why: string): never => {
-    throw new Error(`lazyass.json: ${why}. Example:\n${EXAMPLE}`);
+    throw new Error(`lazyass.toml: ${why}. Example:\n${EXAMPLE}`);
   };
   let raw: any;
   try {
-    raw = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+    raw = Bun.TOML.parse(readFileSync(file, "utf8"));
   } catch (e: any) {
-    bad(`not valid JSON (${e.message})`);
+    bad(`not valid TOML (${e.message})`);
   }
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) bad("must be an object");
   const known = ["setup", "copy", "check", "preview", "deploy", "offLimits", "verify"];
   for (const key of Object.keys(raw)) if (!known.includes(key)) bad(`unknown key "${key}"`);
   const list = (key: string): string[] => {
@@ -61,7 +58,7 @@ export function loadConfig(root: string): Config {
     });
   const verify = (v: any): Config["verify"] => {
     if (v === undefined) return;
-    if (!v || typeof v !== "object" || Array.isArray(v)) bad(`"verify" must be an object`);
+    if (!v || typeof v !== "object" || Array.isArray(v)) bad(`"verify" must be a table`);
     for (const key of Object.keys(v)) if (!["map", "start", "hosts"].includes(key)) bad(`unknown key "verify.${key}"`);
     for (const key of ["map", "start"]) if (typeof v[key] !== "string" || !v[key].trim()) bad(`"verify.${key}" must be a non-empty string`);
     const hosts = v.hosts ?? [];
@@ -151,7 +148,7 @@ export async function forbidden(s: State): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   for (const p of paths) {
     if (p.toLowerCase().startsWith(".lazyass/")) found.set(p, "feature state");
-    else if (p.toLowerCase() === "lazyass.json" || s.config.offLimits.some((g) => matches(p, g))) found.set(p, "off limits");
+    else if (p.toLowerCase() === "lazyass.toml" || s.config.offLimits.some((g) => matches(p, g))) found.set(p, "off limits");
     else if (copied.has(p.toLowerCase())) found.set(p, "brought in by copy");
     else if (ignoredSet.has(p) && !inBase.has(p)) found.set(p, "git-ignored");
   }

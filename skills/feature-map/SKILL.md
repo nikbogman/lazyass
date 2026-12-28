@@ -70,10 +70,14 @@ What it is for, in a sentence or two.
 
 ### 4. Connect it
 
-Add to `lazyass.json`, with the sites the pages load from, as few as possible:
+Add to the end of `lazyass.toml` (no such file: use the `connect-project` skill first), with the sites the pages load from, as few as possible:
 
-```json
-"verify": { "map": "docs/features", "start": "bun scripts/verify.ts", "hosts": [] }
+```toml
+# How lazyass tries changes in the running app.
+[verify]
+map = "docs/features"
+start = "bun scripts/verify.ts"
+hosts = []
 ```
 
 ### 5. Try it

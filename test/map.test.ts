@@ -89,7 +89,7 @@ describe.concurrent("the map", () => {
     const calls = w.calls();
     expect(calls).toHaveLength(2);
     expect(calls[0]).toMatchObject({ agent: "mapper", level: "standard", effort: "medium", permissions: { tools: ["Read", "Glob", "Grep"], allow: ["Read(./**)"] } });
-    for (const rule of ["Read(./secrets/**)", "Read(./lazyass.json)", "Read(./.env)", "Read(./local/**)"]) expect(calls[0].permissions.deny).toContain(rule);
+    for (const rule of ["Read(./secrets/**)", "Read(./lazyass.toml)", "Read(./.env)", "Read(./local/**)"]) expect(calls[0].permissions.deny).toContain(rule);
     expect(calls[0].prompt).toContain("- `docs/features/list.md`");
     expect(calls[1].prompt).toContain("## Your last report was rejected");
 

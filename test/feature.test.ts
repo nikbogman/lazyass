@@ -70,7 +70,7 @@ describe.concurrent("feature", () => {
     for (const [agent, file] of [[planner, "plan.md"], [reviewer, "findings.md"]]) {
       expect(agent.permissions.tools).toEqual(["Read", "Edit", "Write", "Glob", "Grep"]);
       expect(agent.permissions.allow).toEqual(["Read(./**)", `Edit(./.lazyass/${file})`]);
-      for (const rule of ["Bash(git push:*)", "Read(./secrets/**)", "Edit(./lazyass.json)"]) expect(agent.permissions.deny).toContain(rule);
+      for (const rule of ["Bash(git push:*)", "Read(./secrets/**)", "Edit(./lazyass.toml)"]) expect(agent.permissions.deny).toContain(rule);
     }
     expect(reviewer.permissions.deny).toContain("Read(./.lazyass/progress.md)");
     for (const file of ["spec.md", "plan.md", "findings.md", "diff.patch"]) expect(builder.permissions.deny).toContain(`Edit(./.lazyass/${file})`);

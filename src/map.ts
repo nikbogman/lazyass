@@ -61,7 +61,7 @@ export async function screensBehind(s: State): Promise<number | undefined> {
 
 function mapOf(project: string): NonNullable<Config["verify"]> & { config: Config } {
   const config = loadConfig(project);
-  const why = !config.verify ? `lazyass.json has no "verify"` : !existsSync(join(project, config.verify.map, "README.md")) && `There is no ${config.verify.map}/README.md`;
+  const why = !config.verify ? `lazyass.toml has no "verify"` : !existsSync(join(project, config.verify.map, "README.md")) && `There is no ${config.verify.map}/README.md`;
   if (why) throw new Error(`${why}, so ${project} has no feature map. Make one with the feature-map skill.`);
   return { ...config.verify!, config };
 }

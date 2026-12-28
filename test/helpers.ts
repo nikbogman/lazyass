@@ -46,13 +46,15 @@ export function write(dir: string, files: Record<string, string>) {
 
 export const CONFIG = { check: ["bun check.ts"], offLimits: ["secrets/**"], preview: "bun dev", deploy: "bun ship" };
 
+export const toml = (config: object): string => (Bun.TOML as any).stringify(config);
+
 let made: string | undefined;
 function template(): string {
   if (made) return made;
   const root = mkdtempSync(join(tmpdir(), "la-template-"));
   const project = join(root, "project");
   write(project, {
-    "lazyass.json": JSON.stringify(CONFIG),
+    "lazyass.toml": toml(CONFIG),
     ".gitignore": ".env\nlocal/\n",
     "check.ts": `const f = Bun.file("feature.txt");
 if (!(await f.exists()) || (await f.text()) !== "done") { console.log("CHECK SAYS: not done"); process.exit(1); }
@@ -79,7 +81,7 @@ export function world(o: { scenario?: object; config?: object; files?: Record<st
   cpSync(template(), root, { recursive: true });
   const gitConfig = join(project, ".git", "config");
   writeFileSync(gitConfig, readFileSync(gitConfig, "utf8").replace(/url = .*/, () => `url = ${origin.replaceAll("\\", "/")}`));
-  write(project, { "lazyass.json": JSON.stringify(o.config ?? CONFIG), ...o.files });
+  write(project, { "lazyass.toml": toml(o.config ?? CONFIG), ...o.files });
   if (o.config || o.files) {
     sh(project, "git", "add", "-A");
     sh(project, "git", "commit", "-q", "-m", "setup");
