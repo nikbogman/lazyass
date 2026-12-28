@@ -16,7 +16,7 @@ import {
   visibleAsk,
 } from "../agents/prompt.ts";
 import { appHelp, verify } from "../app-checks/verify.ts";
-import { branchOf, git, hasChanges } from "../git.ts";
+import { branchOf, changedFiles, git, hasChanges } from "../git.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
 import { type Plan, save, type State, update, worktreeDir } from "../state.ts";
@@ -28,6 +28,18 @@ const revision = (s: State, plan: Plan) =>
     ? `Tasks 1 to ${s.task} are done: keep them first, with the same numbers and titles. `
     : "No task is done yet. ") +
   "Revise the rest to meet the spec, adding tasks that undo or adapt finished work where needed. Write the whole plan.";
+
+/** A cleanup whose direction changed after the list was made. The Planner has no shell to see what was done. */
+async function cleanupSoFar(s: State) {
+  if (!s.removals) return;
+  const tests = s.addedTests?.files.map((f) => `\`${f}\``).join(", ");
+  return blocks(
+    "## Work done before the change of direction\nThis started as a cleanup. Any commits so far are on the branch, and the checks may fail now.",
+    `### What the Explorer listed\n${s.removals.text}`,
+    `### Tests added first\n${tests ?? "None."}`,
+    `### Files changed on the branch so far\n${(await changedFiles(s)) || "None."}`,
+  );
+}
 
 /** Afterwards there is a plan, or the spec has to be written again. */
 export async function plan(s: State) {
@@ -42,6 +54,7 @@ export async function plan(s: State) {
     // A bug whose direction changed after the cause was found. Its failing test may be committed, without the fix.
     s.cause &&
       `## Work done before the change of direction\nThis started as a bug fix. Any commits so far are on the branch, and the checks may fail now.\n\n${s.cause.text}`,
+    await cleanupSoFar(s),
     checksPart(s),
     offLimitsPart(s),
     visibleAsk(s, "between ## Files and ## Task 1"),

@@ -1,4 +1,4 @@
-// Steering and pausing a bug fix, and what a change of direction leaves behind.
+// Steering and pausing a bug fix or a cleanup, and what a change of direction leaves behind.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 
 import { PLAN } from "./fake.ts";
@@ -82,6 +82,79 @@ describe.concurrent("together", () => {
     await w.cli(["resume", "feat"]);
     expect(await wait(w)).toStartWith("[feat] done");
     expect(agents(w)).toEqual(["dispatcher", "explorer", "builder", "builder", "reviewer"]);
+  });
+
+  const tidy = (scenario: object) =>
+    world({
+      files: { "check.ts": "process.exit(0);\n", "old.txt": "unused" },
+      scenario: { dispatch: ["cleanup"], ...scenario },
+    });
+  const tests = write("keep.test", "kept");
+  const removal = { delete: ["old.txt"], commit: true };
+
+  for (const extra of [[], ["--recipe", "cleanup"]])
+    test(`a change after the list was made is planned ${extra.join(" ")}`, async () => {
+      // The Planner also sends the first new spec back: it must not become a cleanup again.
+      const w = tidy({
+        dispatch: ["cleanup", "feature"],
+        plan: ["spec problem: too vague"],
+        build: [{ ...tests, gate: "t" }, write("part.txt", "one"), write("part.txt", "two")],
+      });
+      await start(w, ...extra);
+      await w.atGate("t");
+      await w.cli(["steer", "feat", "use golden stars"]);
+      w.go("t");
+      expect(await wait(w)).toStartWith("[feat] done");
+      expect(agents(w)).toEqual([
+        "dispatcher",
+        "explorer",
+        "builder",
+        "reply",
+        "planner",
+        "dispatcher",
+        "planner",
+        "builder",
+        "builder",
+        "reviewer",
+      ]);
+      const planner = w.calls()[4];
+      for (const part of [
+        "use golden stars",
+        "This started as a cleanup",
+        "- old.txt: nothing reads it.",
+        "### Tests added first\n`keep.test`",
+        "### Files changed on the branch so far\nA\tkeep.test",
+      ])
+        expect(planner.prompt).toContain(part);
+      const [pr] = w.gh();
+      for (const part of ["## Listed for removal\n- old.txt", "`keep.test`", "## Tasks", "All passed."])
+        expect(pr.body).toContain(part);
+      expect(JSON.stringify(pr)).not.toContain("golden");
+    });
+
+  test("a change before the list is made stays a cleanup", async () => {
+    const w = tidy({ dispatch: [{ kind: "cleanup", gate: "d" }], build: [tests, removal] });
+    await start(w, "--recipe", "cleanup");
+    await w.atGate("d");
+    await w.cli(["steer", "feat", "only the old files"]);
+    w.go("d");
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(agents(w)).toEqual(["dispatcher", "reply", "explorer", "builder", "builder", "reviewer"]);
+    expect(w.state().recipe).toBe("cleanup");
+  });
+
+  test("a cleanup pauses after the missing tests and resumes with the removal", async () => {
+    const w = tidy({ build: [{ ...tests, gate: "t" }, removal] });
+    await start(w);
+    await w.atGate("t");
+    await w.cli(["pause", "feat"]);
+    w.go("t");
+    expect(await wait(w)).toStartWith("[feat] paused by you, at: removing");
+    expect(agents(w)).toEqual(["dispatcher", "explorer", "builder"]);
+    await w.cli(["resume", "feat"]);
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(agents(w)).toEqual(["dispatcher", "explorer", "builder", "builder", "reviewer"]);
+    expect(w.calls()[3].prompt).toContain("remove what is listed");
   });
 
   test("dropping the last task still leaves something that runs the checks", async () => {

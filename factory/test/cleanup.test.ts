@@ -1,9 +1,12 @@
 // The cleanup recipe: list, missing tests, removal, review.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { parseRemovals } from "../src/agents/parse.ts";
+import { killTree } from "../src/process.ts";
 import { REMOVALS } from "./fake.ts";
-import { cleanup, CONFIG, sh, world } from "./helpers.ts";
+import { cleanup, CONFIG, sh, until, world } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
 afterAll(cleanup);
@@ -208,5 +211,48 @@ describe.concurrent("cleanup", () => {
     const w = tidy();
     expect((await w.cli([])).err).toContain("--recipe quick|bugfix|cleanup|feature");
     expect((await w.cli(["start", "--recipe", "huge", "x"])).err).toContain('No recipe "huge"');
+  });
+});
+
+/** Starts, waits for the hanging agent, checks the status, kills the run and runs it again. */
+async function killAndRun(scenario: object, step: string) {
+  const w = tidy(scenario);
+  await w.cli(["start", "--name", "feat", "remove what nobody reads"]);
+  const pid = join(w.scenario, "child.pid");
+  await until(() => existsSync(pid) && readFileSync(pid, "utf8"), 150_000);
+  expect((await w.cli(["status", "feat"])).out).toStartWith(`[feat] running: ${step}\nRecipe: cleanup`);
+  await killTree(w.state().pid);
+  await until(async () => (await w.cli(["status", "feat"])).out.includes("dead"));
+  expect((await w.cli(["run", "feat"])).out).toBe("[feat] done: https://github.example/pr/1");
+  return w;
+}
+
+describe.concurrent("cleanup resume", () => {
+  const hang = { write: { "wip.txt": "half" }, hang: true };
+
+  test("killed while listing what to remove", async () => {
+    const w = await killAndRun({ removals: [{ hang: true }] }, "listing what to remove");
+    expect(agents(w)).toEqual(["dispatcher", "explorer", "explorer", "builder", "builder", "reviewer"]);
+  });
+
+  test("killed while writing the missing tests", async () => {
+    const w = await killAndRun({ build: [hang, tests, removal] }, "writing missing tests");
+    expect(agents(w)).toEqual(["dispatcher", "explorer", "builder", "builder", "builder", "reviewer"]);
+    expect(of(w, "builder")[1].prompt).toContain("write only the missing tests");
+    expect(w.files(w.origin, "lazyass/feat")).toContain("wip.txt");
+  });
+
+  test("killed during the removal", async () => {
+    const w = await killAndRun({ build: [tests, hang, removal] }, "removing");
+    // The tests are not written again.
+    expect(agents(w)).toEqual(["dispatcher", "explorer", "builder", "builder", "builder", "reviewer"]);
+    expect(of(w, "builder")[2].prompt).toContain("remove what is listed");
+    expect(w.files(w.origin, "lazyass/feat")).toContain("wip.txt");
+  });
+
+  test("killed during the review", async () => {
+    const w = await killAndRun({ review: [{ hang: true }] }, "review, round 1");
+    // Neither the tests nor the removal is done again.
+    expect(agents(w)).toEqual(["dispatcher", "explorer", "builder", "builder", "reviewer", "reviewer"]);
   });
 });

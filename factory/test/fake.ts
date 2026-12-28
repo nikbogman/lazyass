@@ -146,7 +146,11 @@ export default async function fake(r: Request): Promise<Response> {
   }
 
   if (r.agent === "dispatcher") {
-    const kind = scenario.dispatch?.[before] ?? "ok";
+    let kind = scenario.dispatch?.[before] ?? "ok";
+    if (typeof kind === "object") {
+      await control(kind);
+      kind = kind.kind;
+    }
     const request = /## Request \(the user's exact words\)\n([\s\S]*?)(\n\n## |$)/.exec(r.prompt)![1];
     const verdict =
       kind === "question"

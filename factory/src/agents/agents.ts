@@ -71,8 +71,11 @@ type Agent<T extends object> = {
 
 /** The recipe a spec must use, if that is settled. A spec the Planner sent back stays a feature. */
 export const chosenRecipe = (s: State) => (s.specProblem ? "feature" : s.forced);
-/** The same for a changed spec. Once a bug's cause is known there may be a test and a fix, which only a plan can take in a new direction. */
-export const changedRecipe = (s: State) => (s.recipe === "feature" || s.cause ? "feature" : s.forced);
+/**
+ * The same for a changed spec. Once a bug's cause is known, or a cleanup's list is made, there may be commits, which
+ * only a plan can take in a new direction.
+ */
+export const changedRecipe = (s: State) => (s.recipe === "feature" || s.cause || s.removals ? "feature" : s.forced);
 
 // Those that judge the work don't see what the Builders said about it.
 const NO_PROGRESS = ["Read(./.lazyass/progress.md)"];
