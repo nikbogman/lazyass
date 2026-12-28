@@ -3,6 +3,14 @@ import { join } from "node:path";
 
 const dir = process.env.SCENARIO!;
 const args = process.argv.slice(2);
+// Not recorded: every start asks. "gh-auth" is what gh prints, "gh-auth-error" the reason in its JSON.
+if (args[0] === "auth") {
+  const [text, reason] = [join(dir, "gh-auth"), join(dir, "gh-auth-error")];
+  if (!existsSync(text)) process.exit(0);
+  if (!args.includes("--json")) console.error(readFileSync(text, "utf8"));
+  else if (existsSync(reason)) console.log(readFileSync(reason, "utf8"));
+  process.exit(args.includes("--json") ? 0 : 1);
+}
 const at = args.indexOf("--body-file");
 const published = existsSync(join(dir, "gh.jsonl")) && readFileSync(join(dir, "gh.jsonl"), "utf8").includes('"create"');
 appendFileSync(

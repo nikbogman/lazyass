@@ -89,7 +89,7 @@ Config, the start script, the browser's protection and the upkeep of the map are
 
 | Command | Does |
 |---|---|
-| `start` | Creates the branch and worktree and starts the run |
+| `start` | Checks that a pull request will be possible (`origin`, `gh` logged in), creates the branch and worktree and starts the run |
 | `status` | One line per feature, or details of one. `--wait` returns when the run ends |
 | `steer` | Passes a message to a feature. The Dispatcher decides whether it is a question, an answer or a change |
 | `pause` | Stops after the current task or step. `--now` stops at once |
