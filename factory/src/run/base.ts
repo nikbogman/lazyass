@@ -1,7 +1,7 @@
 // The base of a feature that builds on another one, named with `--from`.
 import { baseOf, branchOf, git, gitTry, isAncestor } from "../git.ts";
 import { load, type State } from "../state.ts";
-import { pullRequest } from "./pull-request.ts";
+import { mergedInto, pullRequest } from "./pull-request.ts";
 
 /** The commit a new feature starts at when it builds on the feature `other`. Throws if it can't build on it. */
 export async function startingPoint(other: string, project: string): Promise<string> {
@@ -45,22 +45,59 @@ async function branchOnOrigin(project: string, name: string): Promise<Base> {
   return { base, baseSha: (await git(project, ["rev-parse", `${ref}^{commit}`])).trim() };
 }
 
-/** What `commit` shares with the head of a merged pull request, whose branch may be gone. */
+const known = async (project: string, commit: string) =>
+  (await gitTry(project, ["cat-file", "-e", `${commit}^{commit}`])).code === 0;
+
+/** The head of a merged pull request, whose branch may be gone. */
+async function fetchHead(project: string, head: string) {
+  if (!(await known(project, head))) await git(project, ["fetch", "--quiet", "origin", head]);
+}
+
+/** What `commit` shares with the head of a merged pull request. */
 async function landed(project: string, commit: string, head: string): Promise<string> {
-  if ((await gitTry(project, ["cat-file", "-e", `${head}^{commit}`])).code !== 0)
-    await git(project, ["fetch", "--quiet", "origin", head]);
+  await fetchHead(project, head);
   return (await git(project, ["merge-base", commit, head])).trim();
+}
+
+/** A merged pull request on the way to the target. */
+type Link = { name: string; into: string; commit?: string; head: string };
+
+/** Whether `commit` has the work of the link: what it became where it was merged, or its own last commit. */
+async function contains(project: string, commit: string, link: Link): Promise<boolean> {
+  for (const work of [link.commit, link.head])
+    if (work && (await known(project, work)) && (await isAncestor(project, work, commit))) return true;
+  return false;
+}
+
+/**
+ * Throws unless the target has the work of the first link: it is there itself, or it was in the next pull request
+ * when that one was merged, and so on.
+ */
+async function checkArrived(project: string, links: Link[], target: Base) {
+  for (const [i, link] of links.entries()) {
+    if (await contains(project, target.baseSha, link)) return;
+    const next = links[i + 1];
+    if (next) {
+      await fetchHead(project, next.head);
+      if (await contains(project, next.head, link)) continue;
+    }
+    throw new Error(
+      `"${link.name}", which this builds on, was merged into ${link.into}, but ${target.base} lacks its work.`,
+    );
+  }
 }
 
 /**
  * Where the pull request goes to now, and the commit to update from. The default branch, or for a feature with
- * `--from` the other's branch while its pull request is open. Throws if that one has none, or a closed one.
+ * `--from` the other's branch while its pull request is open. Throws if that one has none, or a closed one, or if
+ * the other was merged and the target lacks its work.
  */
 export async function baseFor(s: State): Promise<Base> {
   if (!s.from) return baseOf(s.project);
   const old = parentOf(s);
   let on = s.baseSha;
-  let merged = false;
+  const links: Link[] = [];
+  const visited = new Set([s.name]);
   let target: Base | undefined;
   // It may have been merged into the branch of a third feature.
   let name = old;
@@ -71,14 +108,18 @@ export async function baseFor(s: State): Promise<Base> {
     if (state === "OPEN") target = await branchOnOrigin(s.project, name);
     else if (state !== "MERGED") throw new Error(`the pull request of "${name}", which this builds on, is closed.`);
     else {
-      if (name === old) {
-        on = await landed(s.project, s.baseSha, head);
-        merged = true;
-      }
-      name = parentOf(parent);
+      if (name === old) on = await landed(s.project, s.baseSha, head);
+      // GitHub knows where it really went: the state doesn't hear of a pull request that was moved.
+      const { into, commit } = await mergedInto(s.project, parent.prUrl);
+      links.push({ name, into, commit, head });
+      visited.add(name);
+      const next = into.startsWith(branchOf("")) ? into.slice(branchOf("").length) : undefined;
+      name = next && !visited.has(next) && load(next)?.project === s.project ? next : undefined;
     }
   }
   target ??= await baseOf(s.project);
+  await checkArrived(s.project, links, target);
+  const merged = links.length > 0;
   if (old && !merged && s.base === branchOf(s.from)) return target;
 
   // The old base has landed, now or in an earlier update.

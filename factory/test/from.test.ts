@@ -3,6 +3,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { PLAN } from "./fake.ts";
 import { cleanup, commitToMain, sh, world, write } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
@@ -139,15 +140,25 @@ const ONE = NOTES.replace("one", "ONE");
 const URL = "https://github.example/pr/";
 
 /** The other is finished, with pull request 1. The new feature's own one is number 2. */
-async function finished(build: object = theirs, mineBuild: object[] = [mine], files?: Record<string, string>) {
+async function finished(
+  build: object = theirs,
+  mineBuild: object[] = [mine],
+  files?: Record<string, string>,
+  agents: object = {},
+) {
   const w = world({ files });
   const other = w.own("other", { build: [build] });
-  const feat = w.own("new", { build: mineBuild });
+  const feat = w.own("new", { ...agents, build: mineBuild });
   await other.start();
   expect(await other.run("status", "other", "--wait")).toStartWith("[other] done");
   const scenario = join(w.root, "scenario-new");
   const otherHead = head(w, "other");
-  const answer = (state: string) => write(scenario, { "pr-1.json": JSON.stringify({ state, headRefOid: otherHead }) });
+  /** `into`: where it was merged, at the commit that branch has on origin now. */
+  const answer = (state: string, into = "main") => {
+    const mergeCommit = state === "OPEN" ? null : { oid: sh(w.origin, "git", "rev-parse", into) };
+    const pr = { state, headRefOid: otherHead, baseRefName: into, mergeCommit };
+    write(scenario, { "pr-1.json": JSON.stringify(pr) });
+  };
   answer("OPEN");
   write(scenario, { "gh-number": "2" });
   const gh = (): { args: string[]; body: string }[] =>
@@ -297,6 +308,20 @@ describe.concurrent("the handover of a feature that builds on another", () => {
     expect(f.created().body).toContain("## Builds on");
   });
 
+  test("stuck work becomes a draft to main once the other is merged", async () => {
+    const bad = { ...commit({ "feature.txt": "bad", "mine.txt": "x" }), gate: "g" };
+    const f = await finished(theirs, [bad, {}, {}, {}]);
+    const status = await meanwhile(f, () => {
+      sh(f.w.project, "git", "merge", "-q", "--no-ff", "-m", "merge the other", "lazyass/other");
+      sh(f.w.project, "git", "push", "-q", "origin", "main");
+      f.answer("MERGED");
+    });
+    expect(status).toStartWith("[new] stuck: ");
+    expect(f.created().args).toContain("--draft");
+    expect(f.base()).toBe("main");
+    expect(f.created().body).toContain("## Built on a merged feature\n`other` was merged");
+  });
+
   test("pushes nothing if an unpushed commit of the other has a forbidden file", async () => {
     const f = await finished();
     const wt = f.w.worktree("other");
@@ -310,6 +335,210 @@ describe.concurrent("the handover of a feature that builds on another", () => {
     expect(status).toStartWith("[new] stuck: Forbidden files on the branch: ");
     expect(status).toContain("secrets/key.txt");
     expect(f.pushed()).toBe("");
+  });
+});
+
+describe.concurrent("an update from the other's branch is called by its name", () => {
+  const changed = notes(NOTES.replace("one", "Uno"));
+  const own = { ...commit({ "notes.txt": ONE, "mine.txt": "x" }), gate: "g" };
+  const conflicting = { "notes.txt": NOTES.replace("one", "Uno") };
+  /** A Builder that resolves the conflict and breaks the checks, and two more that repair nothing. */
+  const unrepaired = [commit({ "notes.txt": ONE, "feature.txt": "bad" }), {}, {}];
+
+  test("in the Builder's job, the Reviewer's heading and the status", async () => {
+    const resolve = { ...commit({ "notes.txt": ONE }), gate: "r" };
+    const build = [commit({ "mine.txt": "x" }), own, resolve];
+    const f = await finished(notes(NOTES), build, { "notes.txt": NOTES }, { dispatch: ["feature"] });
+    expect(await f.feat.run(...from("other"))).toStartWith("[new] started");
+    await f.feat.atGate();
+    commitToOther(f.w, conflicting);
+    f.feat.go();
+    await f.feat.atGate("r");
+    expect(await f.feat.status()).toContain("updating from lazyass/other");
+    f.feat.go("r");
+    expect(await f.wait()).toStartWith("[new] done");
+    const calls = f.feat.calls();
+    const builder = calls.findLast((c) => c.agent === "builder").prompt;
+    expect(builder).toContain("resolve the conflicts with lazyass/other");
+    expect(builder).not.toContain("conflicts with main");
+    const reviewer = calls.findLast((c) => c.agent === "reviewer").prompt;
+    expect(reviewer).toContain("## lazyass/other was just merged");
+    expect(reviewer).not.toContain("## Main was just merged");
+  });
+
+  test("in the reason of an update that failed", async () => {
+    const f = await finished(notes(NOTES), [own, ...unrepaired], { "notes.txt": NOTES });
+    const status = await meanwhile(f, () => commitToOther(f.w, conflicting));
+    expect(status).toStartWith("[new] stuck: The update from lazyass/other failed and was undone");
+  });
+
+  test("but main once the other is merged, also after the undo put its branch back", async () => {
+    const f = await finished(notes(NOTES), [own, ...unrepaired], { "notes.txt": NOTES });
+    const status = await meanwhile(f, () => {
+      commitToMain(f.w.project, { "feature.txt": "done", ...conflicting }, "squashed");
+      f.answer("MERGED");
+    });
+    expect(status).toStartWith("[new] stuck: The update from main failed and was undone");
+    expect(f.w.state("new").base).toBe("lazyass/other");
+  });
+
+  test("in the log of why it was updated", async () => {
+    const plan = PLAN.replace("## Depends on\nNone", "## Depends on\n- notes.txt");
+    const build = [commit({ "mine.txt": "x" }), { ...commit({ "part.txt": "x" }), gate: "g" }];
+    const agents = { dispatch: ["feature"], plan: [plan] };
+    const f = await finished(changed, build, { "notes.txt": NOTES }, agents);
+    const status = await meanwhile(f, () => commitToOther(f.w, { "notes.txt": NOTES }));
+    expect(status).toStartWith("[new] done");
+    const reasons = f.w.log("new").flatMap((entry) => entry.update ?? []);
+    expect(reasons).toEqual(["lazyass/other changed what the plan depends on: notes.txt"]);
+  });
+});
+
+const newOnly = commit({ "new.txt": "x" });
+
+/**
+ * A chain of three: `third` is finished with pull request 1, `other` builds on it and is finished with 2, and the
+ * new feature, whose own one is 3, is yet to be started on `other`. Its Builder waits.
+ */
+async function chain(build: object[] = [{ ...newOnly, gate: "g" }]) {
+  const w = world();
+  const third = w.own("third", { build: [commit({ "feature.txt": "done", "third.txt": "x" })] });
+  const other = w.own("other", { build: [commit({ "other.txt": "x" })] });
+  const feat = w.own("new", { build });
+  const scenario = (name: string) => join(w.root, `scenario-${name}`);
+  const origin = (...args: string[]) => sh(w.origin, "git", ...args);
+  /** What `gh`, as `asker` has it, says about the pull request of `name`, number `n`. */
+  const answer = (asker: string, n: number, name: string, state: string, into = "main") => {
+    const mergeCommit = state === "OPEN" ? null : { oid: origin("rev-parse", into) };
+    const pr = { state, headRefOid: head(w, name), baseRefName: into, mergeCommit };
+    write(scenario(asker), { [`pr-${n}.json`]: JSON.stringify(pr) });
+  };
+
+  await third.start();
+  expect(await third.run("status", "third", "--wait")).toStartWith("[third] done");
+  write(scenario("other"), { "gh-number": "2" });
+  answer("other", 1, "third", "OPEN");
+  expect(await other.run("start", "--name", "other", "--from", "third", "add more")).toStartWith("[other] started");
+  expect(await other.run("status", "other", "--wait")).toStartWith("[other] done");
+  write(scenario("new"), { "gh-number": "3" });
+  answer("new", 1, "third", "OPEN");
+  answer("new", 2, "other", "OPEN");
+
+  /** Merges `lazyass/<name>` into main on origin, and tells the new feature. */
+  const toMain = (n: number, name: string, kind: "real" | "squash" = "real") => {
+    if (kind === "real") sh(w.project, "git", "merge", "-q", "--no-ff", "-m", `merge ${name}`, `lazyass/${name}`);
+    else {
+      sh(w.project, "git", "merge", "-q", "--squash", `lazyass/${name}`);
+      sh(w.project, "git", "commit", "-q", "-m", `squashed ${name}`);
+    }
+    sh(w.project, "git", "push", "-q", "origin", "main");
+    answer("new", n, name, "MERGED");
+  };
+  const otherIntoThird = () => {
+    const wt = w.worktree("third");
+    sh(wt, "git", "merge", "-q", "--no-ff", "-m", "merge other", "lazyass/other");
+    sh(wt, "git", "push", "-q", "origin", "lazyass/third");
+    answer("new", 2, "other", "MERGED", "lazyass/third");
+  };
+  /** `third` goes to main first, so what is merged into its branch afterwards never gets there. */
+  const loseOther = () => {
+    toMain(1, "third");
+    otherIntoThird();
+  };
+
+  const gh = (): { args: string[] }[] =>
+    existsSync(join(scenario("new"), "gh.jsonl"))
+      ? readFileSync(join(scenario("new"), "gh.jsonl"), "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line))
+      : [];
+  const created = () => gh().filter((c) => c.args[1] === "create");
+  const base = () => {
+    const { args } = created().at(-1)!;
+    return args[args.indexOf("--base") + 1];
+  };
+  const start = () => feat.run(...from("other"));
+  const wait = () => feat.run("status", "new", "--wait");
+  /** Starts the new feature, does `during` while its Builder waits, and lets it finish. */
+  const run = async (during: () => void) => {
+    expect(await start()).toStartWith("[new] started");
+    await feat.atGate();
+    during();
+    feat.go();
+    return wait();
+  };
+  const pushed = () => origin("branch", "--list", "lazyass/new");
+  const shown = (into = "main") => origin("diff", "--name-only", `${into}...lazyass/new`).split("\n");
+  return { w, feat, scenario, toMain, otherIntoThird, loseOther, created, base, wait, run, pushed, shown };
+}
+
+const LOST = '"other", which this builds on, was merged into lazyass/third, but main lacks its work.';
+
+describe.concurrent("a chain of three features", () => {
+  test("stops the handover if main lacks the other's work, until it is there", async () => {
+    const f = await chain();
+    const status = await f.run(f.loseOther);
+    expect(status).toStartWith("[new] stuck: Handover failed: ");
+    expect(status).toContain(LOST);
+    expect(f.pushed()).toBe("");
+
+    f.toMain(1, "third");
+    // The pull request of `third` still says what was merged then.
+    await f.feat.run("resume", "new");
+    expect(await f.wait()).toStartWith("[new] done");
+    expect(f.base()).toBe("main");
+    expect(f.shown()).toEqual(["new.txt"]);
+  });
+
+  test("lazyass update refuses if main lacks the other's work, and changes nothing", async () => {
+    const f = await chain();
+    expect(await f.run(() => {})).toStartWith("[new] done");
+    write(f.scenario("new"), { "pr.json": JSON.stringify({ state: "OPEN", headRefOid: head(f.w, "new") }) });
+    f.loseOther();
+    const before = [f.w.state("new"), head(f.w, "new")];
+    expect(await f.feat.run("update", "new")).toBe(`[new] ${LOST}`);
+    expect([f.w.state("new"), head(f.w, "new")]).toEqual(before);
+  });
+
+  test("makes no draft of stuck work if main lacks the other's work", async () => {
+    const bad = { ...commit({ "feature.txt": "bad", "new.txt": "x" }), gate: "g" };
+    const f = await chain([bad, {}, {}, {}]);
+    const status = await f.run(f.loseOther);
+    expect(status).toStartWith("[new] stuck: ");
+    expect(status).toContain(LOST);
+    expect(f.created()).toEqual([]);
+    expect(f.pushed()).toBe("");
+  });
+
+  test("goes to the third's branch while its pull request is open", async () => {
+    const f = await chain();
+    expect(await f.run(f.otherIntoThird)).toStartWith("[new] done");
+    expect(f.base()).toBe("lazyass/third");
+    expect(f.shown("lazyass/third")).toEqual(["new.txt"]);
+  });
+
+  test.each(["real", "squash"] as const)("goes to main once the third is merged too: %s merge", async (kind) => {
+    const f = await chain();
+    const status = await f.run(() => {
+      f.otherIntoThird();
+      f.toMain(1, "third", kind);
+    });
+    expect(status).toStartWith("[new] done");
+    expect(f.base()).toBe("main");
+    expect(f.shown()).toEqual(["new.txt"]);
+    expect(f.w.files(f.w.origin, "lazyass/new")).toEqual(expect.arrayContaining(["third.txt", "other.txt"]));
+  });
+
+  test("goes to main after both were squash-merged into it, one by one", async () => {
+    const f = await chain();
+    const status = await f.run(() => {
+      f.toMain(1, "third", "squash");
+      f.toMain(2, "other", "squash");
+    });
+    expect(status).toStartWith("[new] done");
+    expect(f.base()).toBe("main");
+    expect(f.shown()).toEqual(["new.txt"]);
   });
 });
 

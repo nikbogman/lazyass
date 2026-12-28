@@ -6,7 +6,7 @@ import { undoUpdate } from "../run/end.ts";
 import { pullRequest } from "../run/pull-request.ts";
 import { takePlace } from "../run/queue.ts";
 import { reasonsToUpdate } from "../run/update.ts";
-import { isWhole, lock, messageOf, type State, update, worktreeDir } from "../state.ts";
+import { baseName, isWhole, lock, messageOf, type State, update, worktreeDir } from "../state.ts";
 import { existing, handoverFailed, launch, queuedText, revive } from "./shared.ts";
 
 /** Why this feature's state does not allow an update, if it doesn't. */
@@ -16,7 +16,7 @@ function notFinished(s: State): string | undefined {
   if (s.status === "done" || (s.status === "stuck" && s.updateFailed)) return;
   if (s.status === "stuck" || s.status === "cancelled")
     return `is ${s.status}: only a finished feature can be updated.`;
-  return `is ${s.status}: a run looks at ${s.from ? s.base : "main"} itself before its pull request.`;
+  return `is ${s.status}: a run looks at ${baseName(s)} itself before its pull request.`;
 }
 
 /** Why there is nothing to update, or it can't be done without losing something. Else what it is updated from. */
@@ -48,13 +48,13 @@ async function refusal(s: State): Promise<{ why: string } | { source: string }> 
     if (!s.from) throw e;
     return { why: messageOf(e) };
   }
-  const source = s.from ? main.base : "main";
+  const source = baseName({ from: s.from, base: main.base });
   await git(wt, ["fetch", "--quiet", "origin", `refs/heads/${branch}`]);
   if ((await git(wt, ["rev-list", "--count", "HEAD..FETCH_HEAD"])).trim() !== "0")
     return { why: `${branch} on GitHub has commits that the local branch lacks.` };
   // With another base the pull request has to follow, even if nothing has to be merged.
   if (s.from && (main.base !== s.base || main.must)) return { source };
-  const reasons = await reasonsToUpdate(s, main.baseSha);
+  const reasons = await reasonsToUpdate(s, main.baseSha, main.base);
   if (!reasons) return { why: `${source} has not moved.` };
   if (!reasons.length) return { why: "nothing in it matters to this feature." };
   return { source };

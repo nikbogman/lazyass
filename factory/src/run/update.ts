@@ -24,7 +24,7 @@ import { bugfixReviewing } from "../recipes/bugfix.ts";
 import { buildUntilGreen, runChecks } from "../recipes/build.ts";
 import { cleanupReviewing } from "../recipes/cleanup.ts";
 import { featureReviewing, type Reviewing, reviewLoop } from "../recipes/feature.ts";
-import { featureDir, log, messageOf, recipeOf, save, type State, update, worktreeDir } from "../state.ts";
+import { baseName, featureDir, log, messageOf, recipeOf, save, type State, update, worktreeDir } from "../state.ts";
 import { baseFor } from "./base.ts";
 import { Halt, Redirect, undoUpdate } from "./end.ts";
 import { pullRequest } from "./pull-request.ts";
@@ -35,9 +35,10 @@ type Updating = NonNullable<State["updating"]>;
 
 /**
  * Why the branch has to be updated from the commit `main`: nothing if it has all of it already,
- * an empty list if nothing that happened there matters to it.
+ * an empty list if nothing that happened there matters to it. `base` is the branch that `main` is the commit of,
+ * which the state may not have yet.
  */
-export async function reasonsToUpdate(s: State, main: string): Promise<string[] | undefined> {
+export async function reasonsToUpdate(s: State, main: string, base: string): Promise<string[] | undefined> {
   const wt = worktreeDir(s.name);
   const before = await headOf(s);
   if (await isAncestor(wt, main, before)) return;
@@ -51,7 +52,7 @@ export async function reasonsToUpdate(s: State, main: string): Promise<string[] 
   return [
     conflicted.length && `merging conflicts in ${conflicted.join(", ")}`,
     both.length && `both sides changed ${both.join(", ")}`,
-    needed.length && `main changed what the plan depends on: ${needed.join(", ")}`,
+    needed.length && `${baseName({ from: s.from, base })} changed what the plan depends on: ${needed.join(", ")}`,
   ].filter((reason) => typeof reason === "string");
 }
 
@@ -95,13 +96,14 @@ function retarget(s: State, base: string, baseSha: string) {
   update(s, { base, baseSha, ...failed });
 }
 
-/** Looks at main once and, if it matters, merges it into the branch. */
-async function merge(s: State) {
+/** Looks at main once and, if it matters, merges it into the branch. `lookedUp` hears what the base is now. */
+async function merge(s: State, lookedUp: (name: string) => void) {
   await between(s);
   // It may have waited in the queue since the command looked.
   if (s.onlyUpdate && !(await stillOpen(s))) await endAsBefore(s);
   const main = await fetchMain(s);
-  const found = await reasonsToUpdate(s, main.baseSha);
+  lookedUp(baseName({ from: s.from, base: main.base }));
+  const found = await reasonsToUpdate(s, main.baseSha, main.base);
   const reasons = main.must ? [main.must, ...(found ?? [])] : found;
   if (!reasons?.length) {
     if (s.from && main.base !== s.base) return retarget(s, main.base, main.on ?? s.baseSha);
@@ -220,7 +222,7 @@ async function repair(s: State, u: Updating) {
   const job = u.conflicted.length
     ? blocks(
         plan,
-        `## Your job: resolve the conflicts with main\nThe work of this feature is done, but \`${s.base}\` moved, and merging it conflicts. The merge commit is made already, with conflict markers. Resolve every conflict so that the intent of both sides is kept: what ${s.base} changed and what this feature does. \`git log -p ${u.main}..${u.before}\` shows what the feature did, \`git log -p ${u.before}..${u.main}\` what ${s.base} did. Leave no conflict marker in any file, and commit.`,
+        `## Your job: resolve the conflicts with ${baseName(s)}\nThe work of this feature is done, but \`${s.base}\` moved, and merging it conflicts. The merge commit is made already, with conflict markers. Resolve every conflict so that the intent of both sides is kept: what ${s.base} changed and what this feature does. \`git log -p ${u.main}..${u.before}\` shows what the feature did, \`git log -p ${u.before}..${u.main}\` what ${s.base} did. Leave no conflict marker in any file, and commit.`,
         `### Conflicted files\n${u.conflicted.join("\n")}`,
         `### What git said\n${(await mergeTree(worktreeDir(s.name), u.before, u.main)).messages}`,
       )
@@ -247,7 +249,8 @@ async function reviewMerge(s: State, u: Updating) {
     update(s, { updating: { ...u, reviewing: true }, fixed: rounds, roundsFrom: rounds });
   }
   const files = u.conflicted.length ? `These files conflicted:\n${u.conflicted.join("\n")}` : "No file conflicted.";
-  const merged = `## Main was just merged\n\`${s.base}\` moved and was merged into this feature. ${files}`;
+  const name = baseName(s);
+  const merged = `## ${name === "main" ? "Main" : name} was just merged\n\`${s.base}\` moved and was merged into this feature. ${files}`;
   await reviewLoop(s, { ...settings, forReviewer: async () => blocks(await settings.forReviewer(), merged) });
 }
 
@@ -294,25 +297,28 @@ async function complete(s: State) {
 
 /** `lazyass update` found it can't: stuck with the reason, and nothing is published. */
 export async function endFailedUpdate(s: State) {
-  await finish(s, () => ({ status: "stuck", reason: s.blocked ?? "The update from main failed." }));
+  await finish(s, () => ({ status: "stuck", reason: s.blocked ?? `The update from ${baseName(s)} failed.` }));
   throw new Halt();
 }
 
 /** Brings the work up to date with main if that matters. Afterwards the handover is next, also after a failure. */
 export async function updateFromMain(s: State) {
+  let lookedUp: string | undefined;
   try {
-    if (!s.updating) await merge(s);
+    if (!s.updating) await merge(s, (name) => (lookedUp = name));
     if (s.updating) await complete(s);
     else update(s, { phase: "handover", onlyUpdate: undefined });
   } catch (e) {
     if (e instanceof Halt || e instanceof Redirect) throw e;
     console.error(e);
+    // Taken before the undo, which puts the old base back.
+    const name = lookedUp ?? baseName(s);
     try {
-      const reason = `The update from main failed and was undone: ${messageOf(e)}\nTo try it again: lazyass update ${s.name}`;
+      const reason = `The update from ${name} failed and was undone: ${messageOf(e)}\nTo try it again: lazyass update ${s.name}`;
       await undoUpdate(s, { updateFailed: true, blocked: reason, phase: "handover" });
     } catch (undo) {
       // Resume goes on with the update from its merge commit.
-      const reason = `The update from main failed, and so did undoing it: ${messageOf(undo)}\nFix the problem, then: lazyass resume ${s.name}`;
+      const reason = `The update from ${name} failed, and so did undoing it: ${messageOf(undo)}\nFix the problem, then: lazyass resume ${s.name}`;
       update(s, { status: "stuck", phase: "update", reason });
       throw new Halt();
     }

@@ -356,13 +356,16 @@ export const recipeOf = (s: State): Recipe => s.recipe ?? "quick";
 /** In these phases the project's own commands ran. What they left uncommitted is no work, so it is dropped. */
 export const leftNoise = (s: State) => ["setup", "check", "app", "verify"].includes(s.phase);
 
+/** What texts about an update call `base`. Without `--from` it is "main", whatever the default branch is called. */
+export const baseName = (s: Pick<State, "from" | "base">) => (s.from ? s.base : "main");
+
 /** What a running feature is doing. */
 export function step(s: State): string {
   // The phases of building and reviewing are used as usual while main is merged in.
   if (s.updating || s.phase === "update") {
     const inApp = s.phase === "app" || s.phase === "verify";
     const what = s.phase === "review" ? ", review" : inApp ? ", checking in the app" : "";
-    return `updating from main${what}` + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
+    return `updating from ${baseName(s)}${what}` + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
   }
   if (s.phase === "plan") return "planning";
   if (s.phase === "review") return `review, round ${s.reviews.length + 1}`;
