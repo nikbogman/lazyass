@@ -2,10 +2,9 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { produce, stateFile, writerOf } from "./agents.ts";
+import { AGENTS, changedRecipe, produce, stateFile } from "./agents.ts";
 import { block, Halt, pauseIfAsked, Redirect } from "./end.ts";
 import { mailLock, messageText, pauseFile, pending } from "./mail.ts";
-import { parseReply } from "./parse.ts";
 import { blocks, contextPart, requestPart } from "./prompt.ts";
 import { featureDir, save, type State } from "./state.ts";
 
@@ -14,8 +13,7 @@ let handling = false;
 
 async function handle(s: State, id: string) {
   const words = messageText(s.name, id);
-  // Once a bug's cause is known there may be a test and a fix, which only a plan can take in a new direction.
-  const forced = s.recipe === "feature" || s.cause ? "feature" : s.forced;
+  const forced = changedRecipe(s);
   const tasks = s.plan?.tasks.map((t, i) => `${i + 1}. ${t} (${i < s.task ? "done" : "not done"})`).join("\n");
   const prompt = blocks(
     "## A message from the user\nHandle it as your instructions for messages say, and write `.lazyass/reply.md`.",
@@ -33,14 +31,7 @@ async function handle(s: State, id: string) {
 
   s.rejected = undefined;
   handling = true;
-  const out = await produce(
-    s,
-    "dispatcher",
-    "reply.md",
-    (text) => parseReply(text, s.request, forced),
-    prompt,
-    writerOf(s, "reply.md"),
-  );
+  const out = await produce(s, AGENTS.dispatcherReply, prompt);
   handling = false;
   const reply = "answer" in out ? out.answer : "question" in out ? out.question : out.ack;
   (s.messages ??= []).push({ id, words, reply });

@@ -4,9 +4,11 @@ import { spawn } from "node:child_process";
 import {
   appendFileSync,
   closeSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -103,6 +105,9 @@ export function home(): string {
 export const featureDir = (name: string) => join(home(), "features", name);
 export const worktreeDir = (name: string) => join(home(), "worktrees", name);
 export const logPath = (name: string) => join(featureDir(name), "log.jsonl");
+export const screenshotDir = (name: string) => join(featureDir(name), "screenshots");
+export const hasScreenshots = (name: string) =>
+  existsSync(screenshotDir(name)) && readdirSync(screenshotDir(name)).length > 0;
 
 export function load(name: string): State | undefined {
   try {

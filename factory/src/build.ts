@@ -29,7 +29,8 @@ export async function runBuilder(s: State, o: { job?: string; level?: Level; ret
     mapNote(s),
     o.retry,
   );
-  const r = await runAgent(s, "builder", s.attempts ? "strong" : o.level, prompt, builderPermissions(s));
+  const level = s.attempts ? "strong" : o.level;
+  const r = await runAgent(s, "builder", { level, prompt, permissions: builderPermissions(s) });
   const bad = await forbidden(s);
   if (bad.size) block(s, `The Builder touched forbidden files: ${describe(bad)}. Nothing was pushed.`);
   await commitAll(s, r.ok ? "Builder's leftover changes" : "Unfinished work of a failed Builder");

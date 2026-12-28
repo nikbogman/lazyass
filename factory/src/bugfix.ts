@@ -1,10 +1,9 @@
 // The bugfix recipe: an Explorer finds the cause, a Builder writes a failing test and then the fix, then review.
-import { explorerPermissions, markdown, produce } from "./agents.ts";
+import { AGENTS, markdown, produce } from "./agents.ts";
 import { buildUntilGreen, commands, runBuilder } from "./build.ts";
 import { block, stuck } from "./end.ts";
 import { reviewLoop } from "./feature.ts";
 import { branchOf, discardNoise, git, hasChanges } from "./git.ts";
-import { parseCause } from "./parse.ts";
 import { blocks, checksPart, contextPart, offLimitsPart, requestPart, said, specPart, visibleAsk } from "./prompt.ts";
 import { save, type State, worktreeDir } from "./state.ts";
 import { between } from "./steer.ts";
@@ -22,14 +21,7 @@ async function findCause(s: State) {
     offLimitsPart(s),
     visibleAsk(s, "last, after ## Shared by"),
   );
-  const out = await produce(
-    s,
-    "explorer",
-    "cause.md",
-    (text) => parseCause(text, !!s.config.verify),
-    prompt,
-    explorerPermissions(s),
-  );
+  const out = await produce(s, AGENTS.explorer, prompt);
   if ("notFound" in out) block(s, `not found: ${out.notFound}`);
   s.cause = out;
   save(s);

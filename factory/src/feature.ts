@@ -2,11 +2,10 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { markdown, plannerPermissions, produce, reviewerPermissions, stateFile } from "./agents.ts";
+import { AGENTS, markdown, produce, stateFile } from "./agents.ts";
 import { buildUntilGreen } from "./build.ts";
 import { block, stuck } from "./end.ts";
 import { branchOf, git, hasChanges } from "./git.ts";
-import { parseFindings, parsePlan } from "./parse.ts";
 import {
   blocks,
   checksPart,
@@ -30,19 +29,6 @@ const revision = (s: State) =>
     : "No task is done yet. ") +
   "Revise the rest to meet the spec, adding tasks that undo or adapt finished work where needed. Write the whole plan.";
 
-/** A revised plan keeps what is done, and has something left to build when everything was. */
-function revised(s: State, out: ReturnType<typeof parsePlan>) {
-  if (!s.replan || !s.plan || !("tasks" in out)) return out;
-  if (s.plan.tasks.slice(0, s.task).some((title, i) => out.tasks[i] !== title))
-    return { error: `Tasks 1 to ${s.task} are done: keep them first, with the same titles.` };
-  // Without one, nothing would run the checks on what the change leaves behind.
-  if (out.tasks.length <= s.task)
-    return {
-      error: `Tasks 1 to ${s.task} are done. Add at least one after them: for the change, or to clean up what is no longer wanted and check the rest.`,
-    };
-  return out;
-}
-
 /** Afterwards there is a plan, or the spec has to be written again. */
 export async function plan(s: State) {
   await between(s);
@@ -61,14 +47,7 @@ export async function plan(s: State) {
     offLimitsPart(s),
     visibleAsk(s, "between ## Files and ## Task 1"),
   );
-  const out = await produce(
-    s,
-    "planner",
-    "plan.md",
-    (text) => revised(s, parsePlan(text, !!s.config.verify)),
-    prompt,
-    plannerPermissions(s),
-  );
+  const out = await produce(s, AGENTS.planner, prompt);
   if ("problem" in out) {
     if (s.specProblem) return stuck(s, `The Planner rejected the corrected spec too: ${out.problem}`);
     rmSync(stateFile(s, "spec.md"), { force: true }); // or the Dispatcher step would keep it
@@ -127,9 +106,7 @@ async function review(s: State, o: Reviewing) {
     blocking.length && `## Blocking findings of earlier rounds\n${listFindings(blocking)}`,
     notes.length && `## Notes of the last round\n${listFindings(notes)}`,
   );
-  const out = await produce(s, "reviewer", "findings.md", parseFindings, prompt, reviewerPermissions(s), {
-    checklist: o.checklist,
-  });
+  const out = await produce(s, AGENTS.reviewer, prompt, { checklist: o.checklist });
   s.reviews.push(out.findings);
   save(s);
 }

@@ -25,17 +25,18 @@ import {
   alive,
   exec,
   featureDir,
+  hasScreenshots,
   home,
   load,
   logPath,
   type Recipe,
   RECIPES,
   save,
+  screenshotDir,
   type State,
   step,
   worktreeDir,
 } from "./state.ts";
-import { hasScreenshots, screenshotDir } from "./verify.ts";
 
 const USAGE = `lazyass start [--name <short-name>] [--project <name|path>] [--context <text>] [--recipe ${RECIPES.join("|")}] <request words | ->
 lazyass status [name] [--wait]

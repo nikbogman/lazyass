@@ -1,8 +1,8 @@
 // What agents write, and what the script accepts of it.
-import { type Finding, type Recipe, RECIPES } from "./state.ts";
+import { type Finding, type Recipe, RECIPES, type State } from "./state.ts";
 
 export type Invalid = { error: string };
-export type Spec = { stop: string } | { sections: Record<string, string>; recipe: Recipe; why: string };
+export type Spec = { stop: string } | { spec: string; sections: Record<string, string>; recipe: Recipe; why: string };
 
 export function checkSpec(spec: string, request: string, forced?: Recipe): Invalid | Spec {
   const text = spec.replace(/\r\n/g, "\n");
@@ -38,7 +38,7 @@ export function checkSpec(spec: string, request: string, forced?: Recipe): Inval
     if (!sections[name]) return { error: `Section ## ${name} is missing or empty.` };
   if (!/^\s*- \[[ x]\] \S/m.test(sections["Done when"]!))
     return { error: '## Done when must be a checklist ("- [ ] ...").' };
-  return { sections, recipe, why };
+  return { spec, sections, recipe, why };
 }
 
 export type Reply =
@@ -130,6 +130,20 @@ export function parsePlan(
     tasks.push(title);
   }
   return { text, tasks, visible: seen };
+}
+
+/** A revised plan keeps what is done, and has something left to build when everything was. */
+export function parseRevisedPlan(s: State, plan: string): ReturnType<typeof parsePlan> {
+  const out = parsePlan(plan, !!s.config.verify);
+  if (!s.replan || !s.plan || !("tasks" in out)) return out;
+  if (s.plan.tasks.slice(0, s.task).some((title, i) => out.tasks[i] !== title))
+    return { error: `Tasks 1 to ${s.task} are done: keep them first, with the same titles.` };
+  // Without one, nothing would run the checks on what the change leaves behind.
+  if (out.tasks.length <= s.task)
+    return {
+      error: `Tasks 1 to ${s.task} are done. Add at least one after them: for the change, or to clean up what is no longer wanted and check the rest.`,
+    };
+  return out;
 }
 
 export type Cause = { text: string; summary: string; noTest?: string; visible?: Visible };

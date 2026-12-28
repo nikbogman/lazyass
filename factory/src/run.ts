@@ -2,7 +2,7 @@
 import { cpSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
-import { dispatcherPermissions, markdown, produce, stateFile } from "./agents.ts";
+import { AGENTS, chosenRecipe, markdown, produce, stateFile } from "./agents.ts";
 import { bugfix } from "./bugfix.ts";
 import { buildUntilGreen, commands } from "./build.ts";
 import { block, steered, stuck } from "./end.ts";
@@ -10,7 +10,6 @@ import { feature, plan } from "./feature.ts";
 import { clearIndexLock, commitAll, discardNoise, git, untracked } from "./git.ts";
 import { handover } from "./handover.ts";
 import { pauseFile, pending } from "./mail.ts";
-import { checkSpec } from "./parse.ts";
 import { blocks, contextPart, offLimitsPart, requestPart, said } from "./prompt.ts";
 import { load, lock, RECIPES, save, type State, worktreeDir } from "./state.ts";
 import { ask, between } from "./steer.ts";
@@ -47,8 +46,7 @@ function copyFiles(s: State) {
 async function dispatch(s: State) {
   s.phase = "dispatch";
   save(s);
-  // A spec the Planner sent back stays a feature.
-  const forced = s.specProblem ? "feature" : s.forced;
+  const forced = chosenRecipe(s);
   const prompt = blocks(
     `## Recipes\n${RECIPES.map((r) => markdown(`recipes/${r}.md`).body).join("\n\n")}`,
     forced && `## Chosen recipe\nUse \`${forced}\`. It was chosen for this request.`,
@@ -58,21 +56,13 @@ async function dispatch(s: State) {
     offLimitsPart(s, ["lazyass.toml", ...s.config.offLimits]),
     s.specProblem && `## Correct your last spec\nThe Planner read the code and says: ${s.specProblem}`,
   );
-  let spec = "";
-  const out = await produce(
-    s,
-    "dispatcher",
-    "spec.md",
-    (text) => checkSpec((spec = text), s.request, forced),
-    prompt,
-    dispatcherPermissions(s),
-  );
+  const out = await produce(s, AGENTS.dispatcher, prompt);
   if ("stop" in out && /^question:/i.test(out.stop)) {
     rmSync(stateFile(s, "spec.md"), { force: true }); // or the next Dispatcher step would keep it
     return ask(s, out.stop.replace(/^question:\s*/i, ""));
   }
   if ("stop" in out) block(s, `${out.stop}\nTo go on, start a new feature with your answer in --context.`);
-  Object.assign(s, { spec, recipe: out.recipe, why: out.why });
+  Object.assign(s, { spec: out.spec, recipe: out.recipe, why: out.why });
   save(s);
 }
 

@@ -1,25 +1,19 @@
 // The Verifier's step: start the app, let the agent try the change in a browser, and say what came of it.
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Mcp } from "./adapter.ts";
-import { produce, ROOT, tail, writerOf } from "./agents.ts";
+import { AGENTS, produce, ROOT, tail } from "./agents.ts";
 import { findBrowser, type Options, TOOLS } from "./browser.ts";
 import { branchOf, discardNoise } from "./git.ts";
-import { parseVerified } from "./parse.ts";
 import { blocks, requestPart, said, specPart } from "./prompt.ts";
-import { featureDir, type Finding, log, save, type State, worktreeDir } from "./state.ts";
+import { featureDir, type Finding, log, save, screenshotDir, type State, worktreeDir } from "./state.ts";
 import { between } from "./steer.ts";
 
 const START_TIMEOUT = 3 * 60_000;
 /** The finding for an app that did not start. The Verifier numbers from V1. */
 const NO_START = "V0";
-
-export const screenshotDir = (name: string) => join(featureDir(name), "screenshots");
-
-export const hasScreenshots = (name: string) =>
-  existsSync(screenshotDir(name)) && readdirSync(screenshotDir(name)).length > 0;
 
 const head = (s: State) =>
   Bun.spawnSync(["git", "rev-parse", `refs/heads/${branchOf(s.name)}`], { cwd: worktreeDir(s.name), windowsHide: true })
@@ -29,12 +23,6 @@ const head = (s: State) =>
 /** What the Planner or the Explorer said about seeing the change. */
 const visibility = (s: State) =>
   s.recipe === "feature" ? s.plan?.visible : s.recipe === "bugfix" ? s.cause?.visible : undefined;
-
-export const verifierPermissions = (s: State) => {
-  const p = writerOf(s, "verified.md");
-  // Like the Reviewer: it judges the app, not what the Builders said about it.
-  return { ...p, deny: [...p.deny, "Read(./.lazyass/progress.md)"] };
-};
 
 /** More for the Builder that fixes what was found in the app. */
 export function appHelp(s: State, blocking: Finding[]): string | undefined {
@@ -159,24 +147,8 @@ export async function verify(s: State) {
         earlier.length &&
           `## Findings of earlier checks\n${earlier.map((f) => `${f.id} ${f.title}\n${f.body}`).join("\n\n")}`,
       );
-      const out = await produce(
-        s,
-        "verifier",
-        "verified.md",
-        (text) => {
-          const parsed = parseVerified(text);
-          if ("error" in parsed || "notChecked" in parsed || parsed.findings.length || hasScreenshots(s.name))
-            return parsed;
-          return { error: "Take at least one screenshot of the result." };
-        },
-        prompt,
-        verifierPermissions(s),
-        {
-          mcp: browserMcp({ url: app.url, hosts: config.hosts, shots, profile }),
-          // Not the change's fault.
-          failed: (why) => ({ notChecked: why }),
-        },
-      );
+      const mcp = browserMcp({ url: app.url, hosts: config.hosts, shots, profile });
+      const out = await produce(s, AGENTS.verifier, prompt, { mcp });
       if ("notChecked" in out) skip(out.notChecked);
       else {
         const { findings, tried, broken, untested } = out;
