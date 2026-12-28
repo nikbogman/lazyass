@@ -19,11 +19,11 @@ import { appHelp, verify } from "../app/verify.ts";
 import { branchOf, git, hasChanges } from "../git.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
-import { save, type State, update, worktreeDir } from "../state.ts";
+import { type Plan, save, type State, update, worktreeDir } from "../state.ts";
 import { buildUntilGreen } from "./build.ts";
 
-const revision = (s: State) =>
-  `## The plan so far\n${s.plan!.text}\n\n## Revise it\nThe spec has changed. ` +
+const revision = (s: State, plan: Plan) =>
+  `## The plan so far\n${plan.text}\n\n## Revise it\nThe spec has changed. ` +
   (s.task
     ? `Tasks 1 to ${s.task} are done: keep them first, with the same numbers and titles. `
     : "No task is done yet. ") +
@@ -38,7 +38,7 @@ export async function plan(s: State) {
     contextPart(s),
     said(s),
     specPart(s),
-    s.replan && s.plan && revision(s),
+    s.replan && s.plan && revision(s, s.plan),
     // A bug whose direction changed after the cause was found. Its failing test may be committed, without the fix.
     s.cause &&
       `## Work done before the change of direction\nThis started as a bug fix. Any commits so far are on the branch, and the checks may fail now.\n\n${s.cause.text}`,
@@ -64,7 +64,7 @@ export type Reviewing = {
 };
 
 /** What the last review said. Each review repeats the earlier notes that still hold. */
-export const lastNotes = (s: State) => (s.reviews.at(-1) ?? []).filter((f) => !f.blocking);
+export const lastReview = (s: State) => s.reviews.at(-1) ?? [];
 
 async function review(s: State, o: Reviewing) {
   update(s, { phase: "review" });
@@ -90,7 +90,7 @@ async function review(s: State, o: Reviewing) {
         .map((f) => [f.id, f]),
     ).values(),
   ];
-  const notes = lastNotes(s);
+  const notes = lastReview(s).filter((f) => !f.blocking);
   const prompt = blocks(
     requestPart(s),
     said(s),
@@ -107,11 +107,10 @@ async function review(s: State, o: Reviewing) {
   save(s);
 }
 
-export async function feature(s: State) {
+export async function feature(s: State, { text, tasks }: Plan) {
   const { meta } = markdown("recipes/feature.md");
   const attempts = Number(meta.attempts);
   const rounds = Number(meta.rounds);
-  const { text, tasks } = s.plan!;
   while (s.task < tasks.length) {
     const job = `## Plan\n${text}\n\n## Your task\nTask ${s.task + 1} of ${tasks.length}: ${tasks[s.task]}\nDo only this task. Earlier tasks are done; later ones are for other Builders.`;
     await buildUntilGreen(s, { attempts, job });
@@ -132,17 +131,18 @@ export async function feature(s: State) {
 export async function reviewLoop(s: State, o: Reviewing) {
   const { attempts, rounds } = o;
   for (;;) {
-    if (s.reviews.length === s.fixed) {
+    const last = s.reviews.at(-1);
+    if (!last || s.reviews.length === s.fixed) {
       if (!(await hasChanges(s))) block(s, "The Builders changed nothing.");
       await between(s);
       await review(s, o);
       continue;
     }
-    let blocking = s.reviews.at(-1)!.filter((f) => f.blocking);
+    let blocking = last.filter((f) => f.blocking);
     if (!blocking.length) {
       // A clean review: now the app. What it finds joins this round.
-      await verify(s);
-      blocking = s.reviews.at(-1)!.filter((f) => f.blocking);
+      await verify(s, last);
+      blocking = last.filter((f) => f.blocking);
       if (!blocking.length) return;
     }
     const names = (list: typeof blocking) => list.map((f) => `${f.id} ${f.title}`).join("; ");

@@ -1,5 +1,5 @@
 // What agents write, and what the script accepts of it.
-import { type Finding, type Recipe, RECIPES, type State } from "../state.ts";
+import { type Cause, type Finding, type Plan, type Recipe, RECIPES, type State, type Visible } from "../state.ts";
 
 export type Invalid = { error: string };
 export type Spec = { stop: string } | { spec: string; sections: Record<string, string>; recipe: Recipe; why: string };
@@ -90,8 +90,6 @@ function split(text: string): Invalid | { head: string; parts: { title: string; 
   };
 }
 
-export type Visible = { yes: boolean; why: string };
-
 /** The `## Visible` line, asked only of projects that can be checked in the app. */
 function parseVisible(body: string): Invalid | Visible {
   const m = /^(yes|no):[ \t]*(\S.*)$/i.exec(body);
@@ -100,10 +98,7 @@ function parseVisible(body: string): Invalid | Visible {
     : { error: '## Visible must be one line: "yes: <what to look at>" or "no: <why>".' };
 }
 
-export function parsePlan(
-  plan: string,
-  visible = false,
-): Invalid | { problem: string } | { text: string; tasks: string[]; visible?: Visible } {
+export function parsePlan(plan: string, visible = false): Invalid | { problem: string } | Plan {
   const text = plan.replace(/\r\n/g, "\n").trim();
   if (!text) return { error: "`.lazyass/plan.md` is missing or empty." };
   const problem = /^spec problem:\s*(\S[\s\S]*)/i.exec(text)?.[1];
@@ -146,8 +141,6 @@ export function parseRevisedPlan(s: State, plan: string): ReturnType<typeof pars
     };
   return out;
 }
-
-export type Cause = { text: string; summary: string; noTest?: string; visible?: Visible };
 
 export function parseCause(cause: string, visible = false): Invalid | { notFound: string } | Cause {
   const text = cause.replace(/\r\n/g, "\n").trim();

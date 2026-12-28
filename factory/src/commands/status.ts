@@ -10,9 +10,9 @@ import { existing } from "./shared.ts";
 
 export function summary(s: State): string {
   if (s.status === "done") return `[${s.name}] done: ${s.prUrl}`;
-  if (s.status === "stuck") return `[${s.name}] stuck: ${s.reason!.split("\n")[0]}`;
+  if (s.status === "stuck") return `[${s.name}] stuck: ${s.reason.split("\n")[0]}`;
   if (s.status === "cancelled") return `[${s.name}] cancelled`;
-  if (s.status === "waiting") return `[${s.name}] waiting for an answer: ${s.question!.replace(/\s+/g, " ")}`;
+  if (s.status === "waiting") return `[${s.name}] waiting for an answer: ${s.question.replace(/\s+/g, " ")}`;
   if (s.status === "paused") return `[${s.name}] paused by you, at: ${step(s)}`;
   if (!alive(s)) return `[${s.name}] dead: the run stopped unexpectedly. Continue with: lazyass run ${s.name}`;
   if (s.limitUntil)

@@ -2,19 +2,9 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { isTable } from "./guards.ts";
 import { exec } from "./process.ts";
-import { messageOf, type State, worktreeDir } from "./state.ts";
-
-export type Config = {
-  setup: string[];
-  copy: string[];
-  check: string[];
-  preview?: string;
-  deploy?: string;
-  offLimits: string[];
-  /** How the Verifier checks a change in the app. */
-  verify?: { map: string; start: string; hosts: string[] };
-};
+import { type Config, messageOf, type State, worktreeDir } from "./state.ts";
 
 export const EXAMPLE = `check = ["bun test"]
 setup = ["bun install"]
@@ -42,7 +32,6 @@ export function loadConfig(root: string): Config {
       return bad(`not valid TOML (${messageOf(e)})`);
     }
   };
-  const isTable = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
   const isTexts = (v: unknown): v is string[] =>
     Array.isArray(v) && v.every((x) => typeof x === "string" && x.trim() !== "");
   const parsed = parse();

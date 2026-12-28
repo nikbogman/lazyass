@@ -1,0 +1,229 @@
+{
+  "paused": {
+    "name": "feat",
+    "project": "C:/made-up/project",
+    "config": {
+      "setup": [],
+      "copy": [],
+      "check": ["bun check.ts"],
+      "preview": "bun dev",
+      "deploy": "bun ship",
+      "offLimits": ["secrets/**"]
+    },
+    "request": "add the feature",
+    "context": "a small list app",
+    "base": "main",
+    "baseSha": "0000000000000000000000000000000000000000",
+    "status": "paused",
+    "phase": "check",
+    "reviews": [],
+    "task": 1,
+    "fixed": 0,
+    "attempts": 0,
+    "copied": [],
+    "setupFiles": [],
+    "spawnedAt": 1798400000000,
+    "pid": 999999,
+    "spec": "## Request\nadd the feature\n\n## Recipe\nfeature: it has two parts\n\n## Goal\nAdd the feature\n\n## Out of scope\nNothing else\n\n## Assumptions\nNone\n\n## Done when\n- [ ] feature.txt says done\n",
+    "recipe": "feature",
+    "why": "feature: it has two parts",
+    "plan": {
+      "text": "## Files\n- feature.txt\n- part.txt\n\n## Task 1: Write the feature\nPut done in feature.txt.\n\n## Task 2: Add the second part\nWrite part.txt.",
+      "tasks": ["Write the feature", "Add the second part"]
+    },
+    "replan": false,
+    "green": true
+  },
+  "done": {
+    "name": "feat",
+    "project": "C:/made-up/project",
+    "config": {
+      "setup": [],
+      "copy": [],
+      "check": ["bun check.ts"],
+      "preview": "bun dev",
+      "deploy": "bun ship",
+      "offLimits": ["secrets/**"],
+      "verify": {
+        "map": "docs/features",
+        "start": "bun scripts/verify.ts",
+        "hosts": []
+      }
+    },
+    "request": "fix the list",
+    "context": "",
+    "base": "main",
+    "baseSha": "0000000000000000000000000000000000000000",
+    "status": "done",
+    "phase": "handover",
+    "reviews": [
+      [
+        {
+          "id": "N1",
+          "blocking": false,
+          "title": "a name",
+          "body": "It could be clearer."
+        }
+      ]
+    ],
+    "task": 1,
+    "fixed": 0,
+    "attempts": 0,
+    "copied": [],
+    "setupFiles": [],
+    "spawnedAt": 1798400000000,
+    "pid": 999999,
+    "spec": "## Request\nfix the list\n\n## Recipe\nbugfix: it used to work\n\n## Goal\nAdd the feature\n\n## Out of scope\nNothing else\n\n## Assumptions\nNone\n\n## Done when\n- [ ] feature.txt says done\n",
+    "recipe": "bugfix",
+    "why": "bugfix: it used to work",
+    "cause": {
+      "text": "## Cause\nfeature.txt:1 says bad instead of done.\n\n## Effect\nThe user sees bad.\n\n## Test\nExpect done in feature.txt.\n\n## Shared by\nNone",
+      "summary": "feature.txt:1 says bad instead of done.",
+      "visible": {
+        "yes": true,
+        "why": "the list"
+      }
+    },
+    "checkedBase": true,
+    "green": true,
+    "test": {
+      "sha": "1111111111111111111111111111111111111111",
+      "files": ["bug.test"],
+      "output": "`bun check.ts` exited with 1:\nCHECK SAYS: bug.test fails"
+    },
+    "prUrl": "https://github.example/pr/1",
+    "app": {
+      "sha": "2222222222222222222222222222222222222222",
+      "passed": true,
+      "report": {
+        "tried": "- Opened the list.",
+        "broken": "None",
+        "untested": "None"
+      }
+    },
+    "mapDrift": 1,
+    "messages": [
+      {
+        "id": "001798400000000-1",
+        "words": "why?",
+        "reply": "Because."
+      }
+    ]
+  },
+  "cancelled": {
+    "name": "feat",
+    "project": "C:/made-up/project",
+    "config": {
+      "setup": [],
+      "copy": [],
+      "check": ["bun check.ts"],
+      "preview": "bun dev",
+      "deploy": "bun ship",
+      "offLimits": ["secrets/**"]
+    },
+    "request": "add the feature",
+    "context": "",
+    "base": "main",
+    "baseSha": "0000000000000000000000000000000000000000",
+    "status": "cancelled",
+    "phase": "dispatch",
+    "reviews": [],
+    "task": 0,
+    "fixed": 0,
+    "attempts": 0,
+    "copied": [],
+    "setupFiles": [],
+    "spawnedAt": 1798400000000,
+    "pid": 999999,
+    "question": "Delete the old scores too? Recommended: no"
+  },
+  "stuck": {
+    "name": "feat",
+    "project": "C:/made-up/project",
+    "config": {
+      "setup": [],
+      "copy": [],
+      "check": ["bun check.ts"],
+      "preview": "bun dev",
+      "deploy": "bun ship",
+      "offLimits": ["secrets/**"]
+    },
+    "request": "add the feature",
+    "context": "",
+    "base": "main",
+    "baseSha": "0000000000000000000000000000000000000000",
+    "status": "stuck",
+    "phase": "handover",
+    "reviews": [],
+    "task": 0,
+    "fixed": 0,
+    "attempts": 3,
+    "copied": [],
+    "setupFiles": [],
+    "spawnedAt": 1798400000000,
+    "pid": 999999,
+    "reason": "Checks still fail after 3 attempts.\n`bun check.ts` exited with 1:\nCHECK SAYS: not done",
+    "spec": "## Request\nadd the feature\n\n## Recipe\nquick\n\n## Goal\nAdd the feature\n\n## Out of scope\nNothing else\n\n## Assumptions\nNone\n\n## Done when\n- [ ] feature.txt says done\n",
+    "recipe": "quick",
+    "why": "quick",
+    "green": false,
+    "lastFailure": "`bun check.ts` exited with 1:\nCHECK SAYS: not done",
+    "blocked": "Checks still fail after 3 attempts.\n`bun check.ts` exited with 1:\nCHECK SAYS: not done",
+    "prUrl": "https://github.example/pr/1"
+  },
+  "waiting": {
+    "name": "feat",
+    "project": "C:/made-up/project",
+    "config": {
+      "setup": [],
+      "copy": [],
+      "check": ["bun check.ts"],
+      "preview": "bun dev",
+      "deploy": "bun ship",
+      "offLimits": ["secrets/**"]
+    },
+    "request": "add the feature",
+    "context": "",
+    "base": "main",
+    "baseSha": "0000000000000000000000000000000000000000",
+    "status": "waiting",
+    "phase": "dispatch",
+    "reviews": [],
+    "task": 0,
+    "fixed": 0,
+    "attempts": 0,
+    "copied": [],
+    "setupFiles": [],
+    "spawnedAt": 1798400000000,
+    "pid": 999999,
+    "question": "Delete the old scores too? Recommended: no"
+  },
+  "first": {
+    "name": "feat",
+    "project": "C:/made-up/project",
+    "config": {
+      "setup": [],
+      "copy": [],
+      "check": ["bun check.ts"],
+      "preview": "bun dev",
+      "deploy": "bun ship",
+      "offLimits": ["secrets/**"]
+    },
+    "request": "add the feature",
+    "context": "",
+    "base": "main",
+    "baseSha": "0000000000000000000000000000000000000000",
+    "status": "stuck",
+    "phase": "handover",
+    "attempts": 3,
+    "copied": [],
+    "setupFiles": [],
+    "spawnedAt": 1798400000000,
+    "pid": 999999,
+    "reason": "Checks still fail after 3 attempts.\n`bun check.ts` exited with 1:\nCHECK SAYS: not done",
+    "spec": "## Request\nadd the feature\n\n## Recipe\nquick\n\n## Goal\nAdd the feature\n\n## Out of scope\nNothing else\n\n## Assumptions\nNone\n\n## Done when\n- [ ] feature.txt says done\n",
+    "lastFailure": "`bun check.ts` exited with 1:\nCHECK SAYS: not done",
+    "blocked": "Checks still fail after 3 attempts.\n`bun check.ts` exited with 1:\nCHECK SAYS: not done",
+    "prUrl": "https://github.example/pr/1"
+  }
+}

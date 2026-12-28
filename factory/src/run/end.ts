@@ -38,7 +38,7 @@ export function pauseIfAsked(s: State) {
   const mail = mailLock(s.name);
   try {
     if (!existsSync(pauseFile(s.name))) return;
-    update(s, { status: "paused", limitUntil: undefined });
+    update(s, { status: "paused" });
     rmSync(pauseFile(s.name), { force: true });
   } finally {
     mail.close();
@@ -48,10 +48,10 @@ export function pauseIfAsked(s: State) {
 
 /** Sleeps in short steps, by the clock: a pause works at once and a laptop that slept carries on. */
 export async function waitForLimit(s: State, until: number) {
-  update(s, { limitUntil: until });
+  update(s, { status: "running", limitUntil: until });
   while (Date.now() < until) {
     pauseIfAsked(s);
     await Bun.sleep(200);
   }
-  update(s, { limitUntil: undefined });
+  update(s, { status: "running", limitUntil: undefined });
 }

@@ -97,7 +97,8 @@ async function recipe(s: State) {
     if (s.recipe === "feature") await plan(s);
   }
   await setUp(s);
-  await (s.recipe === "feature" ? feature(s) : s.recipe === "bugfix" ? bugfix(s) : quick(s));
+  // Only a feature has a plan, and by now it has one.
+  await (s.plan ? feature(s, s.plan) : s.recipe === "bugfix" ? bugfix(s) : quick(s));
   update(s, { phase: "handover" });
   await handover(s);
 }
@@ -106,11 +107,12 @@ export async function run(name: string) {
   const held = lock(name, 3000);
   if (!held) throw new Error(`[${name}] is already running.`);
   try {
-    const s = load(name)!;
+    const s = load(name);
+    if (!s) throw new Error(`[${name}] no such feature.`);
     const answered = s.status === "waiting" && pending(s).length > 0;
     if (!(s.status === "running" || answered || (s.status === "stuck" && s.phase === "handover"))) return;
     if (s.status === "stuck") rmSync(pauseFile(name), { force: true }); // left over from before it got stuck
-    update(s, { status: "running", pid: process.pid, reason: undefined, limitUntil: undefined });
+    update(s, { status: "running", pid: process.pid });
     try {
       await steered(() => recipe(s));
     } catch (e) {

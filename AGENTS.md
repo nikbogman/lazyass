@@ -10,7 +10,7 @@ A **feature** is one request and all work for it. A **recipe** (quick, bugfix, f
 
 `src/`, from the bottom up:
 
-- `process.ts`, `state.ts`, `git.ts`: running programs, saved state, git and the rules on what may be pushed
+- `guards.ts`, `process.ts`, `state.ts`, `git.ts`: checking data from outside, running programs, saved state, git and the rules on what may be pushed
 - `agents/`: the adapter, what each agent hands back and may do, prompts, parsers
 - `app/`: the browser, the project's running app, the Verifier's step, the feature map
 - `recipes/`: the steps of a build, bugfix and feature

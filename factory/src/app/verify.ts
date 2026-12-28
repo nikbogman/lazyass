@@ -24,8 +24,9 @@ export function appHelp(s: State, blocking: Finding[]): string | undefined {
   if (!blocking.some((f) => f.id.startsWith("V"))) return;
   return blocks(
     "## Found in the running app\nThe V findings come from trying the app. For an (app) finding, fix the code; don't change the map to match what is broken. For a (map) finding, correct the map file.",
-    blocking.some((f) => f.id === NO_START) &&
-      `The app did not start with \`${s.config.verify!.start}\`. It said (don't copy this into your notes):\n${s.appFailure}`,
+    s.config.verify &&
+      blocking.some((f) => f.id === NO_START) &&
+      `The app did not start with \`${s.config.verify.start}\`. It said (don't copy this into your notes):\n${s.appFailure}`,
   );
 }
 
@@ -83,8 +84,8 @@ export async function startApp(
   }
 }
 
-/** Adds what blocks to the last review. */
-export async function verify(s: State) {
+/** Adds what blocks to `review`, the last one. */
+export async function verify(s: State, review: Finding[]) {
   const config = s.config.verify;
   const visible = visibility(s);
   if (!config || !visible?.yes || (s.app?.passed && s.app.sha === (await headOf(s)))) return;
@@ -110,7 +111,7 @@ export async function verify(s: State) {
   try {
     if ("failure" in app) {
       s.appFailure = app.failure;
-      s.reviews.at(-1)!.push({
+      review.push({
         id: NO_START,
         blocking: true,
         title: "(app) The app does not start",
@@ -142,7 +143,7 @@ export async function verify(s: State) {
       if ("notChecked" in out) skip(out.notChecked);
       else {
         const { findings, tried, broken, untested } = out;
-        s.reviews.at(-1)!.push(...findings);
+        review.push(...findings);
         s.app = { sha, passed: !findings.length, report: { tried, broken, untested } };
       }
     }
@@ -157,9 +158,11 @@ export async function verify(s: State) {
 /** For the pull request. Never the app's output, and no paths. */
 export async function appSection(s: State): Promise<string> {
   const sha = await headOf(s);
-  const report = s.app?.sha === sha ? s.app.report : undefined;
-  if (report)
+  const app = s.app?.sha === sha ? s.app : undefined;
+  if (app && "report" in app) {
+    const { report } = app;
     return `## Checked in the app\n### Tried\n${report.tried}\n\n### Already broken before this change\n${report.broken}\n\n### Not tested\n${report.untested}`;
+  }
   const visible = visibility(s);
   const why = !s.config.verify
     ? "the project has no feature map"
@@ -169,8 +172,8 @@ export async function appSection(s: State): Promise<string> {
         ? `the change can't be seen in the app: ${visible.why}`
         : !s.app
           ? "the work stopped before it could be checked"
-          : s.app.sha !== sha
+          : !app
             ? "the code changed after the last check"
-            : s.app.notChecked;
+            : app.notChecked;
   return `## Not checked in the app\n${why}`;
 }

@@ -10,7 +10,7 @@ import { appSection } from "../app/verify.ts";
 import { branchOf, forbidden, git, headOf } from "../git.ts";
 import { exec } from "../process.ts";
 import { bugSections } from "../recipes/bugfix.ts";
-import { lastNotes } from "../recipes/feature.ts";
+import { lastReview } from "../recipes/feature.ts";
 import { featureDir, messageOf, type State, update, worktreeDir } from "../state.ts";
 import { block } from "./end.ts";
 import { between, finish } from "./steer.ts";
@@ -25,8 +25,8 @@ async function writePullRequest(s: State) {
   ).trim();
   // Findings from before a change of direction say nothing about the work as it is now.
   const current = s.reviews.length > (s.roundsFrom ?? 0);
-  const remaining = s.blocked && current ? s.reviews.at(-1)!.filter((f) => f.blocking) : [];
-  const notes = current ? lastNotes(s) : [];
+  const remaining = s.blocked && current ? lastReview(s).filter((f) => f.blocking) : [];
+  const notes = current ? lastReview(s).filter((f) => !f.blocking) : [];
   const body = blocks(
     s.blocked && `## Stuck\n${s.blocked.split("\n")[0]}`, // never the check output: it may print secrets
     `## Goal\n${sections["Goal"] ?? "-"}`,
@@ -78,12 +78,14 @@ async function publish(s: State): Promise<string> {
   if (r.code !== 0) {
     const existing = await run(["pr", "view", branch, "--json", "url", "--jq", ".url"]);
     url = existing.code === 0 ? /https?:\/\/\S+/.exec(existing.out)?.[0] : undefined;
-    if (!url) throw new Error(`gh pr create failed: ${r.err.trim() || r.out.trim()}`);
+  }
+  if (!url) throw new Error(`gh pr create failed: ${r.err.trim() || r.out.trim()}`);
+  if (r.code !== 0) {
     // Published before: bring the text up to date, and out of draft once nothing is stuck.
     await run(["pr", "edit", url, "--title", readFileSync(bodyFile + ".title", "utf8"), "--body-file", bodyFile]);
     if (!s.blocked) await run(["pr", "ready", url]);
   }
-  return url!;
+  return url;
 }
 
 class Forbidden extends Error {}
@@ -91,13 +93,15 @@ class Forbidden extends Error {}
 export async function handover(s: State) {
   await between(s);
   s.mapDrift = await screensBehind(s);
+  let prUrl: string;
   try {
-    update(s, { prUrl: await publish(s) }); // a cancel from here on closes it
+    prUrl = await publish(s);
+    update(s, { prUrl }); // a cancel from here on closes it
   } catch (e) {
     if (e instanceof Forbidden) block(s, `Forbidden files on the branch: ${e.message}. Nothing was pushed.`);
     const failure = `Handover failed: ${messageOf(e)}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass run ${s.name}`;
     return update(s, { status: "stuck", reason: s.blocked ? `${s.blocked}\n${failure}` : failure });
   }
   // A message sent while this was going on is handled before the feature counts as finished.
-  await finish(s, { status: s.blocked ? "stuck" : "done", reason: s.blocked });
+  await finish(s, () => (s.blocked ? { status: "stuck", reason: s.blocked } : { status: "done", prUrl }));
 }

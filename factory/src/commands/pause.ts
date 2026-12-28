@@ -24,7 +24,7 @@ export async function pause(args: string[]) {
       try {
         const now = existing(name);
         if (now.status !== "running") return console.log(`[${name}] is ${now.status}: nothing to pause.`);
-        update(now, { status: "paused", limitUntil: undefined });
+        update(now, { status: "paused" });
         rmSync(pauseFile(name), { force: true });
       } finally {
         held.close();

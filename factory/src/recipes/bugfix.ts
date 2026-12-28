@@ -13,11 +13,11 @@ import {
 import { branchOf, discardNoise, git, hasChanges, headOf, zlist } from "../git.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
-import { save, type State, update, worktreeDir } from "../state.ts";
+import { type Cause, type FailingTest, save, type State, update, worktreeDir } from "../state.ts";
 import { buildUntilGreen, commands, runBuilder } from "./build.ts";
 import { reviewLoop } from "./feature.ts";
 
-async function findCause(s: State) {
+async function findCause(s: State): Promise<Cause> {
   await between(s);
   update(s, { phase: "cause" });
   const prompt = blocks(
@@ -32,6 +32,7 @@ async function findCause(s: State) {
   const out = await produce(s, AGENTS.explorer, prompt);
   if ("notFound" in out) block(s, `not found: ${out.notFound}`);
   update(s, { cause: out });
+  return out;
 }
 
 /** A test counts when the checks, which passed before, fail with it. */
@@ -88,18 +89,17 @@ async function testChanges(s: State): Promise<string> {
   return (await git(worktreeDir(s.name), args)).trim();
 }
 
-const testFiles = (s: State) => s.test!.files.map((f) => `\`${f}\``).join(", ");
+const testFiles = (test: FailingTest) => test.files.map((f) => `\`${f}\``).join(", ");
 
 export async function bugfix(s: State) {
   const { meta } = markdown("recipes/bugfix.md");
   const attempts = Number(meta.attempts);
-  if (!s.cause) await findCause(s);
-  const { text, noTest } = s.cause!;
+  const { text, noTest } = s.cause ?? (await findCause(s));
   const cause = `## Cause\n${text}`;
   if (!noTest && !s.test) await failingTest(s, attempts, cause);
   // The check output stays between local agents: it may print secrets.
   const test = s.test
-    ? `A test that shows the bug is committed, in ${testFiles(s)}. Don't weaken or delete it. When it was written the checks failed like this (don't copy this into your notes):\n${s.test.output}`
+    ? `A test that shows the bug is committed, in ${testFiles(s.test)}. Don't weaken or delete it. When it was written the checks failed like this (don't copy this into your notes):\n${s.test.output}`
     : `There is no automated test: ${noTest}`;
   if (!s.task) {
     const job = `${cause}\n\n## Your job: fix the bug\nFix the cause where every place that shares it goes through, not the symptom.\n${test}`;
@@ -115,7 +115,7 @@ export async function bugfix(s: State) {
       const changed = await testChanges(s);
       return blocks(
         cause,
-        `## The failing test\nWritten before the fix, in ${testFiles(s)}. The checks then failed with the output below. Did they fail for the right reason? Don't quote the output in your findings.\n${s.test.output}`,
+        `## The failing test\nWritten before the fix, in ${testFiles(s.test)}. The checks then failed with the output below. Did they fail for the right reason? Don't quote the output in your findings.\n${s.test.output}`,
         changed && `## The test was changed after that\nJudge whether it was weakened.\n${changed}`,
       );
     },
@@ -131,7 +131,7 @@ export async function bugSections(s: State): Promise<string[]> {
     ? `No automated test: ${s.cause.noTest}`
     : !s.test
       ? "No failing test was written."
-      : `A test was added and failed before the fix: ${testFiles(s)}.` +
+      : `A test was added and failed before the fix: ${testFiles(s.test)}.` +
         (changed ? `\nIt was changed or deleted after that:\n${changed.replace(/^/gm, "- ")}` : "");
   return [`## Cause\n${s.cause.summary}`, `## Test\n${test}`];
 }

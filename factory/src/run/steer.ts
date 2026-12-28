@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { AGENTS, changedRecipe, produce, stateFile } from "../agents/agents.ts";
 import { blocks, contextPart, requestPart } from "../agents/prompt.ts";
-import { featureDir, save, type State, update } from "../state.ts";
+import { featureDir, save, type State, type Status, update } from "../state.ts";
 import { block, Halt, pauseIfAsked, Redirect } from "./end.ts";
 import { mailLock, messageText, pauseFile, pending } from "./mail.ts";
 
@@ -74,13 +74,13 @@ export async function between(s: State) {
   if (s.question) await ask(s, s.question);
 }
 
-/** Saves how the run ends, but only once no message is left to handle. */
-export async function finish(s: State, end: Partial<State>) {
+/** Saves how the run ends, but only once no message is left to handle. `end` is asked then: a message can change it. */
+export async function finish(s: State, end: () => Status) {
   for (;;) {
     const mail = mailLock(s.name);
     try {
       if (handling || !pending(s).length) {
-        update(s, end);
+        update(s, end());
         rmSync(pauseFile(s.name), { force: true });
         return;
       }
@@ -88,12 +88,12 @@ export async function finish(s: State, end: Partial<State>) {
       mail.close();
     }
     await inbox(s);
-    if (s.question && end.status !== "waiting") await ask(s, s.question);
+    if (s.question && end().status !== "waiting") await ask(s, s.question);
   }
 }
 
 export async function ask(s: State, question: string): Promise<never> {
   s.question = question;
-  await finish(s, { status: "waiting" });
+  await finish(s, () => ({ status: "waiting", question: s.question ?? question }));
   throw new Halt();
 }

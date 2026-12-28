@@ -35,7 +35,7 @@ export async function cancel(args: string[]) {
     rmSync(wt, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
     await gitTry(s.project, ["worktree", "remove", "--force", wt]);
     rmSync(pauseFile(name), { force: true });
-    update(s, { status: "cancelled", reason: undefined, limitUntil: undefined });
+    update(s, { status: "cancelled" });
     console.log([`[${name}] cancelled. The work is kept on branch ${branchOf(name)}.`, ...notes].join("\n"));
   } finally {
     held.close();

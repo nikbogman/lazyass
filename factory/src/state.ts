@@ -13,14 +13,58 @@ import {
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import type { Cause, Visible } from "./agents/parse.ts";
-import type { Config } from "./git.ts";
+import { type Check, isFlag, isNumber, isTable, isText, listOf, maybe, oneOf, shape } from "./guards.ts";
 
 export const RECIPES = ["quick", "bugfix", "feature"] as const;
 export type Recipe = (typeof RECIPES)[number];
-export type Finding = { id: string; blocking: boolean; title: string; body: string };
+const PHASES = [
+  "dispatch",
+  "plan",
+  "cause",
+  "setup",
+  "build",
+  "check",
+  "review",
+  "app",
+  "verify",
+  "handover",
+  "blocked",
+] as const;
 
-export type State = {
+/** `lazyass.toml`. */
+export type Config = {
+  setup: string[];
+  copy: string[];
+  check: string[];
+  preview?: string;
+  deploy?: string;
+  offLimits: string[];
+  /** How the Verifier checks a change in the app. */
+  verify?: { map: string; start: string; hosts: string[] };
+};
+export type Finding = { id: string; blocking: boolean; title: string; body: string };
+/** Whether the change can be seen in the app: what to look at, or why not. */
+export type Visible = { yes: boolean; why: string };
+export type Plan = { text: string; tasks: string[]; visible?: Visible };
+export type Cause = { text: string; summary: string; noTest?: string; visible?: Visible };
+/** The test that was seen failing before the fix. */
+export type FailingTest = { sha: string; files: string[]; output: string };
+/** The last check in the app, of commit `sha`. `passed`: that code needs no new one. */
+type AppCheck = { sha: string; passed: boolean } & (
+  { notChecked: string } | { report: { tried: string; broken: string; untested: string } }
+);
+
+/** Every status, with what is only there, or always there, in that status. */
+export type Status =
+  /** `limitUntil`: the run sleeps until then, for a usage limit. */
+  | { status: "running"; limitUntil?: number }
+  | { status: "waiting"; question: string }
+  | { status: "paused" }
+  | { status: "done"; prUrl: string }
+  | { status: "stuck"; reason: string }
+  | { status: "cancelled" };
+
+type Common = {
   name: string;
   project: string;
   /** Snapshot taken at start. Never re-read, so agents can't widen their own permissions. */
@@ -29,9 +73,7 @@ export type State = {
   context: string;
   base: string;
   baseSha: string;
-  status: "running" | "waiting" | "paused" | "done" | "stuck" | "cancelled";
-  phase:
-    "dispatch" | "plan" | "cause" | "setup" | "build" | "check" | "review" | "app" | "verify" | "handover" | "blocked";
+  phase: (typeof PHASES)[number];
   /** `--recipe` */
   forced?: Recipe;
   recipe?: Recipe;
@@ -39,22 +81,17 @@ export type State = {
   why?: string;
   // Accepted agent output. The script reads these, never the files in the worktree again.
   spec?: string;
-  plan?: { text: string; tasks: string[]; visible?: Visible };
+  /** Only a `feature` has one. */
+  plan?: Plan;
   /** One per round. What the Verifier finds after a clean review is added to that round. */
   reviews: Finding[][];
-  /** The last check in the app, of commit `sha`. `passed`: that code needs no new one. */
-  app?: {
-    sha: string;
-    passed: boolean;
-    notChecked?: string;
-    report?: { tried: string; broken: string; untested: string };
-  };
+  app?: AppCheck;
   /** What a start command that failed said. For the Builder only. */
   appFailure?: string;
-  // bugfix: what the Explorer found, whether the checks passed before any change, and the test seen failing.
+  // bugfix: what the Explorer found, whether the checks passed before any change, and the test.
   cause?: Cause;
   checkedBase?: boolean;
-  test?: { sha: string; files: string[]; output: string };
+  test?: FailingTest;
   /** Tasks done, and reviews whose findings are fixed. */
   task: number;
   fixed: number;
@@ -74,22 +111,97 @@ export type State = {
   lastFailure?: string;
   /** Why the pull request is a draft. */
   blocked?: string;
-  reason?: string;
   prUrl?: string;
   /** Screen files changed since the map last described them, counted at handover. */
   mapDrift?: number;
   // Steering. See steer.ts.
   /** The messages handled so far: the user's exact words and the Dispatcher's reply. */
   messages?: { id: string; words: string; reply: string }[];
-  /** The Dispatcher's open question. */
+  /** The Dispatcher's open question. It stays while the run handles the answer. */
   question?: string;
   /** The direction changed: the Planner has to revise the plan. */
   replan?: boolean;
   /** The reviews before the last change don't count against the limits. */
   roundsFrom?: number;
-  /** The run sleeps until then, for a usage limit. */
-  limitUntil?: number;
 };
+
+export type State = Common & Status;
+
+const isTexts = listOf(isText);
+const isRecipe = oneOf(RECIPES);
+const isVisible = maybe(shape<Visible>({ yes: isFlag, why: isText }));
+const isNotChecked = shape<{ notChecked: string }>({ notChecked: isText });
+const isReport = shape<{ report: { tried: string; broken: string; untested: string } }>({
+  report: shape({ tried: isText, broken: isText, untested: isText }),
+});
+const isAppBase = shape<{ sha: string; passed: boolean }>({ sha: isText, passed: isFlag });
+
+const isStatus: { [K in Status["status"]]: Check<Extract<Status, { status: K }>> } = {
+  running: shape({ status: oneOf(["running"]), limitUntil: maybe(isNumber) }),
+  waiting: shape({ status: oneOf(["waiting"]), question: isText }),
+  paused: shape({ status: oneOf(["paused"]) }),
+  done: shape({ status: oneOf(["done"]), prUrl: isText }),
+  stuck: shape({ status: oneOf(["stuck"]), reason: isText }),
+  cancelled: shape({ status: oneOf(["cancelled"]) }),
+};
+
+const isCommon = shape<Common>({
+  name: isText,
+  project: isText,
+  config: shape<Config>({
+    setup: isTexts,
+    copy: isTexts,
+    check: isTexts,
+    preview: maybe(isText),
+    deploy: maybe(isText),
+    offLimits: isTexts,
+    verify: maybe(shape({ map: isText, start: isText, hosts: isTexts })),
+  }),
+  request: isText,
+  context: isText,
+  base: isText,
+  baseSha: isText,
+  phase: oneOf(PHASES),
+  forced: maybe(isRecipe),
+  recipe: maybe(isRecipe),
+  why: maybe(isText),
+  spec: maybe(isText),
+  plan: maybe(shape<Plan>({ text: isText, tasks: isTexts, visible: isVisible })),
+  reviews: listOf(listOf(shape<Finding>({ id: isText, blocking: isFlag, title: isText, body: isText }))),
+  app: maybe((v): v is AppCheck => isAppBase(v) && (isNotChecked(v) || isReport(v))),
+  appFailure: maybe(isText),
+  cause: maybe(shape<Cause>({ text: isText, summary: isText, noTest: maybe(isText), visible: isVisible })),
+  checkedBase: maybe(isFlag),
+  test: maybe(shape<FailingTest>({ sha: isText, files: isTexts, output: isText })),
+  task: isNumber,
+  fixed: isNumber,
+  rejected: maybe(isText),
+  specProblem: maybe(isText),
+  green: maybe(isFlag),
+  attempts: isNumber,
+  copied: isTexts,
+  setupFiles: isTexts,
+  spawnedAt: isNumber,
+  pid: maybe(isNumber),
+  lastFailure: maybe(isText),
+  blocked: maybe(isText),
+  prUrl: maybe(isText),
+  mapDrift: maybe(isNumber),
+  messages: maybe(listOf(shape({ id: isText, words: isText, reply: isText }))),
+  question: maybe(isText),
+  replan: maybe(isFlag),
+  roundsFrom: maybe(isNumber),
+});
+
+const isState = (v: unknown): v is State => isCommon(v) && Object.values(isStatus).some((is) => is(v));
+
+function parseState(text: string): State {
+  const v: unknown = JSON.parse(text);
+  // The first version had no plans and reviews.
+  const s = isTable(v) ? { reviews: [], task: 0, fixed: 0, ...v } : v;
+  if (!isState(s)) throw new Error("it is not the state of a feature");
+  return s;
+}
 
 // The real path: agents' "./**" rules don't match through a symlink or a Windows 8.3 short name.
 export function home(): string {
@@ -108,11 +220,18 @@ export const messageOf = (e: unknown) => (e instanceof Error ? e.message : Strin
 export const hasCode = (e: unknown, code: string) => e instanceof Error && "code" in e && e.code === code;
 
 export function load(name: string): State | undefined {
+  const file = join(featureDir(name), "state.json");
+  let text: string;
   try {
-    return JSON.parse(readFileSync(join(featureDir(name), "state.json"), "utf8"));
+    text = readFileSync(file, "utf8");
   } catch (e) {
     if (hasCode(e, "ENOENT")) return undefined;
     throw e;
+  }
+  try {
+    return parseState(text);
+  } catch (e) {
+    throw new Error(`${file} is damaged: ${messageOf(e)}`, { cause: e });
   }
 }
 
@@ -130,8 +249,9 @@ export function save(s: State) {
   }
 }
 
-/** Changes the state and saves it, in one write. */
-export function update(s: State, patch: Partial<State>) {
+/** Changes the state and saves it, in one write. A new status comes with its own fields and drops those of the old one. */
+export function update(s: State, patch: Partial<Common> | (Status & Partial<Common>)) {
+  if ("status" in patch) Object.assign(s, { limitUntil: undefined, reason: undefined });
   Object.assign(s, patch);
   save(s);
 }
@@ -147,13 +267,13 @@ export function step(s: State): string {
   if (s.recipe === "bugfix") {
     const fix = s.reviews.length
       ? `fixing, round ${s.reviews.length}`
-      : s.test || s.cause!.noTest
+      : s.test || s.cause?.noTest
         ? "fixing"
         : "writing a failing test";
     return fix + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
   }
-  if (s.recipe !== "feature") return `${s.phase}, attempt ${s.attempts + 1}`;
-  const tasks = s.plan!.tasks.length;
+  if (!s.plan) return `${s.phase}, attempt ${s.attempts + 1}`;
+  const tasks = s.plan.tasks.length;
   const job = s.task < tasks ? `task ${s.task + 1}/${tasks}` : `fixing, round ${s.reviews.length}`;
   return job + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
 }

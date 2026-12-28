@@ -6,9 +6,9 @@ import type { Permissions } from "../agents/adapter.ts";
 import { callAgent, NEVER, secretRules, tail } from "../agents/agents.ts";
 import { parseMapReport } from "../agents/parse.ts";
 import { blocks } from "../agents/prompt.ts";
-import { type Config, git, loadConfig, zlist } from "../git.ts";
+import { git, loadConfig, zlist } from "../git.ts";
 import { killChildren } from "../process.ts";
-import { home, lockFile, logTo, type State, worktreeDir } from "../state.ts";
+import { type Config, home, lockFile, logTo, type State, worktreeDir } from "../state.ts";
 import { findBrowser } from "./browser.ts";
 import { browserMcp, removeProfile, startApp } from "./verify.ts";
 
