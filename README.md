@@ -95,7 +95,7 @@ The Dispatcher picks one:
 - **bugfix**: an Explorer finds the cause, a Builder writes a failing test and then the fix, and a Reviewer checks that behaviour. For something that worked, or should work, and doesn't.
 - **feature**: a Planner splits the work into tasks, a fresh Builder does each, then a Reviewer and a Builder go back and forth until nothing blocking is left.
 
-Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft. The whole design is in [factory/docs/spec.md](factory/docs/spec.md).
+Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft. The design is in [factory/docs/spec.md](factory/docs/spec.md), and what isn't built yet in [factory/docs/ideas.md](factory/docs/ideas.md).
 
 ### Connect a project
 
