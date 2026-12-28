@@ -77,11 +77,11 @@ Nothing watches `main` after the run has ended. `lazyass update <name>` updates 
 
 Every update, by a run or by `lazyass update`, works like this:
 
-- **When it matters:** merging would conflict, both sides changed the same file, or `main` changed a file that the plan lists under `## Depends on`. A recipe without a Planner uses only the first two. Otherwise the pull request is opened as before.
+- **When it matters:** merging would conflict, both sides changed the same file, or `main` changed a file that the plan lists under `## Depends on`. A recipe without a Planner uses only the first two. Otherwise a run opens its pull request as before.
 - **Merge, not rebase,** so nothing is ever force-pushed. Afterwards the diff for the Reviewer, the commits in the pull request and the check for forbidden files cover only the feature's own work. What `main` itself did to off-limits files doesn't block it.
 - **What is checked again:** `setup` and the checks run on the merged code. A clean merge that passes starts no agent. A Builder resolves conflicts, or repairs checks that fail after the merge, with the usual 3 attempts. If a Builder had to change something there is one more review, with fresh rounds, except in `quick`. After a clean merge without changes the app is not checked again, and the pull request says that the check was made before the update.
 - **No marked or half-merged commit is pushed.** A resolved merge is one merge commit.
-- **Failure:** the branch goes back to the commit before the update and the feature is stuck with the reason. Its work becomes a draft pull request without the update. If undoing it fails too, the feature is stuck and `resume` goes on with the update. A change of direction or `cancel` undoes a running update too.
+- **Failure:** the branch goes back to the commit before the update and the feature is stuck with the reason. A run then opens its work as a draft pull request without the update. If undoing it fails too, the feature is stuck and `resume` goes on with the update. A change of direction or `cancel` undoes a running update too.
 - **If `main` can't be fetched,** the handover has failed, and `resume` looks again.
 
 ## The Verifier

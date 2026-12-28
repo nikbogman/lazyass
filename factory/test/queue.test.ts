@@ -198,7 +198,15 @@ describe.concurrent("queue", () => {
     await until(() => existsSync(join(dir, "waiter.db")), 150_000);
     // Only the process itself makes it alive now. It reads the state all the time, so the file is swapped in whole.
     writeFileSync(join(dir, "state.tmp"), JSON.stringify({ ...w.state("d"), spawnedAt: 0 }));
-    renameSync(join(dir, "state.tmp"), join(dir, "state.json"));
+    // Windows refuses the rename while the process has the file open, so it is tried again.
+    await until(() => {
+      try {
+        renameSync(join(dir, "state.tmp"), join(dir, "state.json"));
+        return true;
+      } catch {
+        return false;
+      }
+    });
     const before = w.state("d");
 
     expect(await d.run("update", "d")).toStartWith("[d] is queued: ");
