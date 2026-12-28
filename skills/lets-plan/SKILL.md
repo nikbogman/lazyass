@@ -69,11 +69,15 @@ Done when `node <this folder>/check.mjs scratch/<slug>` passes (`bun` works too)
 
 ## 4. Approve
 
-Show the order that `check.mjs` printed, the path of the folder, and the one or two choices the user is most likely to disagree with. Ask for one yes to all of it. After feedback, change the files and run `check.mjs` again.
+Show the order that `check.mjs` printed, the path of the folder, what will build the tasks (step 5), and the one or two choices the user is most likely to disagree with. Ask for one yes to all of it. After feedback, change the files and run `check.mjs` again.
 
 ## 5. Build
 
-In Orca, call the Skill tool for `orchestration` and give each task to a worker in its own worktree; you only coordinate. Without Orca, do the tasks one after another and use a subagent as the reviewer.
+Give each task to a fresh agent, the worker, in its own git worktree; you only coordinate. Use the first of these that this session has:
+
+1. A tool that runs agents side by side where the user can watch them. In Orca, for example: call the Skill tool for `orchestration`.
+2. Your own subagents, each in its own worktree.
+3. Neither: do the tasks yourself, one after another, and review each diff as a separate step. Tell the user that no fresh agent reviewed it.
 
 - **Brief:** the absolute paths of `spec.md` and the task file (a worktree doesn't have `scratch/`) and the project's rules, not their contents.
 - **Start:** every task whose blockers have passed review, at most 4 at once. It starts from its blocker's branch; with several blockers, from a branch that combines theirs.
