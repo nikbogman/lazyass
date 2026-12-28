@@ -1,6 +1,7 @@
 // `lazyass run`: takes a feature from where it is to its end.
 import { cpSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
+
 import { dispatcherPermissions, markdown, produce, stateFile } from "./agents.ts";
 import { bugfix } from "./bugfix.ts";
 import { buildUntilGreen, commands } from "./build.ts";
@@ -13,14 +14,18 @@ import { ask, between, pauseFile, pending, said, steered } from "./steer.ts";
 
 function copyFiles(s: State) {
   const wt = worktreeDir(s.name);
-  const tracked = new Set(Bun.spawnSync(["git", "ls-files", "-z"], { cwd: wt, windowsHide: true }).stdout.toString().split("\0"));
+  const tracked = new Set(
+    Bun.spawnSync(["git", "ls-files", "-z"], { cwd: wt, windowsHide: true }).stdout.toString().split("\0"),
+  );
   const root = realpathSync(s.project);
   const copied = new Set(s.copied);
   for (const pattern of s.config.copy) {
     const found = [...new Bun.Glob(pattern).scanSync({ cwd: s.project, dot: true, onlyFiles: false })];
     for (const match of found) {
       const isDir = lstatSync(join(s.project, match)).isDirectory();
-      const files = isDir ? [...new Bun.Glob("**").scanSync({ cwd: join(s.project, match), dot: true })].map((f) => join(match, f)) : [match];
+      const files = isDir
+        ? [...new Bun.Glob("**").scanSync({ cwd: join(s.project, match), dot: true })].map((f) => join(match, f))
+        : [match];
       for (const file of files) {
         const path = file.split(sep).join("/");
         if (tracked.has(path)) continue; // the worktree has the committed version already
@@ -49,9 +54,18 @@ async function dispatch(s: State): Promise<boolean> {
     said(s),
     `## Off limits\n${["lazyass.toml", ...s.config.offLimits].join("\n")}`,
     s.specProblem && `## Correct your last spec\nThe Planner read the code and says: ${s.specProblem}`,
-  ].filter(Boolean).join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   let spec = "";
-  const out = await produce(s, "dispatcher", "spec.md", (text) => checkSpec((spec = text), s.request, forced), prompt, dispatcherPermissions(s));
+  const out = await produce(
+    s,
+    "dispatcher",
+    "spec.md",
+    (text) => checkSpec((spec = text), s.request, forced),
+    prompt,
+    dispatcherPermissions(s),
+  );
   if (!out) return false;
   if ("stop" in out && /^question:/i.test(out.stop)) {
     rmSync(stateFile(s, "spec.md"), { force: true }); // or the next Dispatcher step would keep it

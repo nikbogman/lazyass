@@ -9,8 +9,14 @@ export function checkSpec(spec: string, request: string, forced?: Recipe): Inval
   const start = /^## Request[ \t]*$/m.exec(text);
   // The last one: the user's words may contain headings of their own.
   const recipeAt = [...text.matchAll(/^## Recipe[ \t]*$/gm)].at(-1);
-  if (!start || !recipeAt || recipeAt.index < start.index) return { error: "It needs the headings ## Request and ## Recipe." };
-  const squash = (t: string) => t.replace(/\r/g, "").replace(/^[ \t]*>[ \t]?/gm, "").replace(/\s+/g, " ").trim();
+  if (!start || !recipeAt || recipeAt.index < start.index)
+    return { error: "It needs the headings ## Request and ## Recipe." };
+  const squash = (t: string) =>
+    t
+      .replace(/\r/g, "")
+      .replace(/^[ \t]*>[ \t]?/gm, "")
+      .replace(/\s+/g, " ")
+      .trim();
   if (!squash(text.slice(start.index, recipeAt.index)).includes(squash(request)))
     return { error: "## Request must contain the original words exactly." };
   const sections: Record<string, string> = {};
@@ -21,12 +27,17 @@ export function checkSpec(spec: string, request: string, forced?: Recipe): Inval
   const verdict = sections["Recipe"] ?? "";
   if (/^(question|too big):\s*\S/i.test(verdict)) return { stop: verdict };
   const why = verdict.split("\n")[0]!.trim();
-  const recipe = new RegExp(`^(${RECIPES.join("|")})(?![\\w-])`, "i").exec(why)?.[1]!.toLowerCase() as Recipe | undefined;
-  if (!recipe) return { error: `## Recipe must start with ${RECIPES.map((r) => `"${r}"`).join(", ")}, "question:" or "too big:".` };
+  const recipe = new RegExp(`^(${RECIPES.join("|")})(?![\\w-])`, "i").exec(why)?.[1]!.toLowerCase() as
+    Recipe | undefined;
+  if (!recipe)
+    return {
+      error: `## Recipe must start with ${RECIPES.map((r) => `"${r}"`).join(", ")}, "question:" or "too big:".`,
+    };
   if (forced && recipe !== forced) return { error: `## Recipe must be "${forced}": that was chosen for this feature.` };
   for (const name of ["Goal", "Out of scope", "Assumptions", "Done when"])
     if (!sections[name]) return { error: `Section ## ${name} is missing or empty.` };
-  if (!/^\s*- \[[ x]\] \S/m.test(sections["Done when"]!)) return { error: '## Done when must be a checklist ("- [ ] ...").' };
+  if (!/^\s*- \[[ x]\] \S/m.test(sections["Done when"]!))
+    return { error: '## Done when must be a checklist ("- [ ] ...").' };
   return { sections, recipe, why };
 }
 
@@ -69,7 +80,13 @@ function split(text: string): Invalid | { head: string; parts: { title: string; 
   }
   if (fence) return { error: "A code block is not closed." };
   // A "# " title above the first heading is harmless.
-  return { head: head.filter((l) => !l.startsWith("# ")).join("\n").trim(), parts: parts.map((p) => ({ title: p.title, body: p.lines.join("\n").trim() })) };
+  return {
+    head: head
+      .filter((l) => !l.startsWith("# "))
+      .join("\n")
+      .trim(),
+    parts: parts.map((p) => ({ title: p.title, body: p.lines.join("\n").trim() })),
+  };
 }
 
 export type Visible = { yes: boolean; why: string };
@@ -77,10 +94,15 @@ export type Visible = { yes: boolean; why: string };
 /** The `## Visible` line, asked only of projects that can be checked in the app. */
 function parseVisible(body: string): Invalid | Visible {
   const m = /^(yes|no):[ \t]*(\S.*)$/i.exec(body);
-  return m ? { yes: m[1]!.toLowerCase() === "yes", why: m[2]! } : { error: '## Visible must be one line: "yes: <what to look at>" or "no: <why>".' };
+  return m
+    ? { yes: m[1]!.toLowerCase() === "yes", why: m[2]! }
+    : { error: '## Visible must be one line: "yes: <what to look at>" or "no: <why>".' };
 }
 
-export function parsePlan(plan: string, visible = false): Invalid | { problem: string } | { text: string; tasks: string[]; visible?: Visible } {
+export function parsePlan(
+  plan: string,
+  visible = false,
+): Invalid | { problem: string } | { text: string; tasks: string[]; visible?: Visible } {
   const text = plan.replace(/\r\n/g, "\n").trim();
   if (!text) return { error: "`.lazyass/plan.md` is missing or empty." };
   const problem = /^spec problem:\s*(\S[\s\S]*)/i.exec(text)?.[1];
@@ -89,7 +111,8 @@ export function parsePlan(plan: string, visible = false): Invalid | { problem: s
   if ("error" in doc) return doc;
   if (doc.head) return { error: "Nothing may come before ## Files." };
   const [files, ...rest] = doc.parts;
-  if (files?.title !== "Files" || !/^\s*([-*]|\d+\.) \S/m.test(files.body)) return { error: "It must start with ## Files and a list of files." };
+  if (files?.title !== "Files" || !/^\s*([-*]|\d+\.) \S/m.test(files.body))
+    return { error: "It must start with ## Files and a list of files." };
   let seen: Visible | undefined;
   if (visible) {
     const part = rest.shift();
@@ -120,11 +143,14 @@ export function parseCause(cause: string, visible = false): Invalid | { notFound
   if ("error" in doc) return doc;
   const titles = ["Cause", "Effect", "Test", "Shared by", ...(visible ? ["Visible"] : [])];
   if (doc.head || doc.parts.map((p) => p.title).join() !== titles.join())
-    return { error: `Write exactly the sections ${titles.map((t) => `## ${t}`).join(", ")}, in that order, or make the file "not found: ...".` };
+    return {
+      error: `Write exactly the sections ${titles.map((t) => `## ${t}`).join(", ")}, in that order, or make the file "not found: ...".`,
+    };
   const empty = doc.parts.find((p) => !p.body);
   if (empty) return { error: `Section ## ${empty.title} is empty.` };
   const [summary, , test] = doc.parts.map((p) => p.body) as [string, string, string];
-  if (!/[a-z_\])][^\s:]*:\d+/i.test(summary)) return { error: '## Cause must name the file and line, such as "src/list.ts:12".' };
+  if (!/[a-z_\])][^\s:]*:\d+/i.test(summary))
+    return { error: '## Cause must name the file and line, such as "src/list.ts:12".' };
   let seen: Visible | undefined;
   if (visible) {
     const parsed = parseVisible(doc.parts[4]!.body);
@@ -136,7 +162,8 @@ export function parseCause(cause: string, visible = false): Invalid | { notFound
   return noTest ? { text, summary, noTest, visible: seen } : { error: '## Test must say why: "no test: <why>".' };
 }
 
-export type Verified = { notChecked: string } | { findings: Finding[]; tried: string; broken: string; untested: string };
+export type Verified =
+  { notChecked: string } | { findings: Finding[]; tried: string; broken: string; untested: string };
 
 /** The Verifier's report: `.lazyass/verified.md`. */
 export function parseVerified(report: string): Invalid | Verified {
@@ -146,16 +173,19 @@ export function parseVerified(report: string): Invalid | Verified {
   if (notChecked) return { notChecked };
   const doc = split(text);
   if ("error" in doc) return doc;
-  const form = 'Write ## Tried, then any "## Blocking V<n> (app|map): <title>", then ## Already broken and ## Not tested; or one line "not checked: <why>".';
+  const form =
+    'Write ## Tried, then any "## Blocking V<n> (app|map): <title>", then ## Already broken and ## Not tested; or one line "not checked: <why>".';
   const [tried, ...rest] = doc.parts;
   const [broken, untested] = rest.splice(-2);
-  if (doc.head || tried?.title !== "Tried" || broken?.title !== "Already broken" || untested?.title !== "Not tested") return { error: form };
+  if (doc.head || tried?.title !== "Tried" || broken?.title !== "Already broken" || untested?.title !== "Not tested")
+    return { error: form };
   const empty = doc.parts.find((p) => !p.body);
   if (empty) return { error: `Section ## ${empty.title} is empty.` };
   const findings: Finding[] = [];
   for (const { title, body } of rest) {
     const m = /^Blocking (V[1-9]\d*) (\((?:app|map)\)): (.+)$/.exec(title);
-    if (!m) return { error: `"## ${title}" is not "## Blocking V<n> (app): <title>" or "## Blocking V<n> (map): <title>".` };
+    if (!m)
+      return { error: `"## ${title}" is not "## Blocking V<n> (app): <title>" or "## Blocking V<n> (map): <title>".` };
     if (findings.some((f) => f.id === m[1])) return { error: `The id ${m[1]} is used twice.` };
     findings.push({ id: m[1]!, blocking: true, title: `${m[2]} ${m[3]}`, body });
   }
@@ -169,8 +199,15 @@ export function parseMapReport(message: string): Invalid | { report: string } {
   const text = message.replace(/\r\n/g, "\n").trim();
   const at = text.search(/^## Matches[ \t]*$/m);
   const doc = split(text.slice(Math.max(at, 0)));
-  if (at < 0 || "error" in doc || doc.parts.map((p) => p.title).join() !== MAP_PARTS.join() || doc.parts.some((p) => !p.body))
-    return { error: `The report needs exactly ${MAP_PARTS.map((p) => `## ${p}`).join(", ")}, in this order, each with a list or "None".` };
+  if (
+    at < 0 ||
+    "error" in doc ||
+    doc.parts.map((p) => p.title).join() !== MAP_PARTS.join() ||
+    doc.parts.some((p) => !p.body)
+  )
+    return {
+      error: `The report needs exactly ${MAP_PARTS.map((p) => `## ${p}`).join(", ")}, in this order, each with a list or "None".`,
+    };
   return { report: text.slice(at) };
 }
 
@@ -180,7 +217,8 @@ export function parseFindings(findings: string): Invalid | { findings: Finding[]
   if (text === "No findings") return { findings: [] };
   const doc = split(text);
   if ("error" in doc) return doc;
-  if (doc.head || !doc.parts.length) return { error: 'Write only "## Blocking B1: ..." and "## Note N1: ..." sections, or exactly "No findings".' };
+  if (doc.head || !doc.parts.length)
+    return { error: 'Write only "## Blocking B1: ..." and "## Note N1: ..." sections, or exactly "No findings".' };
   const out: Finding[] = [];
   for (const { title: heading, body } of doc.parts) {
     const m = /^(?:Blocking (B\d+)|Note (N\d+)): (.+)$/.exec(heading);

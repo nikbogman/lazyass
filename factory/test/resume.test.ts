@@ -2,6 +2,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { killTree } from "../src/state.ts";
 import { cleanup, until, world } from "./helpers.ts";
 
@@ -35,9 +36,21 @@ describe.concurrent("resume", () => {
   });
 
   test("killed during a review", async () => {
-    const { w, agents } = await killAndRun({ build: [task1, task2], review: [BLOCKING, { hang: true }] }, "review, round 2");
+    const { w, agents } = await killAndRun(
+      { build: [task1, task2], review: [BLOCKING, { hang: true }] },
+      "review, round 2",
+    );
     // Round 1 and its fix are not repeated.
-    expect(agents).toEqual(["dispatcher", "planner", "builder", "builder", "reviewer", "builder", "reviewer", "reviewer"]);
+    expect(agents).toEqual([
+      "dispatcher",
+      "planner",
+      "builder",
+      "builder",
+      "reviewer",
+      "builder",
+      "reviewer",
+      "reviewer",
+    ]);
     expect(w.gh()[0].body).toContain("2 review rounds.");
   });
 });

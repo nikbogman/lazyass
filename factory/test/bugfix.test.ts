@@ -2,6 +2,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { parseCause } from "../src/parse.ts";
 import { killTree } from "../src/state.ts";
 import { CAUSE } from "./fake.ts";
@@ -23,15 +24,26 @@ const passing = commit("bug.test", "feature.txt=bad");
 const BLOCKING = "## Blocking B1: half fixed\nIn part.txt.\n";
 
 const bug = (scenario: object = {}, files: Record<string, string> = {}) =>
-  world({ files: { "check.ts": CHECK, "feature.txt": "bad", ...files }, scenario: { dispatch: ["bugfix"], build: [testStep, fix], ...scenario } });
+  world({
+    files: { "check.ts": CHECK, "feature.txt": "bad", ...files },
+    scenario: { dispatch: ["bugfix"], build: [testStep, fix], ...scenario },
+  });
 const of = (w: ReturnType<typeof world>, agent: string) => w.calls().filter((c) => c.agent === agent);
 const agents = (w: ReturnType<typeof world>) => w.calls().map((c) => c.agent);
-const steps = (w: ReturnType<typeof world>) => w.log().filter((e) => e.agent).map((e) => e.step);
+const steps = (w: ReturnType<typeof world>) =>
+  w
+    .log()
+    .filter((e) => e.agent)
+    .map((e) => e.step);
 
 test("the cause format", () => {
   expect(parseCause(CAUSE)).toMatchObject({ summary: "feature.txt:1 says bad instead of done." });
-  expect(parseCause(CAUSE.replace("Expect done in feature.txt.", "No test: only in a browser."))).toMatchObject({ noTest: "only in a browser." });
-  expect(parseCause("Not found: read list.ts; no rating field.")).toEqual({ notFound: "read list.ts; no rating field." });
+  expect(parseCause(CAUSE.replace("Expect done in feature.txt.", "No test: only in a browser."))).toMatchObject({
+    noTest: "only in a browser.",
+  });
+  expect(parseCause("Not found: read list.ts; no rating field.")).toEqual({
+    notFound: "read list.ts; no rating field.",
+  });
   const bad = [
     "",
     "not found:",
@@ -48,11 +60,15 @@ test("the cause format", () => {
 describe.concurrent("bugfix", () => {
   test("request to pull request", async () => {
     const w = bug();
-    expect(await w.feature("feature.txt says bad", ["--recipe", "bugfix"])).toStartWith("[feat] done: https://github.example/pr/1");
+    expect(await w.feature("feature.txt says bad", ["--recipe", "bugfix"])).toStartWith(
+      "[feat] done: https://github.example/pr/1",
+    );
 
     expect(w.calls().map((c) => [c.agent, c.level, c.effort])).toEqual([
-      ["dispatcher", "strong", "high"], ["explorer", "standard", "medium"],
-      ["builder", "standard", "medium"], ["builder", "standard", "medium"],
+      ["dispatcher", "strong", "high"],
+      ["explorer", "standard", "medium"],
+      ["builder", "standard", "medium"],
+      ["builder", "standard", "medium"],
       ["reviewer", "strong", "high"],
     ]);
     expect(steps(w)).toEqual(["dispatch", "finding the cause", "writing a failing test", "fixing", "review, round 1"]);
@@ -63,7 +79,13 @@ describe.concurrent("bugfix", () => {
     expect(writer.prompt).toContain("write only a failing test");
     expect(writer.prompt).toContain("feature.txt:1 says bad");
     expect(writer.prompt).not.toContain("CHECK SAYS");
-    for (const part of ["fix the bug", "in `bug.test`", "Don't weaken or delete it", "CHECK SAYS: bug.test fails", "feature.txt:1 says bad"])
+    for (const part of [
+      "fix the bug",
+      "in `bug.test`",
+      "Don't weaken or delete it",
+      "CHECK SAYS: bug.test fails",
+      "feature.txt:1 says bad",
+    ])
       expect(fixer.prompt).toContain(part);
     expect(fixer.prompt).not.toContain("The last attempt");
     expect(reviewer.instructions).toContain("Checklist: behaviour");
@@ -74,7 +96,8 @@ describe.concurrent("bugfix", () => {
     // The Explorer reads and writes its one file; no Bash, no bare Glob or Grep rules.
     expect(explorer.permissions.tools).toEqual(["Read", "Edit", "Write", "Glob", "Grep"]);
     expect(explorer.permissions.allow).toEqual(["Read(./**)", "Edit(./.lazyass/cause.md)"]);
-    for (const rule of ["Bash(git push:*)", "Read(./secrets/**)", "Edit(./lazyass.toml)"]) expect(explorer.permissions.deny).toContain(rule);
+    for (const rule of ["Bash(git push:*)", "Read(./secrets/**)", "Edit(./lazyass.toml)"])
+      expect(explorer.permissions.deny).toContain(rule);
     for (const builder of [writer, fixer]) expect(builder.permissions.deny).toContain("Edit(./.lazyass/cause.md)");
 
     const [pr] = w.gh();
@@ -113,7 +136,8 @@ describe.concurrent("bugfix", () => {
     expect(await w.feature()).toStartWith("[feat] done");
     expect(agents(w)).toEqual(["dispatcher", "explorer", "builder", "reviewer"]);
     expect(steps(w)[2]).toBe("fixing");
-    for (const call of w.calls().slice(2)) expect(call.prompt).toContain("There is no automated test: only visible in a browser.");
+    for (const call of w.calls().slice(2))
+      expect(call.prompt).toContain("There is no automated test: only visible in a browser.");
     expect(w.gh()[0].body).toContain("## Test\nNo automated test: only visible in a browser.");
   });
 
@@ -132,13 +156,23 @@ describe.concurrent("bugfix", () => {
   });
 
   test("a blocking finding goes to a strong Builder, and a weakened test is pointed out", async () => {
-    const w = bug({ review: [BLOCKING], build: [testStep, fix, { steps: [commit("bug.test", "feature.txt=done"), { delete: ["bug.test"], commit: true }] }] });
+    const w = bug({
+      review: [BLOCKING],
+      build: [
+        testStep,
+        fix,
+        { steps: [commit("bug.test", "feature.txt=done"), { delete: ["bug.test"], commit: true }] },
+      ],
+    });
     expect(await w.feature()).toStartWith("[feat] done");
     expect(agents(w).slice(4)).toEqual(["reviewer", "builder", "reviewer"]);
     const again = of(w, "builder")[2];
     expect(again.level).toBe("strong");
-    for (const part of ["### B1: half fixed", "feature.txt:1 says bad", "in `bug.test`"]) expect(again.prompt).toContain(part);
-    expect(of(w, "reviewer")[1].prompt).toContain("## The test was changed after that\nJudge whether it was weakened.\nD\tbug.test");
+    for (const part of ["### B1: half fixed", "feature.txt:1 says bad", "in `bug.test`"])
+      expect(again.prompt).toContain(part);
+    expect(of(w, "reviewer")[1].prompt).toContain(
+      "## The test was changed after that\nJudge whether it was weakened.\nD\tbug.test",
+    );
     expect(steps(w)[5]).toBe("fixing, round 1");
     expect(w.gh()[0].body).toContain("It was changed or deleted after that:\n- D\tbug.test");
     expect(w.gh()[0].body).not.toContain("CHECK SAYS");

@@ -3,16 +3,20 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+
 import { ROOT } from "./agents.ts";
-import { leave, mailLock, pauseFile } from "./steer.ts";
 import { alive, featureDir, killTree, load, lock, save, type State } from "./state.ts";
+import { leave, mailLock, pauseFile } from "./steer.ts";
 
 type Existing = (name: string | undefined) => State;
 
 /** The user's words from the arguments, or stdin with `-`. */
 export async function userWords(positionals: string[]): Promise<string> {
   const words = positionals.join(" ") === "-" ? await Bun.stdin.text() : positionals.join(" ");
-  return words.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").trim();
+  return words
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n/g, "\n")
+    .trim();
 }
 
 /** Starts `lazyass run` as its own process. */
@@ -67,9 +71,13 @@ export async function steer(args: string[], existing: Existing) {
   try {
     const s = existing(name);
     if (s.status === "stuck" && s.reason?.includes("Handover failed:"))
-      throw new Error(`[${name}] is stuck and can't be steered. Fix the problem in \`lazyass status ${name}\`, then: lazyass run ${name}`);
+      throw new Error(
+        `[${name}] is stuck and can't be steered. Fix the problem in \`lazyass status ${name}\`, then: lazyass run ${name}`,
+      );
     if (s.status === "done" || s.status === "stuck" || s.status === "cancelled")
-      throw new Error(`[${name}] is ${s.status} and can't be steered. Start a new feature: lazyass start --name <new-name> <what to do>`);
+      throw new Error(
+        `[${name}] is ${s.status} and can't be steered. Start a new feature: lazyass start --name <new-name> <what to do>`,
+      );
     id = leave(name, words);
     if (s.status === "paused") console.log(`[${name}] message saved. It is applied on: lazyass resume ${name}`);
     else if (s.status === "waiting") {
@@ -103,7 +111,10 @@ export async function pause(args: string[], existing: Existing) {
   try {
     const s = existing(name);
     if (s.status === "paused") return console.log(`[${name}] is already paused. Continue with: lazyass resume ${name}`);
-    if (s.status === "waiting") return console.log(`[${name}] is waiting for an answer, so nothing is running. Answer with: lazyass steer ${name} <words>`);
+    if (s.status === "waiting")
+      return console.log(
+        `[${name}] is waiting for an answer, so nothing is running. Answer with: lazyass steer ${name} <words>`,
+      );
     if (s.status !== "running") return console.log(`[${name}] is ${s.status}: nothing to pause.`);
     if (values.now || !alive(s)) {
       const held = await takeLock(name);
@@ -140,8 +151,10 @@ export async function resume(args: string[], existing: Existing) {
       rmSync(pauseFile(name), { force: true });
       return console.log(`[${name}] will not pause.`);
     }
-    if (s.status === "waiting") return console.log(`[${name}] is not paused: it waits for an answer. Answer with: lazyass steer ${name} <words>`);
-    if (s.status === "running" && !alive(s)) return console.log(`[${name}] is not paused; the run stopped unexpectedly. Continue with: lazyass run ${name}`);
+    if (s.status === "waiting")
+      return console.log(`[${name}] is not paused: it waits for an answer. Answer with: lazyass steer ${name} <words>`);
+    if (s.status === "running" && !alive(s))
+      return console.log(`[${name}] is not paused; the run stopped unexpectedly. Continue with: lazyass run ${name}`);
     console.log(`[${name}] is not paused: it is ${s.status}.`);
   } finally {
     mail.close();

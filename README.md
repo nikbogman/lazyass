@@ -27,7 +27,7 @@ You need git, Bun 1.5+ and `claude`, logged in. The factory also needs `gh`, log
 
 ```sh
 git clone https://github.com/nikbogman/lazyass.git
-cd lazyass
+cd lazyass/factory
 bun link
 lazyass install   # links the skills into Claude Code
 ```

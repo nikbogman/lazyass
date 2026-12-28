@@ -1,22 +1,30 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CONFIG, sh, world, write, cleanup, toml } from "./helpers.ts";
+
+import { cleanup, CONFIG, sh, toml, world, write } from "./helpers.ts";
 
 setDefaultTimeout(120_000);
 afterAll(cleanup);
 
 describe.concurrent("quick", () => {
   test("request to pull request, main checkout untouched", async () => {
-    const w = world({ config: { ...CONFIG, setup: ["bun setup.ts"], copy: [".env", "local", "players.json"] }, files: {
-      // Setup rewrites a tracked file and makes an untracked one; neither belongs in the pull request.
-      "setup.ts": `await Bun.write("check.ts", (await Bun.file("check.ts").text()) + "\\n"); await Bun.write("generated.txt", "x");`,
-    } });
+    const w = world({
+      config: { ...CONFIG, setup: ["bun setup.ts"], copy: [".env", "local", "players.json"] },
+      files: {
+        // Setup rewrites a tracked file and makes an untracked one; neither belongs in the pull request.
+        "setup.ts": `await Bun.write("check.ts", (await Bun.file("check.ts").text()) + "\\n"); await Bun.write("generated.txt", "x");`,
+      },
+    });
     write(w.project, { ".env": "KEY=1", "local/a/player.json": "{}", "players.json": "[]" });
     writeFileSync(join(w.project, ".gitignore"), ".env\nlocal/\n# uncommitted work\n");
     write(w.project, { "staged.txt": "s" });
     sh(w.project, "git", "add", "staged.txt");
-    const snapshot = () => [sh(w.project, "git", "status", "--porcelain"), sh(w.project, "git", "rev-parse", "HEAD"), sh(w.project, "git", "stash", "list")];
+    const snapshot = () => [
+      sh(w.project, "git", "status", "--porcelain"),
+      sh(w.project, "git", "rev-parse", "HEAD"),
+      sh(w.project, "git", "stash", "list"),
+    ];
     const before = snapshot();
 
     const out = await w.feature(`add the "rating" sort & filter`, ["--context", "we talked about stars"]);
@@ -37,7 +45,14 @@ describe.concurrent("quick", () => {
     const [pr] = w.gh();
     expect(pr.args.slice(0, 6)).toEqual(["pr", "create", "--head", "lazyass/feat", "--base", "main"]);
     expect(pr.args).not.toContain("--draft");
-    for (const part of ["## Goal\nAdd the feature", "## What changed", "## Assumptions\nNone", "`bun check.ts`", "bun dev", "bun ship"])
+    for (const part of [
+      "## Goal\nAdd the feature",
+      "## What changed",
+      "## Assumptions\nNone",
+      "`bun check.ts`",
+      "bun dev",
+      "bun ship",
+    ])
       expect(pr.body).toContain(part);
 
     const [dispatcher, builder] = w.calls();
@@ -50,10 +65,25 @@ describe.concurrent("quick", () => {
     // Each of these let a real agent read files outside the worktree.
     for (const leak of ["Glob", "Grep", "Bash(git commit:*)", "Bash(git diff:*)"])
       for (const agent of [dispatcher, builder]) expect(agent.permissions.allow).not.toContain(leak);
-    for (const rule of ["Read(./.env)", "Edit(./.env)", "Read(./secrets/**)", "Edit(./lazyass.toml)", "Read(./local/**)", "Bash(git push:*)", "Bash(git *--ou*)", "Bash(git *--pa*)"])
+    for (const rule of [
+      "Read(./.env)",
+      "Edit(./.env)",
+      "Read(./secrets/**)",
+      "Edit(./lazyass.toml)",
+      "Read(./local/**)",
+      "Bash(git push:*)",
+      "Bash(git *--ou*)",
+      "Bash(git *--pa*)",
+    ])
       expect(builder.permissions.deny).toContain(rule);
-    expect(w.log().filter((e) => e.agent).map((e) => [e.agent, e.model, typeof e.durationMs, e.costUsd])).toEqual([
-      ["dispatcher", "fake", "number", 0], ["builder", "fake", "number", 0],
+    expect(
+      w
+        .log()
+        .filter((e) => e.agent)
+        .map((e) => [e.agent, e.model, typeof e.durationMs, e.costUsd]),
+    ).toEqual([
+      ["dispatcher", "fake", "number", 0],
+      ["builder", "fake", "number", 0],
     ]);
   });
 

@@ -2,7 +2,6 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
-
 export const REPO = dirname(dirname(import.meta.dir));
 
 const temps: string[] = [];
@@ -16,7 +15,8 @@ function stopRun(dir: string) {
     return;
   }
   if (s.status !== "running" || !s.pid || !running(s.pid)) return;
-  if (process.platform === "win32") Bun.spawnSync(["taskkill", "/PID", String(s.pid), "/T", "/F"], { windowsHide: true });
+  if (process.platform === "win32")
+    Bun.spawnSync(["taskkill", "/PID", String(s.pid), "/T", "/F"], { windowsHide: true });
   else process.kill(s.pid, "SIGKILL");
 }
 
@@ -62,7 +62,12 @@ if (!(await f.exists()) || (await f.text()) !== "done") { console.log("CHECK SAY
   });
   sh(root, "git", "init", "-q", "--bare", "-b", "main", join(root, "origin.git"));
   sh(project, "git", "init", "-q", "-b", "main");
-  for (const [k, v] of [["user.name", "test"], ["user.email", "test@example.invalid"], ["core.autocrlf", "false"], ["commit.gpgsign", "false"]])
+  for (const [k, v] of [
+    ["user.name", "test"],
+    ["user.email", "test@example.invalid"],
+    ["core.autocrlf", "false"],
+    ["commit.gpgsign", "false"],
+  ])
     sh(project, "git", "config", k!, v!);
   sh(project, "git", "add", "-A");
   sh(project, "git", "commit", "-q", "-m", "first");
@@ -76,11 +81,16 @@ if (!(await f.exists()) || (await f.text()) !== "done") { console.log("CHECK SAY
 export function world(o: { scenario?: object; config?: object; files?: Record<string, string> } = {}) {
   const root = mkdtempSync(join(tmpdir(), "la-test-"));
   temps.push(root);
-  const [project, origin, home, scenario, bin] = ["project", "origin.git", "home", "scenario", "bin"].map((d) => join(root, d)) as [string, string, string, string, string];
+  const [project, origin, home, scenario, bin] = ["project", "origin.git", "home", "scenario", "bin"].map((d) =>
+    join(root, d),
+  ) as [string, string, string, string, string];
   for (const d of [home, scenario, bin]) mkdirSync(d);
   cpSync(template(), root, { recursive: true });
   const gitConfig = join(project, ".git", "config");
-  writeFileSync(gitConfig, readFileSync(gitConfig, "utf8").replace(/url = .*/, () => `url = ${origin.replaceAll("\\", "/")}`));
+  writeFileSync(
+    gitConfig,
+    readFileSync(gitConfig, "utf8").replace(/url = .*/, () => `url = ${origin.replaceAll("\\", "/")}`),
+  );
   write(project, { "lazyass.toml": toml(o.config ?? CONFIG), ...o.files });
   if (o.config || o.files) {
     sh(project, "git", "add", "-A");
@@ -107,7 +117,10 @@ export function world(o: { scenario?: object; config?: object; files?: Record<st
     SCENARIO: scenario,
   });
 
-  async function cli(args: string[], opts: { cwd?: string; stdin?: string; env?: Record<string, string>; clone?: string } = {}) {
+  async function cli(
+    args: string[],
+    opts: { cwd?: string; stdin?: string; env?: Record<string, string>; clone?: string } = {},
+  ) {
     const p = Bun.spawn([process.execPath, join(opts.clone ?? REPO, "factory", "src", "cli.ts"), ...args], {
       cwd: opts.cwd ?? project,
       env: { ...env, ...opts.env },
@@ -120,13 +133,28 @@ export function world(o: { scenario?: object; config?: object; files?: Record<st
     return { code: await p.exited, out: out.trim(), err: err.trim() };
   }
 
-  const jsonl = (file: string): any[] => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+  const jsonl = (file: string): any[] =>
+    existsSync(file)
+      ? readFileSync(file, "utf8")
+          .trim()
+          .split("\n")
+          .map((l) => JSON.parse(l))
+      : [];
   const state = (name = "feat") => JSON.parse(readFileSync(join(home, "features", name, "state.json"), "utf8"));
   const remoteBranch = (name = "feat") => sh(origin, "git", "branch", "--list", `lazyass/${name}`);
   const files = (repo: string, ref: string) => sh(repo, "git", "ls-tree", "-r", "--name-only", ref).split("\n");
 
   return {
-    root, project, origin, home, scenario, env, cli, state, remoteBranch, files,
+    root,
+    project,
+    origin,
+    home,
+    scenario,
+    env,
+    cli,
+    state,
+    remoteBranch,
+    files,
     worktree: (name = "feat") => join(home, "worktrees", name),
     calls: () => jsonl(join(scenario, "calls.jsonl")),
     gh: () => jsonl(join(scenario, "gh.jsonl")),
@@ -161,4 +189,3 @@ export const running = (pid: number) => {
     return false;
   }
 };
-

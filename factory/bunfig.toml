@@ -1,0 +1,28 @@
+[fmt]
+printWidth = 120
+sortImports = true
+# Agents read these files, and lazyass parses some of them: their layout is part of what they say.
+ignorePatterns = ["**/*.md"]
+
+[lint]
+typeAware = true
+
+[lint.rules]
+"import/no-cycle" = "error"
+# Processes are started with Bun.spawn, so there is one way to do it.
+"no-restricted-imports" = [
+  "error",
+  { paths = [{ name = "node:child_process", message = "Use Bun.spawn or Bun.spawnSync." }] },
+]
+"unicorn/prefer-node-protocol" = "error"
+
+# Tests read scripted JSON, and the browser protocol comes without types.
+[[lint.overrides]]
+files = ["**/test/**", "**/*.test.ts", "**/browser.ts"]
+[lint.overrides.rules]
+"@typescript-eslint/no-explicit-any" = "off"
+"@typescript-eslint/no-unsafe-member-access" = "off"
+"@typescript-eslint/no-unsafe-assignment" = "off"
+"@typescript-eslint/no-unsafe-argument" = "off"
+"@typescript-eslint/no-unsafe-return" = "off"
+"@typescript-eslint/no-unsafe-call" = "off"

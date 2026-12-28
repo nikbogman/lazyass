@@ -2,6 +2,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+
 import { usageLimit } from "../src/adapter.ts";
 import { cleanup, until, world } from "./helpers.ts";
 
@@ -32,7 +33,12 @@ test("the Claude limit messages", () => {
   // No time to be read: half an hour.
   expect(at("You've hit your limit")).toBe("2026-12-27T13:30");
   expect(at("You've hit your session limit · resets 3pm (Nowhere/Else)")).toBe("2026-12-27T13:30");
-  for (const text of ["You've hit your monthly spend limit", "Server is temporarily limiting requests", "I added the usage limit reached message.", "API Error: 500"])
+  for (const text of [
+    "You've hit your monthly spend limit",
+    "Server is temporarily limiting requests",
+    "I added the usage limit reached message.",
+    "API Error: 500",
+  ])
     expect([text, usageLimit(text, now)]).toEqual([text, undefined]);
 });
 
@@ -89,7 +95,12 @@ describe.concurrent("usage limit", () => {
     const limited = { limit: 500 };
     const w = world({ scenario: { build: [limited, limited, limited, { write: { "feature.txt": "no" } }, limited] } });
     expect(await w.feature()).toStartWith("[feat] done");
-    expect(w.calls().slice(1).map((c) => c.level)).toEqual(["standard", "standard", "standard", "standard", "strong", "strong"]);
+    expect(
+      w
+        .calls()
+        .slice(1)
+        .map((c) => c.level),
+    ).toEqual(["standard", "standard", "standard", "standard", "strong", "strong"]);
     expect(w.state().attempts).toBe(0);
   });
 

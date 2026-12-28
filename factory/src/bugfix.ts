@@ -22,8 +22,17 @@ async function findCause(s: State): Promise<boolean> {
     `## Check commands\n${s.config.check.join("\n")}`,
     `## Off limits\n${offLimits(s).join("\n")}`,
     visibleAsk(s, "last, after ## Shared by"),
-  ].filter(Boolean).join("\n\n");
-  const out = await produce(s, "explorer", "cause.md", (text) => parseCause(text, !!s.config.verify), prompt, explorerPermissions(s));
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const out = await produce(
+    s,
+    "explorer",
+    "cause.md",
+    (text) => parseCause(text, !!s.config.verify),
+    prompt,
+    explorerPermissions(s),
+  );
   if (!out) return false;
   if ("notFound" in out) return block(s, `not found: ${out.notFound}`);
   s.cause = out;
@@ -42,7 +51,11 @@ async function failingTest(s: State, attempts: number, cause: string): Promise<b
   };
   if (!s.checkedBase) {
     const failure = await check();
-    if (failure) return block(s, `The checks already fail on the untouched code, so a failing test would prove nothing.\n${failure}`);
+    if (failure)
+      return block(
+        s,
+        `The checks already fail on the untouched code, so a failing test would prove nothing.\n${failure}`,
+      );
     s.checkedBase = true;
   }
   const job = `${cause}\n\n## Your job: write only a failing test\nWrite a test that shows this bug, and commit it. Don't fix the bug and don't change other code.\nThe checks pass now. Here they must fail with your test, because of the bug: not because it doesn't compile or typecheck.`;
@@ -51,12 +64,16 @@ async function failingTest(s: State, attempts: number, cause: string): Promise<b
     s.phase = "build";
     s.green = false;
     save(s);
-    const retry = s.attempts ? "## The last attempt\nThe checks still passed, so there was no test that shows the bug." : undefined;
+    const retry = s.attempts
+      ? "## The last attempt\nThe checks still passed, so there was no test that shows the bug."
+      : undefined;
     if (!(await runBuilder(s, { job, retry }))) return false;
     const output = await check();
     if (output && (await hasChanges(s))) {
       const sha = (await git(worktreeDir(s.name), ["rev-parse", `refs/heads/${branchOf(s.name)}`])).trim();
-      const files = (await git(worktreeDir(s.name), ["diff", "-z", "--name-only", "--no-renames", s.baseSha, sha])).split("\0").filter(Boolean);
+      const files = (await git(worktreeDir(s.name), ["diff", "-z", "--name-only", "--no-renames", s.baseSha, sha]))
+        .split("\0")
+        .filter(Boolean);
       s.test = { sha, files, output };
       s.attempts = 0;
       save(s);
@@ -73,8 +90,22 @@ async function failingTest(s: State, attempts: number, cause: string): Promise<b
 /** The files of the failing test that were changed or deleted since it was seen failing. */
 function testChanges(s: State): string {
   if (!s.test) return "";
-  const args = ["git", "--literal-pathspecs", "-c", "core.quotePath=false", "diff", "--name-status", "--no-renames", s.test.sha, `refs/heads/${branchOf(s.name)}`, "--", ...s.test.files];
-  return Bun.spawnSync(args, { cwd: worktreeDir(s.name), windowsHide: true }).stdout.toString().trim();
+  const args = [
+    "git",
+    "--literal-pathspecs",
+    "-c",
+    "core.quotePath=false",
+    "diff",
+    "--name-status",
+    "--no-renames",
+    s.test.sha,
+    `refs/heads/${branchOf(s.name)}`,
+    "--",
+    ...s.test.files,
+  ];
+  return Bun.spawnSync(args, { cwd: worktreeDir(s.name), windowsHide: true })
+    .stdout.toString()
+    .trim();
 }
 
 const testFiles = (s: State) => s.test!.files.map((f) => `\`${f}\``).join(", ");
@@ -108,7 +139,9 @@ export async function bugfix(s: State) {
         cause,
         `## The failing test\nWritten before the fix, in ${testFiles(s)}. The checks then failed with the output below. Did they fail for the right reason? Don't quote the output in your findings.\n${s.test.output}`,
         changed && `## The test was changed after that\nJudge whether it was weakened.\n${changed}`,
-      ].filter(Boolean).join("\n\n");
+      ]
+        .filter(Boolean)
+        .join("\n\n");
     },
     forBuilder: `${cause}\n\n${test}\n\n## Your job: fix these review findings\nThe bug is fixed and the checks pass. A reviewer found these; fix all of them.`,
   });
@@ -122,6 +155,7 @@ export function bugSections(s: State): string[] {
     ? `No automated test: ${s.cause.noTest}`
     : !s.test
       ? "No failing test was written."
-      : `A test was added and failed before the fix: ${testFiles(s)}.` + (changed ? `\nIt was changed or deleted after that:\n${changed.replace(/^/gm, "- ")}` : "");
+      : `A test was added and failed before the fix: ${testFiles(s)}.` +
+        (changed ? `\nIt was changed or deleted after that:\n${changed.replace(/^/gm, "- ")}` : "");
   return [`## Cause\n${s.cause.summary}`, `## Test\n${test}`];
 }

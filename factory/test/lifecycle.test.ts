@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { killTree } from "../src/state.ts";
-import { running, sh, until, world, cleanup } from "./helpers.ts";
+import { cleanup, running, sh, until, world } from "./helpers.ts";
 
 const hangs = { write: { "wip.txt": "half done", ".env": "KEY=1" }, hang: true };
 
@@ -28,7 +29,9 @@ describe.concurrent("lifecycle", () => {
     await until(() => !running(child));
     expect(existsSync(w.worktree())).toBe(false);
     expect(w.files(w.project, "lazyass/feat")).toContain("wip.txt");
-    expect(readFileSync(join(w.home, "features", "feat", "feature-state", "request.md"), "utf8")).toContain("add the feature");
+    expect(readFileSync(join(w.home, "features", "feat", "feature-state", "request.md"), "utf8")).toContain(
+      "add the feature",
+    );
     expect(w.files(w.project, "lazyass/feat")).not.toContain(".env");
     expect(sh(w.project, "git", "worktree", "list").split("\n")).toHaveLength(1);
     expect((await w.cli(["status"])).out).toBe("[feat] cancelled");

@@ -1,5 +1,6 @@
 // Steering and pausing a bug fix, and what a change of direction leaves behind.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+
 import { PLAN } from "./fake.ts";
 import { cleanup, world } from "./helpers.ts";
 
@@ -15,10 +16,14 @@ const CLEAN = `${PLAN1}\n## Task 2: Remove what is no longer wanted\nCheck the r
 
 type World = ReturnType<typeof world>;
 const bug = (scenario: object) =>
-  world({ files: { "check.ts": "process.exit(0);\n", "feature.txt": "bad" }, scenario: { dispatch: ["bugfix"], ...scenario } });
+  world({
+    files: { "check.ts": "process.exit(0);\n", "feature.txt": "bad" },
+    scenario: { dispatch: ["bugfix"], ...scenario },
+  });
 const start = (w: World, ...extra: string[]) => w.cli(["start", "--name", "feat", ...extra, "add the feature"]);
 const wait = async (w: World) => (await w.cli(["status", "feat", "--wait"])).out;
-const agents = (w: World) => w.calls().map((c) => (c.permissions.allow.includes("Edit(./.lazyass/reply.md)") ? "reply" : c.agent));
+const agents = (w: World) =>
+  w.calls().map((c) => (c.permissions.allow.includes("Edit(./.lazyass/reply.md)") ? "reply" : c.agent));
 
 describe.concurrent("together", () => {
   test("a question during a bug fix changes nothing", async () => {
@@ -35,17 +40,34 @@ describe.concurrent("together", () => {
   for (const extra of [[], ["--recipe", "bugfix"]])
     test(`a change after the cause was found is planned ${extra.join(" ")}`, async () => {
       // The Planner also sends the first new spec back: it must not become a bug fix again.
-      const w = bug({ dispatch: ["bugfix", "feature"], plan: ["spec problem: too vague"], build: [{ ...testStep, gate: "t" }, task1, task2] });
+      const w = bug({
+        dispatch: ["bugfix", "feature"],
+        plan: ["spec problem: too vague"],
+        build: [{ ...testStep, gate: "t" }, task1, task2],
+      });
       await start(w, ...extra);
       await w.atGate("t");
       await w.cli(["steer", "feat", "use golden stars"]);
       w.go("t");
       expect(await wait(w)).toStartWith("[feat] done");
-      expect(agents(w)).toEqual(["dispatcher", "explorer", "builder", "reply", "planner", "dispatcher", "planner", "builder", "builder", "reviewer"]);
+      expect(agents(w)).toEqual([
+        "dispatcher",
+        "explorer",
+        "builder",
+        "reply",
+        "planner",
+        "dispatcher",
+        "planner",
+        "builder",
+        "builder",
+        "reviewer",
+      ]);
       const planner = w.calls()[4];
-      for (const part of ["use golden stars", "This started as a bug fix", "feature.txt:1 says bad"]) expect(planner.prompt).toContain(part);
+      for (const part of ["use golden stars", "This started as a bug fix", "feature.txt:1 says bad"])
+        expect(planner.prompt).toContain(part);
       const [pr] = w.gh();
-      for (const part of ["## Cause\nfeature.txt:1", "`check.ts`", "## Tasks", "All passed."]) expect(pr.body).toContain(part);
+      for (const part of ["## Cause\nfeature.txt:1", "`check.ts`", "## Tasks", "All passed."])
+        expect(pr.body).toContain(part);
       expect(JSON.stringify(pr)).not.toContain("golden");
     });
 
@@ -63,13 +85,24 @@ describe.concurrent("together", () => {
   });
 
   test("dropping the last task still leaves something that runs the checks", async () => {
-    const w = world({ scenario: { dispatch: ["feature"], plan: [PLAN, PLAN1, CLEAN], build: [{ ...task1, gate: "a" }, { write: {} }] } });
+    const w = world({
+      scenario: { dispatch: ["feature"], plan: [PLAN, PLAN1, CLEAN], build: [{ ...task1, gate: "a" }, { write: {} }] },
+    });
     await start(w);
     await w.atGate("a");
     await w.cli(["steer", "feat", "leave out the second part"]);
     w.go("a");
     expect(await wait(w)).toStartWith("[feat] done");
-    expect(agents(w)).toEqual(["dispatcher", "planner", "builder", "reply", "planner", "planner", "builder", "reviewer"]);
+    expect(agents(w)).toEqual([
+      "dispatcher",
+      "planner",
+      "builder",
+      "reply",
+      "planner",
+      "planner",
+      "builder",
+      "reviewer",
+    ]);
     expect(w.gh()[0].body).toContain("All passed.");
   });
 
@@ -77,8 +110,11 @@ describe.concurrent("together", () => {
     const broken = (n: number) => write("feature.txt", `try ${n}`);
     const w = world({
       scenario: {
-        dispatch: ["feature"], plan: [PLAN, `${PLAN}\n## Task 3: Stars\nAdd them.\n`],
-        review: [{ gate: "r", text: "## Blocking B1: old trouble\nIn part.txt.\n\n## Note N1: old remark\nIn part.txt.\n" }],
+        dispatch: ["feature"],
+        plan: [PLAN, `${PLAN}\n## Task 3: Stars\nAdd them.\n`],
+        review: [
+          { gate: "r", text: "## Blocking B1: old trouble\nIn part.txt.\n\n## Note N1: old remark\nIn part.txt.\n" },
+        ],
         build: [task1, task2, broken(1), broken(2), broken(3)],
       },
     });

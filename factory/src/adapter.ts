@@ -15,7 +15,15 @@ export type Request = {
   effort: string;
   permissions: Permissions;
 };
-export type Response = { ok: boolean; text: string; model?: string; usage?: unknown; costUsd?: number; denials: unknown[]; resetsAt?: number };
+export type Response = {
+  ok: boolean;
+  text: string;
+  model?: string;
+  usage?: unknown;
+  costUsd?: number;
+  denials: unknown[];
+  resetsAt?: number;
+};
 export type Adapter = (r: Request) => Promise<Response>;
 
 const MODELS: Record<Level, string> = { standard: "sonnet", strong: "opus", max: "fable" };
@@ -24,22 +32,36 @@ export function claudeArgs(level: Level, effort: string, p: Permissions, mcp?: M
   // `--tools` covers only built-in tools, so these are named in the allow rules: mcp__<server>__<tool>.
   // `alwaysLoad` puts them in context at once; otherwise they are deferred behind tool search.
   const [command, ...args] = mcp?.command ?? [];
-  const server = mcp ? ["--mcp-config", JSON.stringify({ mcpServers: { [mcp.name]: { type: "stdio", command, args, alwaysLoad: true } } })] : [];
+  const server = mcp
+    ? [
+        "--mcp-config",
+        JSON.stringify({ mcpServers: { [mcp.name]: { type: "stdio", command, args, alwaysLoad: true } } }),
+      ]
+    : [];
   const tools = mcp?.tools.map((t) => `mcp__${mcp.name}__${t}`) ?? [];
   return [
     "-p",
-    "--model", MODELS[level],
-    "--effort", effort,
-    "--setting-sources", "", // no user or project settings: only our rules apply
+    "--model",
+    MODELS[level],
+    "--effort",
+    effort,
+    "--setting-sources",
+    "", // no user or project settings: only our rules apply
     "--strict-mcp-config",
     ...server,
     "--disable-slash-commands",
     "--no-session-persistence",
-    "--permission-mode", "dontAsk",
-    "--tools", p.tools.join(","),
-    "--allowedTools", ...p.allow, ...tools,
-    "--disallowedTools", ...p.deny,
-    "--output-format", "json",
+    "--permission-mode",
+    "dontAsk",
+    "--tools",
+    p.tools.join(","),
+    "--allowedTools",
+    ...p.allow,
+    ...tools,
+    "--disallowedTools",
+    ...p.deny,
+    "--output-format",
+    "json",
   ];
 }
 
@@ -48,13 +70,23 @@ export function claudeArgs(level: Level, effort: string, p: Permissions, mcp?: M
 //   You've hit your weekly limit · resets Mon 12:00am
 // NOT confirmed against a real limited `claude -p` run: that the message is the JSON `result`, the date and
 // "(Time/Zone)" forms, and the older "usage limit reached|<unix seconds>". Spend limits need the user, so they fail.
-const LIMIT = /^\s*(?:You['’]ve hit your (?:(?:session|weekly|usage|Opus|Sonnet|Haiku|Fable) )?limit\b|Claude AI usage limit reached)/i;
-const RESETS = /resets\s+(?:at\s+)?(?:(sun|mon|tue|wed|thu|fri|sat)[a-z]*,?\s+|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d\d))?\s*([ap])m(?:\s*\(([^)]+)\))?/i;
+const LIMIT =
+  /^\s*(?:You['’]ve hit your (?:(?:session|weekly|usage|Opus|Sonnet|Haiku|Fable) )?limit\b|Claude AI usage limit reached)/i;
+const RESETS =
+  /resets\s+(?:at\s+)?(?:(sun|mon|tue|wed|thu|fri|sat)[a-z]*,?\s+|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d\d))?\s*([ap])m(?:\s*\(([^)]+)\))?/i;
 const RETRY = 30 * 60_000;
 
 /** A wall clock time in a zone, as an instant. */
 function instant(wall: number, zone: string): number {
-  const format = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
+  const format = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+  });
   const shown = (t: number) => {
     const p = Object.fromEntries(format.formatToParts(t).map((x) => [x.type, Number(x.value)]));
     return Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!);

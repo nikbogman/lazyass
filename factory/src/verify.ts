@@ -2,8 +2,9 @@
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { produce, ROOT, tail, writerOf } from "./agents.ts";
+
 import type { Mcp } from "./adapter.ts";
+import { produce, ROOT, tail, writerOf } from "./agents.ts";
 import { findBrowser, type Options, TOOLS } from "./browser.ts";
 import { branchOf, discardNoise } from "./git.ts";
 import { parseVerified } from "./parse.ts";
@@ -16,13 +17,17 @@ const NO_START = "V0";
 
 export const screenshotDir = (name: string) => join(featureDir(name), "screenshots");
 
-export const hasScreenshots = (name: string) => existsSync(screenshotDir(name)) && readdirSync(screenshotDir(name)).length > 0;
+export const hasScreenshots = (name: string) =>
+  existsSync(screenshotDir(name)) && readdirSync(screenshotDir(name)).length > 0;
 
 const head = (s: State) =>
-  Bun.spawnSync(["git", "rev-parse", `refs/heads/${branchOf(s.name)}`], { cwd: worktreeDir(s.name), windowsHide: true }).stdout.toString().trim();
+  Bun.spawnSync(["git", "rev-parse", `refs/heads/${branchOf(s.name)}`], { cwd: worktreeDir(s.name), windowsHide: true })
+    .stdout.toString()
+    .trim();
 
 /** What the Planner or the Explorer said about seeing the change. */
-const visibility = (s: State) => (s.recipe === "feature" ? s.plan?.visible : s.recipe === "bugfix" ? s.cause?.visible : undefined);
+const visibility = (s: State) =>
+  s.recipe === "feature" ? s.plan?.visible : s.recipe === "bugfix" ? s.cause?.visible : undefined;
 
 export const verifierPermissions = (s: State) => {
   const p = writerOf(s, "verified.md");
@@ -50,7 +55,9 @@ export function appHelp(s: State, blocking: Finding[]): string | undefined {
     "## Found in the running app\nThe V findings come from trying the app. For an (app) finding, fix the code; don't change the map to match what is broken. For a (map) finding, correct the map file.",
     blocking.some((f) => f.id === NO_START) &&
       `The app did not start with \`${s.config.verify!.start}\`. It said (don't copy this into your notes):\n${s.appFailure}`,
-  ].filter(Boolean).join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 export const browserMcp = (o: Options): Mcp => ({
@@ -66,7 +73,11 @@ export function removeProfile(profile: string) {
 }
 
 /** Starts `verify.start` in `cwd`, its output in `file`, and waits for its ready line. */
-export async function startApp(cwd: string, file: string, command: string): Promise<{ stop: () => Promise<unknown> } & ({ url: string } | { failure: string })> {
+export async function startApp(
+  cwd: string,
+  file: string,
+  command: string,
+): Promise<{ stop: () => Promise<unknown> } & ({ url: string } | { failure: string })> {
   rmSync(file, { force: true });
   // Detached, so that it outlives us for the moment it needs to stop the app.
   const holder = spawn(process.execPath, [join(ROOT, "src", "app.ts"), file, command], {
@@ -91,10 +102,14 @@ export async function startApp(cwd: string, file: string, command: string): Prom
     const line = /^ready (\S+)[ \t]*\r?\n/m.exec(out)?.[1];
     const url = /^http:\/\/127\.0\.0\.1:\d{1,5}\/?$/.exec(line ?? "")?.[0];
     if (url && URL.canParse(url) && !over) return { stop, url };
-    const why = line && !url ? `It printed "ready ${line}": only http://127.0.0.1:<port> is accepted.`
-      : over ? "It ended before the app was ready."
-      : Date.now() > end ? `No "ready http://127.0.0.1:<port>" line within ${START_TIMEOUT / 1000}s.`
-      : undefined;
+    const why =
+      line && !url
+        ? `It printed "ready ${line}": only http://127.0.0.1:<port> is accepted.`
+        : over
+          ? "It ended before the app was ready."
+          : Date.now() > end
+            ? `No "ready http://127.0.0.1:<port>" line within ${START_TIMEOUT / 1000}s.`
+            : undefined;
     if (why) return { stop, failure: `${why}\n${tail(out.trim())}` };
     await Bun.sleep(100);
   }
@@ -112,7 +127,8 @@ export async function verify(s: State): Promise<boolean> {
     save(s);
     return true;
   };
-  if (!existsSync(join(worktreeDir(s.name), config.map, "README.md"))) return skip(`there is no feature map (${config.map}/README.md)`);
+  if (!existsSync(join(worktreeDir(s.name), config.map, "README.md")))
+    return skip(`there is no feature map (${config.map}/README.md)`);
   try {
     findBrowser();
   } catch (e: any) {
@@ -130,12 +146,24 @@ export async function verify(s: State): Promise<boolean> {
   try {
     if ("failure" in app) {
       s.appFailure = app.failure;
-      s.reviews.at(-1)!.push({ id: NO_START, blocking: true, title: "(app) The app does not start", body: "The project's start command did not report the app ready." });
+      s.reviews.at(-1)!.push({
+        id: NO_START,
+        blocking: true,
+        title: "(app) The app does not start",
+        body: "The project's start command did not report the app ready.",
+      });
       s.app = { sha, passed: false, notChecked: "the app did not start" };
     } else {
       s.phase = "verify";
       save(s);
-      const earlier = [...new Map(s.reviews.flat().filter((f) => f.id.startsWith("V") && f.id !== NO_START).map((f) => [f.id, f])).values()];
+      const earlier = [
+        ...new Map(
+          s.reviews
+            .flat()
+            .filter((f) => f.id.startsWith("V") && f.id !== NO_START)
+            .map((f) => [f.id, f]),
+        ).values(),
+      ];
       const prompt = [
         `## Request (the user's exact words)\n${s.request}`,
         said(s),
@@ -143,16 +171,23 @@ export async function verify(s: State): Promise<boolean> {
         `## Feature map\n\`${config.map}/\`, starting at \`${config.map}/README.md\`.`,
         `## What to look at\n${visible.why}`,
         "## The change\n`.lazyass/diff.patch` is the whole diff, to know what this change touches.",
-        earlier.length && `## Findings of earlier checks\n${earlier.map((f) => `${f.id} ${f.title}\n${f.body}`).join("\n\n")}`,
-      ].filter(Boolean).join("\n\n");
+        earlier.length &&
+          `## Findings of earlier checks\n${earlier.map((f) => `${f.id} ${f.title}\n${f.body}`).join("\n\n")}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
       const out = await produce(
-        s, "verifier", "verified.md",
+        s,
+        "verifier",
+        "verified.md",
         (text) => {
           const parsed = parseVerified(text);
-          if ("error" in parsed || "notChecked" in parsed || parsed.findings.length || hasScreenshots(s.name)) return parsed;
+          if ("error" in parsed || "notChecked" in parsed || parsed.findings.length || hasScreenshots(s.name))
+            return parsed;
           return { error: "Take at least one screenshot of the result." };
         },
-        prompt, verifierPermissions(s),
+        prompt,
+        verifierPermissions(s),
         {
           mcp: browserMcp({ url: app.url, hosts: config.hosts, shots, profile }),
           // Not the change's fault.
@@ -184,11 +219,16 @@ export function appSection(s: State): string {
   if (report)
     return `## Checked in the app\n### Tried\n${report.tried}\n\n### Already broken before this change\n${report.broken}\n\n### Not tested\n${report.untested}`;
   const visible = visibility(s);
-  const why = !s.config.verify ? "the project has no feature map"
-    : s.recipe === "quick" ? "quick changes are not checked"
-    : visible && !visible.yes ? `the change can't be seen in the app: ${visible.why}`
-    : !s.app ? "the work stopped before it could be checked"
-    : s.app.sha !== sha ? "the code changed after the last check"
-    : s.app.notChecked;
+  const why = !s.config.verify
+    ? "the project has no feature map"
+    : s.recipe === "quick"
+      ? "quick changes are not checked"
+      : visible && !visible.yes
+        ? `the change can't be seen in the app: ${visible.why}`
+        : !s.app
+          ? "the work stopped before it could be checked"
+          : s.app.sha !== sha
+            ? "the code changed after the last check"
+            : s.app.notChecked;
   return `## Not checked in the app\n${why}`;
 }

@@ -2,6 +2,7 @@
 // It stops the app's whole process tree when its stdin closes: when lazyass says so, or dies in any way.
 import { spawn } from "node:child_process";
 import { openSync } from "node:fs";
+
 import { killTree } from "./state.ts";
 
 const [log, command] = process.argv.slice(2);

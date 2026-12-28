@@ -5,7 +5,10 @@ const dir = process.env.SCENARIO!;
 const args = process.argv.slice(2);
 const at = args.indexOf("--body-file");
 const published = existsSync(join(dir, "gh.jsonl")) && readFileSync(join(dir, "gh.jsonl"), "utf8").includes('"create"');
-appendFileSync(join(dir, "gh.jsonl"), JSON.stringify({ args, body: at < 0 ? undefined : readFileSync(args[at + 1]!, "utf8") }) + "\n");
+appendFileSync(
+  join(dir, "gh.jsonl"),
+  JSON.stringify({ args, body: at < 0 ? undefined : readFileSync(args[at + 1]!, "utf8") }) + "\n",
+);
 if (existsSync(join(dir, "gh-fails"))) {
   console.error("gh: not logged in");
   process.exit(1);

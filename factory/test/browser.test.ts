@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { findBrowser, resolverRules } from "../src/browser.ts";
 import { killTree } from "../src/state.ts";
 import { REPO, until } from "./helpers.ts";
@@ -42,17 +43,23 @@ addEventListener('keydown', (e) => {
 });
 </script>`;
 
-const html = (body: string, headers: Record<string, string> = {}) => new Response(body, { headers: { "content-type": "text/html", ...headers } });
+const html = (body: string, headers: Record<string, string> = {}) =>
+  new Response(body, { headers: { "content-type": "text/html", ...headers } });
 
 beforeAll(() => {
-  other = Bun.serve({ port: 0, hostname: "0.0.0.0", fetch: () => (hits++, new Response("OTHER", { headers: { "access-control-allow-origin": "*" } })) });
+  other = Bun.serve({
+    port: 0,
+    hostname: "0.0.0.0",
+    fetch: () => (hits++, new Response("OTHER", { headers: { "access-control-allow-origin": "*" } })),
+  });
   app = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     fetch(r) {
       const url = new URL(r.url);
       if (url.pathname === "/") return html(HOME);
-      if (url.pathname === "/login") return html("<title>In</title>signed in", { "set-cookie": `who=${url.searchParams.get("who")}; Path=/` });
+      if (url.pathname === "/login")
+        return html("<title>In</title>signed in", { "set-cookie": `who=${url.searchParams.get("who")}; Path=/` });
       if (url.pathname === "/me") return html(`<title>Me</title><p>user: ${r.headers.get("cookie") ?? "none"}</p>`);
       if (url.pathname === "/away") return Response.redirect(`http://127.0.0.1:${other.port}/`);
       if (url.pathname === "/reach")
@@ -77,18 +84,33 @@ afterAll(() => {
 function browsers(profile: string): number {
   const windows = process.platform === "win32";
   const list = windows
-    ? Bun.spawnSync(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"name<>'powershell.exe' and name<>'bun.exe'\" | ForEach-Object CommandLine"])
+    ? Bun.spawnSync([
+        "powershell",
+        "-NoProfile",
+        "-Command",
+        "Get-CimInstance Win32_Process -Filter \"name<>'powershell.exe' and name<>'bun.exe'\" | ForEach-Object CommandLine",
+      ])
     : Bun.spawnSync(["ps", "-A", "-ww", "-o", "args="]);
-  return list.stdout.toString().split("\n").filter((l) => l.includes(profile) && !l.includes("browser.ts")).length;
+  return list.stdout
+    .toString()
+    .split("\n")
+    .filter((l) => l.includes(profile) && !l.includes("browser.ts")).length;
 }
 
 function start(name: string) {
   const dirs = { shots: join(root, name, "shots"), profile: join(root, name, "profile") };
-  const p = Bun.spawn([process.execPath, join(REPO, "factory", "src", "browser.ts"), JSON.stringify({ url: app.url.href, hosts: [], ...dirs })], {
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "inherit",
-  });
+  const p = Bun.spawn(
+    [
+      process.execPath,
+      join(REPO, "factory", "src", "browser.ts"),
+      JSON.stringify({ url: app.url.href, hosts: [], ...dirs }),
+    ],
+    {
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "inherit",
+    },
+  );
   const answers = new Map<unknown, any>();
   void (async () => {
     let buffer = "";
@@ -110,7 +132,11 @@ function start(name: string) {
   async function call(tool: string, args: object = {}) {
     const { result, error } = await rpc("tools/call", { name: tool, arguments: args });
     if (error) return { failed: true, out: error.message as string, content: [] as any[] };
-    return { failed: result.isError as boolean, out: result.content[0].text as string, content: result.content as any[] };
+    return {
+      failed: result.isError as boolean,
+      out: result.content[0].text as string,
+      content: result.content as any[],
+    };
   }
   const ok = async (tool: string, args: object = {}) => {
     const r = await call(tool, args);
@@ -143,12 +169,29 @@ describe.skipIf(!installed)("the browser server", () => {
   test("the handshake", async () => {
     // A newer client probes first; this answer makes it fall back.
     expect((await b.rpc("server/discover")).error.code).toBe(-32601);
-    const init = await b.rpc("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } });
-    expect(init.result).toMatchObject({ protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "lazyass-browser" } });
+    const init = await b.rpc("initialize", {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: "t", version: "1" },
+    });
+    expect(init.result).toMatchObject({
+      protocolVersion: "2025-11-25",
+      capabilities: { tools: {} },
+      serverInfo: { name: "lazyass-browser" },
+    });
     expect((await b.rpc("initialize", { protocolVersion: "1999-01-01" })).result.protocolVersion).toBe("2025-11-25");
     b.send(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
     expect((await b.rpc("ping")).result).toEqual({});
-    expect((await b.rpc("tools/list")).result.tools.map((t: any) => t.name)).toEqual(["open", "look", "click", "type", "press", "wait", "screenshot", "problems"]);
+    expect((await b.rpc("tools/list")).result.tools.map((t: any) => t.name)).toEqual([
+      "open",
+      "look",
+      "click",
+      "type",
+      "press",
+      "wait",
+      "screenshot",
+      "problems",
+    ]);
     b.send("not json");
     await until(() => b.answers.get(null)?.error.code === -32700);
     expect((await b.call("eval", { screen: "tv" })).out).toBe("Unknown tool: eval");
@@ -159,7 +202,8 @@ describe.skipIf(!installed)("the browser server", () => {
     // Nothing to report: the browser's own first tab is no tab of the app.
     expect(page).toStartWith("screen: tv\n");
     expect(await b.ok("look", { screen: "tv" })).toStartWith("screen: tv\n");
-    for (const part of ["screen: tv\npath: /\ntitle: App", 'heading "Watchlist" level=1', 'textbox "Name" value="old"']) expect(page).toContain(part);
+    for (const part of ["screen: tv\npath: /\ntitle: App", 'heading "Watchlist" level=1', 'textbox "Name" value="old"'])
+      expect(page).toContain(part);
 
     page = await b.ok("click", { screen: "tv", ref: ref(page, "Mark watched") });
     expect(page).toContain('button "Watched"');
@@ -240,7 +284,15 @@ describe.skipIf(!installed)("the browser server", () => {
   });
 
   test("only paths of the app, and no way out of it", async () => {
-    for (const path of ["https://example.com/", "//example.com/", "/\\example.com", "file:///etc/passwd", "me", "/a b", "javascript:alert(1)"])
+    for (const path of [
+      "https://example.com/",
+      "//example.com/",
+      "/\\example.com",
+      "file:///etc/passwd",
+      "me",
+      "/a b",
+      "javascript:alert(1)",
+    ])
       expect([path, (await b.call("open", { screen: "tv", path })).failed]).toEqual([path, true]);
     expect((await b.call("open", { screen: "tv", path: "/", url: "x" })).out).toBe('open has no argument "url".');
     expect((await b.call("open", { screen: "tv", path: 1 })).out).toContain("must be of type string");

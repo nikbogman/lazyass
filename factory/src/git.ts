@@ -1,6 +1,7 @@
 // The project: lazyass.toml, git, and the rules on what may reach GitHub.
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
+
 import { exec, type State, worktreeDir } from "./state.ts";
 
 export type Config = {
@@ -23,7 +24,10 @@ export const branchOf = (name: string) => `lazyass/${name}`;
 
 export function loadConfig(root: string): Config {
   const file = join(root, "lazyass.toml");
-  if (!existsSync(file)) throw new Error(`No lazyass.toml in ${root}. Ask Claude to "connect this project to lazyass", or write one. Only "check" is required:\n${EXAMPLE}`);
+  if (!existsSync(file))
+    throw new Error(
+      `No lazyass.toml in ${root}. Ask Claude to "connect this project to lazyass", or write one. Only "check" is required:\n${EXAMPLE}`,
+    );
   const bad = (why: string): never => {
     throw new Error(`lazyass.toml: ${why}. Example:\n${EXAMPLE}`);
   };
@@ -37,7 +41,8 @@ export function loadConfig(root: string): Config {
   for (const key of Object.keys(raw)) if (!known.includes(key)) bad(`unknown key "${key}"`);
   const list = (key: string): string[] => {
     const v = raw[key] ?? [];
-    if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || !x.trim())) bad(`"${key}" must be an array of non-empty strings`);
+    if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || !x.trim()))
+      bad(`"${key}" must be an array of non-empty strings`);
     return v;
   };
   const text = (key: string): string | undefined => {
@@ -45,8 +50,16 @@ export function loadConfig(root: string): Config {
     return raw[key];
   };
   const inside = (g: string, what: string) => {
-    const p = g.replaceAll("\\", "/").replace(/^(\.\/)+/, "").replace(/\/+$/, "");
-    if (/^(\/|~|[a-z]:)/i.test(p) || p.split("/").some((part) => part === ".." || part.toLowerCase() === ".git") || !p || p === ".")
+    const p = g
+      .replaceAll("\\", "/")
+      .replace(/^(\.\/)+/, "")
+      .replace(/\/+$/, "");
+    if (
+      /^(\/|~|[a-z]:)/i.test(p) ||
+      p.split("/").some((part) => part === ".." || part.toLowerCase() === ".git") ||
+      !p ||
+      p === "."
+    )
       bad(`${what} must be a path inside the project`);
     return p;
   };
@@ -60,7 +73,8 @@ export function loadConfig(root: string): Config {
     if (v === undefined) return;
     if (!v || typeof v !== "object" || Array.isArray(v)) bad(`"verify" must be a table`);
     for (const key of Object.keys(v)) if (!["map", "start", "hosts"].includes(key)) bad(`unknown key "verify.${key}"`);
-    for (const key of ["map", "start"]) if (typeof v[key] !== "string" || !v[key].trim()) bad(`"verify.${key}" must be a non-empty string`);
+    for (const key of ["map", "start"])
+      if (typeof v[key] !== "string" || !v[key].trim()) bad(`"verify.${key}" must be a non-empty string`);
     const hosts = v.hosts ?? [];
     // They go into a browser flag. A dot and a letter at the end: no "localhost", no IP addresses.
     const label = "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
@@ -69,7 +83,15 @@ export function loadConfig(root: string): Config {
       bad(`"verify.hosts" must be an array of host names such as "images.example.com"`);
     return { map: inside(v.map, `"verify.map"`), start: v.start, hosts };
   };
-  const config = { setup: list("setup"), copy: globs("copy"), check: list("check"), preview: text("preview"), deploy: text("deploy"), offLimits: globs("offLimits"), verify: verify(raw.verify) };
+  const config = {
+    setup: list("setup"),
+    copy: globs("copy"),
+    check: list("check"),
+    preview: text("preview"),
+    deploy: text("deploy"),
+    offLimits: globs("offLimits"),
+    verify: verify(raw.verify),
+  };
   if (!config.check.length) bad(`"check" needs at least one command`);
   return config;
 }
@@ -91,22 +113,31 @@ export const denyRules = (patterns: string[]) =>
 
 export async function git(cwd: string, args: string[], input?: string): Promise<string> {
   const r = await gitTry(cwd, args, input);
-  if (r.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${r.err.trim() || r.out.trim() || `exit code ${r.code}`}`);
+  if (r.code !== 0)
+    throw new Error(`git ${args.join(" ")} failed: ${r.err.trim() || r.out.trim() || `exit code ${r.code}`}`);
   return r.out;
 }
 
 export const gitTry = (cwd: string, args: string[], input?: string) =>
-  exec(["git", "-c", "core.quotePath=false", ...args], { cwd, input, timeoutMs: 180_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  exec(["git", "-c", "core.quotePath=false", ...args], {
+    cwd,
+    input,
+    timeoutMs: 180_000,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+  });
 
 export const zlist = (out: string) => out.split("\0").filter(Boolean);
 export const untracked = async (wt: string) => zlist(await git(wt, ["ls-files", "-z", "-o", "--exclude-standard"]));
 
 /** The freshly fetched default branch of origin, or the local one when there is no origin. */
 export async function baseOf(root: string): Promise<{ base: string; baseSha: string }> {
-  const sha = async (ref: string) => (await gitTry(root, ["rev-parse", "--verify", "-q", `${ref}^{commit}`])).out.trim();
+  const sha = async (ref: string) =>
+    (await gitTry(root, ["rev-parse", "--verify", "-q", `${ref}^{commit}`])).out.trim();
   if ((await gitTry(root, ["remote", "get-url", "origin"])).code === 0) {
     await git(root, ["fetch", "--quiet", "origin"]);
-    const head = /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec((await git(root, ["ls-remote", "--symref", "origin", "HEAD"])))?.[1];
+    const head = /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec(
+      await git(root, ["ls-remote", "--symref", "origin", "HEAD"]),
+    )?.[1];
     for (const base of [head, "main", "master"]) {
       const baseSha = base && (await sha(`refs/remotes/origin/${base}`));
       if (base && baseSha) return { base, baseSha };
@@ -134,7 +165,17 @@ async function ignored(cwd: string, paths: string[]): Promise<string[]> {
  */
 export async function forbidden(s: State): Promise<Map<string, string>> {
   const wt = worktreeDir(s.name);
-  const committed = zlist(await git(wt, ["log", "-z", "--format=", "--name-only", "--no-renames", "-m", `${s.baseSha}..refs/heads/${branchOf(s.name)}`]));
+  const committed = zlist(
+    await git(wt, [
+      "log",
+      "-z",
+      "--format=",
+      "--name-only",
+      "--no-renames",
+      "-m",
+      `${s.baseSha}..refs/heads/${branchOf(s.name)}`,
+    ]),
+  );
   const own = new Set([...s.copied, ...s.setupFiles]);
   const pending = [
     ...zlist(await git(wt, ["diff", "-z", "--name-only", "--no-renames", "HEAD"])),
@@ -148,7 +189,8 @@ export async function forbidden(s: State): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   for (const p of paths) {
     if (p.toLowerCase().startsWith(".lazyass/")) found.set(p, "feature state");
-    else if (p.toLowerCase() === "lazyass.toml" || s.config.offLimits.some((g) => matches(p, g))) found.set(p, "off limits");
+    else if (p.toLowerCase() === "lazyass.toml" || s.config.offLimits.some((g) => matches(p, g)))
+      found.set(p, "off limits");
     else if (copied.has(p.toLowerCase())) found.set(p, "brought in by copy");
     else if (ignoredSet.has(p) && !inBase.has(p)) found.set(p, "git-ignored");
   }
@@ -156,7 +198,8 @@ export async function forbidden(s: State): Promise<Map<string, string>> {
 }
 
 const commitStaged = async (wt: string, message: string) => {
-  if ((await gitTry(wt, ["diff", "--cached", "--quiet"])).code !== 0) await git(wt, ["commit", "--quiet", "--no-verify", "-m", message]);
+  if ((await gitTry(wt, ["diff", "--cached", "--quiet"])).code !== 0)
+    await git(wt, ["commit", "--quiet", "--no-verify", "-m", message]);
 };
 
 /** Commits leftover work, leaving out copied, setup and forbidden files. */
@@ -165,7 +208,11 @@ export async function commitAll(s: State, message: string) {
   const skip = [...s.copied, ...s.setupFiles, ...(await forbidden(s)).keys()];
   await git(wt, ["add", "-A"]);
   if (skip.length)
-    await git(wt, ["--literal-pathspecs", "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul"], skip.join("\0"));
+    await git(
+      wt,
+      ["--literal-pathspecs", "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul"],
+      skip.join("\0"),
+    );
   await commitStaged(wt, message);
 }
 
@@ -175,7 +222,8 @@ export async function discardNoise(s: State) {
   await git(wt, ["reset", "--quiet", "--hard", "HEAD"]);
   const own = new Set([...s.copied, ...s.setupFiles]);
   // A process just killed may hold a file for a moment on Windows.
-  for (const p of await untracked(wt)) if (!own.has(p)) rmSync(join(wt, p), { force: true, recursive: true, maxRetries: 10, retryDelay: 100 });
+  for (const p of await untracked(wt))
+    if (!own.has(p)) rmSync(join(wt, p), { force: true, recursive: true, maxRetries: 10, retryDelay: 100 });
 }
 
 /** A killed git process leaves this behind. Only call while holding the feature lock. */

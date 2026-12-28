@@ -1,9 +1,21 @@
 // Machine state under LAZYASS_HOME, the per-feature lock, and running processes.
 import { Database } from "bun:sqlite";
 import { spawn } from "node:child_process";
-import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
 import type { Config } from "./git.ts";
 import type { Cause, Visible } from "./parse.ts";
 
@@ -21,7 +33,8 @@ export type State = {
   base: string;
   baseSha: string;
   status: "running" | "waiting" | "paused" | "done" | "stuck" | "cancelled";
-  phase: "dispatch" | "plan" | "cause" | "setup" | "build" | "check" | "review" | "app" | "verify" | "handover" | "blocked";
+  phase:
+    "dispatch" | "plan" | "cause" | "setup" | "build" | "check" | "review" | "app" | "verify" | "handover" | "blocked";
   /** `--recipe` */
   forced?: Recipe;
   recipe?: Recipe;
@@ -33,7 +46,12 @@ export type State = {
   /** One per round. What the Verifier finds after a clean review is added to that round. */
   reviews: Finding[][];
   /** The last check in the app, of commit `sha`. `passed`: that code needs no new one. */
-  app?: { sha: string; passed: boolean; notChecked?: string; report?: { tried: string; broken: string; untested: string } };
+  app?: {
+    sha: string;
+    passed: boolean;
+    notChecked?: string;
+    report?: { tried: string; broken: string; untested: string };
+  };
   /** What a start command that failed said. For the Builder only. */
   appFailure?: string;
   // bugfix: what the Explorer found, whether the checks passed before any change, and the test seen failing.
@@ -118,7 +136,11 @@ export function step(s: State): string {
   if (s.phase === "verify") return "checking in the app";
   if (s.phase !== "build" && s.phase !== "check") return s.phase;
   if (s.recipe === "bugfix") {
-    const fix = s.reviews.length ? `fixing, round ${s.reviews.length}` : s.test || s.cause!.noTest ? "fixing" : "writing a failing test";
+    const fix = s.reviews.length
+      ? `fixing, round ${s.reviews.length}`
+      : s.test || s.cause!.noTest
+        ? "fixing"
+        : "writing a failing test";
     return fix + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
   }
   if (s.recipe !== "feature") return `${s.phase}, attempt ${s.attempts + 1}`;
@@ -156,17 +178,23 @@ export function isLocked(name: string): boolean {
   }
 }
 
-export const alive = (s: State) =>
-  isLocked(s.name) || (s.pid === undefined && Date.now() - s.spawnedAt < 30_000); // not locked yet: still starting
+export const alive = (s: State) => isLocked(s.name) || (s.pid === undefined && Date.now() - s.spawnedAt < 30_000); // not locked yet: still starting
 
 export async function killTree(pid: number) {
   if (process.platform === "win32") {
-    await Bun.spawn(["taskkill", "/PID", String(pid), "/T", "/F"], { stdout: "ignore", stderr: "ignore", windowsHide: true }).exited;
+    await Bun.spawn(["taskkill", "/PID", String(pid), "/T", "/F"], {
+      stdout: "ignore",
+      stderr: "ignore",
+      windowsHide: true,
+    }).exited;
     return;
   }
   // ponytail: processes that already detached from their parent are missed; use cgroups if that matters.
   const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid="]).stdout.toString();
-  const pairs = ps.trim().split("\n").map((l) => l.trim().split(/\s+/).map(Number));
+  const pairs = ps
+    .trim()
+    .split("\n")
+    .map((l) => l.trim().split(/\s+/).map(Number));
   const tree = [pid];
   for (let i = 0; i < tree.length; i++) tree.push(...pairs.filter((p) => p[1] === tree[i]).map((p) => p[0]!));
   for (const p of tree) {

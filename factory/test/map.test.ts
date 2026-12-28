@@ -2,6 +2,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { cpSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { MAP_REPORT } from "./fake.ts";
 import { cleanup, CONFIG, REPO, running, sh, until, world, write } from "./helpers.ts";
 
@@ -32,7 +33,8 @@ function make(scenario: object = {}, files: Record<string, string> = {}) {
 }
 type World = ReturnType<typeof world>;
 const commit = (w: World) => (sh(w.project, "git", "add", "-A"), sh(w.project, "git", "commit", "-q", "-m", "change"));
-const appStopped = (w: World) => until(() => !running(Number(readFileSync(join(w.scenario, "app.pids"), "utf8"))), 30_000);
+const appStopped = (w: World) =>
+  until(() => !running(Number(readFileSync(join(w.scenario, "app.pids"), "utf8"))), 30_000);
 const stateDir = (w: World) => join(w.home, "maps", readdirSync(join(w.home, "maps"))[0]!);
 
 describe.concurrent("the map", () => {
@@ -46,19 +48,29 @@ describe.concurrent("the map", () => {
     expect(await map()).toBe("1 of 1 map file is behind the code:\n- list.md: ui/a.tsx, ui/b.tsx (+1 more)");
 
     // Edited, or new: not committed yet.
-    write(w.project, { "docs/features/list.md": feature("ui/*.tsx") + "More.\n", "docs/features/new.md": feature("other.ts") });
+    write(w.project, {
+      "docs/features/list.md": feature("ui/*.tsx") + "More.\n",
+      "docs/features/new.md": feature("other.ts"),
+    });
     expect(await map()).toBe("The map is up to date (2 files).");
   });
 
   test("patterns that are hostile or match nothing", async () => {
     const hostile = [":(exclude)ui/a.tsx", "../x", "--output=stolen", "/etc/passwd", "gone.tsx"];
-    const w = make({}, { "docs/features/list.md": feature(hostile.join(", ")), "docs/features/bare.md": "No frontmatter.\n" });
+    const w = make(
+      {},
+      { "docs/features/list.md": feature(hostile.join(", ")), "docs/features/bare.md": "No frontmatter.\n" },
+    );
     write(w.project, { "other.ts": "x" });
     commit(w);
     const r = await w.cli(["map"]);
     expect(r.code).toBe(0);
     expect(r.out).toBe(
-      ["The map is up to date (2 files).", 'No "covers", so not compared: bare.md', ...hostile.map((p) => `list.md: "${p}" in "covers" matches no tracked file.`)].join("\n"),
+      [
+        "The map is up to date (2 files).",
+        'No "covers", so not compared: bare.md',
+        ...hostile.map((p) => `list.md: "${p}" in "covers" matches no tracked file.`),
+      ].join("\n"),
     );
     expect(existsSync(join(w.project, "stolen"))).toBe(false);
   });
@@ -80,16 +92,32 @@ describe.concurrent("the map", () => {
 
   test("check reports, retries a bad report, stops the app and leaves the project alone", async () => {
     const w = make({ map: ["All fine.", `Here it is.\n\n${MAP_REPORT}`] });
-    write(w.project, { "docs/features/list.md": feature("ui/a.tsx"), "untracked.txt": "mine", ".env": "KEY=1", "local/key": "k" });
+    write(w.project, {
+      "docs/features/list.md": feature("ui/a.tsx"),
+      "untracked.txt": "mine",
+      ".env": "KEY=1",
+      "local/key": "k",
+    });
     const before = sh(w.project, "git", "status", "--porcelain");
 
     const r = await w.cli(["map", "check", "list.md"]);
     expect(r.err).toBe("");
-    expect(r.out).toBe(`${MAP_REPORT.trim()}\n\nScreenshots: ${join(stateDir(w), "screenshots")}`.replace(w.home, r.out.match(/Screenshots: (.*)[\\/]maps/)![1]!));
+    expect(r.out).toBe(
+      `${MAP_REPORT.trim()}\n\nScreenshots: ${join(stateDir(w), "screenshots")}`.replace(
+        w.home,
+        r.out.match(/Screenshots: (.*)[\\/]maps/)![1]!,
+      ),
+    );
     const calls = w.calls();
     expect(calls).toHaveLength(2);
-    expect(calls[0]).toMatchObject({ agent: "mapper", level: "standard", effort: "medium", permissions: { tools: ["Read", "Glob", "Grep"], allow: ["Read(./**)"] } });
-    for (const rule of ["Read(./secrets/**)", "Read(./lazyass.toml)", "Read(./.env)", "Read(./local/**)"]) expect(calls[0].permissions.deny).toContain(rule);
+    expect(calls[0]).toMatchObject({
+      agent: "mapper",
+      level: "standard",
+      effort: "medium",
+      permissions: { tools: ["Read", "Glob", "Grep"], allow: ["Read(./**)"] },
+    });
+    for (const rule of ["Read(./secrets/**)", "Read(./lazyass.toml)", "Read(./.env)", "Read(./local/**)"])
+      expect(calls[0].permissions.deny).toContain(rule);
     expect(calls[0].prompt).toContain("- `docs/features/list.md`");
     expect(calls[1].prompt).toContain("## Your last report was rejected");
 
@@ -103,7 +131,8 @@ describe.concurrent("the map", () => {
 
   test("check refuses a second one, a file that isn't in the map, and a bad report twice", async () => {
     const w = make({ map: [{ gate: "m" }, "nonsense", "more nonsense"] });
-    for (const file of ["README.md", "../list.md", "nope.md"]) expect((await w.cli(["map", "check", file])).err).toContain("Not a feature file");
+    for (const file of ["README.md", "../list.md", "nope.md"])
+      expect((await w.cli(["map", "check", file])).err).toContain("Not a feature file");
 
     const first = w.cli(["map", "check"]);
     await w.atGate("m");
@@ -127,14 +156,16 @@ describe.concurrent("the map", () => {
     write(w.project, { "broken-app": "" });
     const broken = await w.cli(["map", "check"]);
     expect(broken.code).toBe(1);
-    for (const part of ["It ended before the app was ready.", "Error: no database", "app.log"]) expect(broken.err).toContain(part);
+    for (const part of ["It ended before the app was ready.", "Error: no database", "app.log"])
+      expect(broken.err).toContain(part);
     expect(w.calls()).toHaveLength(1);
   });
 
   test("install links every skill, and one refusal stops no other", async () => {
     const w = world();
     const clone = join(w.root, "clone");
-    for (const part of ["factory/src", "skills/factory"]) cpSync(join(REPO, part), join(clone, part), { recursive: true });
+    for (const part of ["factory/src", "skills/factory"])
+      cpSync(join(REPO, part), join(clone, part), { recursive: true });
     write(clone, { "skills/second/SKILL.md": "s" });
     write(w.root, { "claude/skills/factory/SKILL.md": "mine" });
     const r = await w.cli(["install"], { clone, env: { CLAUDE_CONFIG_DIR: join(w.root, "claude") } });

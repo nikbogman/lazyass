@@ -2,12 +2,13 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+
 import { claudeArgs } from "../src/adapter.ts";
 import { loadConfig } from "../src/git.ts";
 import { parseCause, parsePlan, parseVerified } from "../src/parse.ts";
 import { killTree } from "../src/state.ts";
 import { CAUSE, PLAN, REPORT } from "./fake.ts";
-import { cleanup, toml, CONFIG, running, sh, until, world, write } from "./helpers.ts";
+import { cleanup, CONFIG, running, sh, toml, until, world, write } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
 afterAll(cleanup);
@@ -26,7 +27,8 @@ const VERIFY = { map: "docs/features", start: "bun scripts/verify.ts" };
 
 const commit = (path: string, text = "x") => ({ write: { [path]: text }, commit: true });
 const tasks = [commit("feature.txt", "done"), commit("part.txt")];
-const blocking = (id: string, kind = "app") => `## Blocking ${id} (${kind}): problem ${id}\nThe list shows nothing.\n\n`;
+const blocking = (id: string, kind = "app") =>
+  `## Blocking ${id} (${kind}): problem ${id}\nThe list shows nothing.\n\n`;
 const found = (...ids: string[]) => REPORT.replace("## Already", ids.map((id) => blocking(id)).join("") + "## Already");
 
 function make(scenario: object = {}, o: { config?: object; files?: Record<string, string> } = {}) {
@@ -53,15 +55,23 @@ function nothingLeaked(w: World) {
   const tree = w.files(w.origin, "lazyass/feat").join("\n");
   for (const part of ["test-data.db", ".png", "app.log", "verified.md"]) expect(tree).not.toContain(part);
   expect(sh(w.origin, "git", "log", "-p", "lazyass/feat", "--", "check.ts")).not.toContain("touched by the app");
-  for (const part of ["APP SECRET", "screenshots", "shot-", "test-password", realpathSync.native(w.home)]) expect(body(w)).not.toContain(part);
+  for (const part of ["APP SECRET", "screenshots", "shot-", "test-password", realpathSync.native(w.home)])
+    expect(body(w)).not.toContain(part);
 }
 
 test("the Visible line", () => {
   const plan = PLAN.replace("## Task 1", "## Visible\nyes: the list\n\n## Task 1");
   expect(parsePlan(plan, true)).toMatchObject({ visible: { yes: true, why: "the list" }, tasks: { length: 2 } });
-  expect(parseCause(`${CAUSE}\n## Visible\nNo: only the logs\n`, true)).toMatchObject({ visible: { yes: false, why: "only the logs" } });
+  expect(parseCause(`${CAUSE}\n## Visible\nNo: only the logs\n`, true)).toMatchObject({
+    visible: { yes: false, why: "only the logs" },
+  });
   // Required only when asked, and refused otherwise.
-  for (const text of [PLAN, plan.replace("yes: the list", "maybe"), plan.replace("yes: the list", "yes:"), plan.replace("yes: the list", "yes: a\nand b")])
+  for (const text of [
+    PLAN,
+    plan.replace("yes: the list", "maybe"),
+    plan.replace("yes: the list", "yes:"),
+    plan.replace("yes: the list", "yes: a\nand b"),
+  ])
     expect("error" in parsePlan(text, true)).toBe(true);
   expect("error" in parsePlan(plan)).toBe(true);
   expect("error" in parseCause(CAUSE, true)).toBe(true);
@@ -71,9 +81,14 @@ test("the Visible line", () => {
 test("the report format", () => {
   expect(parseVerified(REPORT)).toMatchObject({ findings: [], broken: "None" });
   expect(parseVerified(found("V1", "V2").replace("(app): problem V2", "(map): old name"))).toMatchObject({
-    findings: [{ id: "V1", blocking: true, title: "(app) problem V1" }, { id: "V2", title: "(map) old name" }],
+    findings: [
+      { id: "V1", blocking: true, title: "(app) problem V1" },
+      { id: "V2", title: "(map) old name" },
+    ],
   });
-  expect(parseVerified("not checked: the browser would not start")).toEqual({ notChecked: "the browser would not start" });
+  expect(parseVerified("not checked: the browser would not start")).toEqual({
+    notChecked: "the browser would not start",
+  });
   const bad = [
     "",
     "All good.",
@@ -107,19 +122,37 @@ test("verify in lazyass.toml", () => {
     { ...VERIFY, map: "C:/docs" },
     { ...VERIFY, extra: 1 },
     { ...VERIFY, hosts: "a.com" },
-    ...["*", "*.tmdb.org", "localhost", "192.168.0.1", "10.1", "a.com , EXCLUDE *", "a.com:80", "https://a.com", "a..com"].map((h) => ({ ...VERIFY, hosts: [h] })),
+    ...[
+      "*",
+      "*.tmdb.org",
+      "localhost",
+      "192.168.0.1",
+      "10.1",
+      "a.com , EXCLUDE *",
+      "a.com:80",
+      "https://a.com",
+      "a..com",
+    ].map((h) => ({ ...VERIFY, hosts: [h] })),
   ];
   for (const verify of bad) expect(() => load(verify)).toThrow("lazyass.toml:");
 });
 
 test("the browser goes to Claude as an MCP server with only its tools allowed", () => {
   const permissions = { tools: ["Read"], allow: ["Read(./**)"], deny: ["Bash(git push:*)"] };
-  const args = claudeArgs("standard", "medium", permissions, { name: "browser", command: ["bun", "browser.ts", "{}"], tools: ["open", "look"] });
+  const args = claudeArgs("standard", "medium", permissions, {
+    name: "browser",
+    command: ["bun", "browser.ts", "{}"],
+    tools: ["open", "look"],
+  });
   expect(JSON.parse(args[args.indexOf("--mcp-config") + 1]!)).toEqual({
     mcpServers: { browser: { type: "stdio", command: "bun", args: ["browser.ts", "{}"], alwaysLoad: true } },
   });
   expect(args[args.indexOf("--mcp-config") + 2]).toStartWith("--"); // it takes more than one value
-  expect(args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"))).toEqual(["Read(./**)", "mcp__browser__open", "mcp__browser__look"]);
+  expect(args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"))).toEqual([
+    "Read(./**)",
+    "mcp__browser__open",
+    "mcp__browser__look",
+  ]);
   expect(args).toContain("--strict-mcp-config");
   expect(claudeArgs("standard", "medium", permissions)).not.toContain("--mcp-config");
 });
@@ -134,11 +167,23 @@ describe.concurrent("checked in the app", () => {
     expect(agents(w)).toEqual(["dispatcher", "planner", "builder", "builder", "reviewer", "verifier"]);
     const [verifier] = of(w, "verifier");
     expect([verifier.level, verifier.effort]).toEqual(["standard", "medium"]);
-    for (const part of ["add the list", "feature.txt says done", "docs/features/README.md", "## What to look at\nthe list"]) expect(verifier.prompt).toContain(part);
+    for (const part of [
+      "add the list",
+      "feature.txt says done",
+      "docs/features/README.md",
+      "## What to look at\nthe list",
+    ])
+      expect(verifier.prompt).toContain(part);
     // The browser and its one file; no Bash.
     expect(verifier.permissions.tools).toEqual(["Read", "Edit", "Write", "Glob", "Grep"]);
     expect(verifier.permissions.allow).toEqual(["Read(./**)", "Edit(./.lazyass/verified.md)"]);
-    for (const rule of ["Bash(git push:*)", "Read(./secrets/**)", "Edit(./lazyass.toml)", "Read(./.lazyass/progress.md)"]) expect(verifier.permissions.deny).toContain(rule);
+    for (const rule of [
+      "Bash(git push:*)",
+      "Read(./secrets/**)",
+      "Edit(./lazyass.toml)",
+      "Read(./.lazyass/progress.md)",
+    ])
+      expect(verifier.permissions.deny).toContain(rule);
     expect(verifier.mcp.name).toBe("browser");
     expect(verifier.mcp.tools).toEqual(["open", "look", "click", "type", "press", "wait", "screenshot", "problems"]);
     for (const builder of of(w, "builder")) {
@@ -147,21 +192,35 @@ describe.concurrent("checked in the app", () => {
     }
     expect(of(w, "reviewer")[0].prompt).toContain("A missing or wrong update is blocking.");
     expect(of(w, "planner")[0].prompt).toContain("## Visible");
-    expect(JSON.parse(readFileSync(join(w.scenario, "app.jsonl"), "utf8"))).toMatchObject({ page: "THE APP", shots: shots(w), hosts: [] });
+    expect(JSON.parse(readFileSync(join(w.scenario, "app.jsonl"), "utf8"))).toMatchObject({
+      page: "THE APP",
+      shots: shots(w),
+      hosts: [],
+    });
 
     await stopped(w);
-    expect(body(w)).toContain("## Checked in the app\n### Tried\n- Opened the list: it says done.\n\n### Already broken before this change\nNone");
+    expect(body(w)).toContain(
+      "## Checked in the app\n### Tried\n- Opened the list: it says done.\n\n### Already broken before this change\nNone",
+    );
     nothingLeaked(w);
     expect(existsSync(join(w.worktree(), "test-data.db"))).toBe(false);
     expect(sh(w.worktree(), "git", "status", "--porcelain")).toBe("");
-    expect(w.log().filter((e) => e.agent).map((e) => e.step).slice(4)).toEqual(["review, round 1", "checking in the app"]);
+    expect(
+      w
+        .log()
+        .filter((e) => e.agent)
+        .map((e) => e.step)
+        .slice(4),
+    ).toEqual(["review, round 1", "checking in the app"]);
   });
 
   test("a change that can't be seen", async () => {
     const w = make({ visible: false });
     expect(await w.feature()).toStartWith("[feat] done");
     expect(agents(w)).not.toContain("verifier");
-    expect(body(w)).toContain("## Not checked in the app\nthe change can't be seen in the app: only an internal change");
+    expect(body(w)).toContain(
+      "## Not checked in the app\nthe change can't be seen in the app: only an internal change",
+    );
     expect(existsSync(join(w.scenario, "app.pids"))).toBe(false);
   });
 
@@ -190,7 +249,9 @@ describe.concurrent("checked in the app", () => {
         cause: [cause],
         build: [commit("feature.txt", "done"), commit("docs/features/list.md", "map")],
         review: ["## Note N1: naming\nSmall.\n", "## Note N1: naming\nStill small.\n"],
-        verify: [REPORT.replace("## Already", blocking("V1", "map") + "## Already").replace("None", "- The clock is wrong.")],
+        verify: [
+          REPORT.replace("## Already", blocking("V1", "map") + "## Already").replace("None", "- The clock is wrong."),
+        ],
       },
       { files: { "feature.txt": "bad", "check.ts": check } },
     );
@@ -200,7 +261,8 @@ describe.concurrent("checked in the app", () => {
     expect(of(w, "verifier")[0].prompt).toContain("## What to look at\nthe first screen");
     const fix = of(w, "builder")[1];
     expect(fix.level).toBe("strong");
-    for (const part of ["### V1: (map) problem V1", "For a (map) finding, correct the map file."]) expect(fix.prompt).toContain(part);
+    for (const part of ["### V1: (map) problem V1", "For a (map) finding, correct the map file."])
+      expect(fix.prompt).toContain(part);
     expect(fix.prompt).not.toContain("APP SECRET");
     expect(of(w, "reviewer")[1].prompt).not.toContain("V1"); // not an id the Reviewer can use
     expect(of(w, "verifier")[1].prompt).toContain("## Findings of earlier checks\nV1 (map) problem V1");
@@ -220,7 +282,12 @@ describe.concurrent("checked in the app", () => {
     expect(agents(w).slice(4)).toEqual(["reviewer", "builder", "reviewer", "verifier"]);
     const fix = of(w, "builder")[2];
     expect(fix.level).toBe("strong");
-    for (const part of ["### V0: (app) The app does not start", "It ended before the app was ready.", "Error: no database"]) expect(fix.prompt).toContain(part);
+    for (const part of [
+      "### V0: (app) The app does not start",
+      "It ended before the app was ready.",
+      "Error: no database",
+    ])
+      expect(fix.prompt).toContain(part);
     for (const call of [...of(w, "reviewer"), ...of(w, "verifier")]) expect(call.prompt).not.toContain("no database");
     expect(body(w)).toContain("## Checked in the app");
     expect(body(w)).not.toContain("no database");
@@ -229,10 +296,17 @@ describe.concurrent("checked in the app", () => {
 
   test("an app that never starts stops after 3 reviews, and a wrong address is refused", async () => {
     const bad = `console.log("ready http://0.0.0.0:80"); setInterval(() => {}, 1000);`;
-    const w = make({ build: [...tasks, commit("part.txt", "1"), commit("part.txt", "2")] }, { files: { "scripts/verify.ts": bad } });
-    expect(await w.feature()).toStartWith("[feat] stuck: The same finding was blocking in 3 reviews: V0 (app) The app does not start");
+    const w = make(
+      { build: [...tasks, commit("part.txt", "1"), commit("part.txt", "2")] },
+      { files: { "scripts/verify.ts": bad } },
+    );
+    expect(await w.feature()).toStartWith(
+      "[feat] stuck: The same finding was blocking in 3 reviews: V0 (app) The app does not start",
+    );
     expect(agents(w)).not.toContain("verifier");
-    expect(of(w, "builder")[2].prompt).toContain('It printed "ready http://0.0.0.0:80": only http://127.0.0.1:<port> is accepted.');
+    expect(of(w, "builder")[2].prompt).toContain(
+      'It printed "ready http://0.0.0.0:80": only http://127.0.0.1:<port> is accepted.',
+    );
     expect(w.gh()[0].args).toContain("--draft");
     expect(body(w)).toContain("## Not checked in the app\nthe app did not start");
     expect(body(w)).not.toContain("0.0.0.0");
@@ -240,7 +314,10 @@ describe.concurrent("checked in the app", () => {
 
   test("findings count towards the round limit", async () => {
     const ids = ["V1", "V2", "V3", "V4", "V5"];
-    const w = make({ verify: ids.map((id) => found(id)), build: [...tasks, ...[1, 2, 3, 4].map((n) => commit("part.txt", `${n}`))] });
+    const w = make({
+      verify: ids.map((id) => found(id)),
+      build: [...tasks, ...[1, 2, 3, 4].map((n) => commit("part.txt", `${n}`))],
+    });
     expect(await w.feature()).toStartWith("[feat] stuck: Still blocking after 5 review rounds: V5 (app) problem V5");
     expect(of(w, "verifier")).toHaveLength(5);
     expect(w.gh()[0].args).toContain("--draft");
@@ -251,7 +328,12 @@ describe.concurrent("checked in the app", () => {
 
   test.each([
     ["no browser", {}, "no browser is installed", 0],
-    ["a browser that does not work", { verify: [{ text: "not checked: the browser would not start", shot: false }] }, "the browser would not start", 1],
+    [
+      "a browser that does not work",
+      { verify: [{ text: "not checked: the browser would not start", shot: false }] },
+      "the browser would not start",
+      1,
+    ],
     ["a failing Verifier", { verify: [{ fail: "crashed with APP SECRET" }] }, "the Verifier failed", 1],
     ["a Verifier that writes nonsense", { verify: ["fine", "fine"] }, "the Verifier's report was rejected twice", 2],
   ] as const)("does not block: %s", async (name, scenario, why, calls) => {

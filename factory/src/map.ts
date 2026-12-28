@@ -1,6 +1,7 @@
 // The feature map outside a feature: how far it is behind the code, and checking it against the app.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
+
 import { adapter, type Permissions } from "./adapter.ts";
 import { markdown, NEVER, secretRules, tail } from "./agents.ts";
 import { findBrowser } from "./browser.ts";
@@ -19,7 +20,10 @@ const featureFiles = (dir: string) =>
 function covers(text: string): string[] {
   const head = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
   const line = /^covers:(.*)$/m.exec(head)?.[1] ?? "";
-  return line.split(",").map((p) => p.trim().replaceAll("\\", "/")).filter(Boolean);
+  return line
+    .split(",")
+    .map((p) => p.trim().replaceAll("\\", "/"))
+    .filter(Boolean);
 }
 
 /** For each map file: what it covers that changed since the commit that last touched it. */
@@ -36,14 +40,17 @@ async function drift(root: string, map: string) {
       // `:(glob)` in front makes any magic of the pattern plain text. git fails on a path outside the repository.
       const inside = !/^(\/|[a-z]:)/i.test(pattern) && !pattern.split("/").includes("..");
       if (inside) specs.push(`:(glob)${pattern}`);
-      if (!inside || !(await git(root, ["ls-files", "-z", "--", `:(glob)${pattern}`]))) unmatched.push({ file, pattern });
+      if (!inside || !(await git(root, ["ls-files", "-z", "--", `:(glob)${pattern}`])))
+        unmatched.push({ file, pattern });
     }
     if (!specs.length) continue;
     const path = `:(literal)${map}/${file}`;
     const since = (await git(root, ["log", "-1", "--format=%H", "HEAD", "--", path])).trim();
     // Not committed yet: it is being brought up to date.
     if (!since || (await git(root, ["--no-optional-locks", "status", "--porcelain", "--", path]))) continue;
-    const changed = zlist(await git(root, ["diff", "-z", "--name-only", "--no-renames", since, "HEAD", "--", ...specs]));
+    const changed = zlist(
+      await git(root, ["diff", "-z", "--name-only", "--no-renames", since, "HEAD", "--", ...specs]),
+    );
     if (changed.length) behind.push({ file, changed });
   }
   return { files, behind, uncovered, unmatched };
@@ -61,7 +68,9 @@ export async function screensBehind(s: State): Promise<number | undefined> {
 
 function mapOf(project: string): NonNullable<Config["verify"]> & { config: Config } {
   const config = loadConfig(project);
-  const why = !config.verify ? `lazyass.toml has no "verify"` : !existsSync(join(project, config.verify.map, "README.md")) && `There is no ${config.verify.map}/README.md`;
+  const why = !config.verify
+    ? `lazyass.toml has no "verify"`
+    : !existsSync(join(project, config.verify.map, "README.md")) && `There is no ${config.verify.map}/README.md`;
   if (why) throw new Error(`${why}, so ${project} has no feature map. Make one with the factory-map skill.`);
   return { ...config.verify!, config };
 }
@@ -73,7 +82,9 @@ export async function mapStatus(project: string) {
     ? [`${behind.length} of ${files.length} map ${files.length === 1 ? "file is" : "files are"} behind the code:`]
     : [`The map is up to date (${count}).`];
   for (const { file, changed } of behind)
-    lines.push(`- ${file}: ${changed.slice(0, 2).join(", ")}${changed.length > 2 ? ` (+${changed.length - 2} more)` : ""}`);
+    lines.push(
+      `- ${file}: ${changed.slice(0, 2).join(", ")}${changed.length > 2 ? ` (+${changed.length - 2} more)` : ""}`,
+    );
   if (uncovered.length) lines.push(`No "covers", so not compared: ${uncovered.join(", ")}`);
   for (const { file, pattern } of unmatched) lines.push(`${file}: "${pattern}" in "covers" matches no tracked file.`);
   console.log(lines.join("\n"));
@@ -86,7 +97,11 @@ async function permissions(project: string, config: Config): Promise<Permissions
   return {
     tools: ["Read", "Glob", "Grep"],
     allow: ["Read(./**)"],
-    deny: [...NEVER, ...secretRules({ config }), ...ignored.map((p) => p.replace(/\/$/, "")).flatMap((p) => [`Read(./${p})`, `Read(./${p}/**)`])],
+    deny: [
+      ...NEVER,
+      ...secretRules({ config }),
+      ...ignored.map((p) => p.replace(/\/$/, "")).flatMap((p) => [`Read(./${p})`, `Read(./${p}/**)`]),
+    ],
   };
 }
 
@@ -96,12 +111,17 @@ export async function mapCheck(folder: string, only: string[]) {
   const { map, start, hosts, config } = mapOf(project);
   const files = featureFiles(join(project, map));
   const unknown = only.filter((f) => !files.includes(f));
-  if (unknown.length) throw new Error(`Not a feature file in ${map}/: ${unknown.join(", ")}. There are: ${files.join(", ") || "none"}.`);
+  if (unknown.length)
+    throw new Error(`Not a feature file in ${map}/: ${unknown.join(", ")}. There are: ${files.join(", ") || "none"}.`);
   const checked = only.length ? [...new Set(only)] : files;
   if (!checked.length) throw new Error(`${map}/ has no feature files yet. Make them with the factory-map skill.`);
   findBrowser();
 
-  const dir = join(home(), "maps", `${basename(project)}-${new Bun.CryptoHasher("sha1").update(project).digest("hex").slice(0, 8)}`);
+  const dir = join(
+    home(),
+    "maps",
+    `${basename(project)}-${new Bun.CryptoHasher("sha1").update(project).digest("hex").slice(0, 8)}`,
+  );
   mkdirSync(dir, { recursive: true });
   const held = lockFile(join(dir, "lock.db"), 0);
   if (!held) throw new Error(`A map check of ${project} is already running.`);
@@ -119,7 +139,8 @@ export async function mapCheck(folder: string, only: string[]) {
     const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
     for (const signal of signals) process.on(signal, interrupted);
     try {
-      if ("failure" in app) throw new Error(`The app did not start with "${start}". ${app.failure}\nThe whole log: ${appLog}`);
+      if ("failure" in app)
+        throw new Error(`The app did not start with "${start}". ${app.failure}\nThe whole log: ${appLog}`);
       const { meta, body } = markdown("agents/mapper.md");
       const run = await adapter();
       const prompt = `## Feature map\n\`${map}/\`, starting at \`${map}/README.md\`.\n\n## Files to check\n${checked.map((f) => `- \`${map}/${f}\``).join("\n")}`;
@@ -136,15 +157,27 @@ export async function mapCheck(folder: string, only: string[]) {
           permissions: allowed,
           mcp: browserMcp({ url: app.url, hosts, shots, profile }),
         });
-        appendFileSync(join(dir, "log.jsonl"), JSON.stringify({
-          time: new Date().toISOString(), agent: "mapper", model: r.model, durationMs: Date.now() - began,
-          ok: r.ok, usage: r.usage, costUsd: r.costUsd, denials: r.denials, ...(r.ok ? {} : { error: r.text }),
-        }) + "\n");
-        if (r.resetsAt) throw new Error(`Claude usage limit. Try again after ${new Date(r.resetsAt).toLocaleString()}.`);
+        appendFileSync(
+          join(dir, "log.jsonl"),
+          JSON.stringify({
+            time: new Date().toISOString(),
+            agent: "mapper",
+            model: r.model,
+            durationMs: Date.now() - began,
+            ok: r.ok,
+            usage: r.usage,
+            costUsd: r.costUsd,
+            denials: r.denials,
+            ...(r.ok ? {} : { error: r.text }),
+          }) + "\n",
+        );
+        if (r.resetsAt)
+          throw new Error(`Claude usage limit. Try again after ${new Date(r.resetsAt).toLocaleString()}.`);
         if (!r.ok) throw new Error(`The mapper failed: ${tail(r.text, 1000)}`);
         const out = parseMapReport(r.text);
         if ("report" in out) return console.log(`${out.report}\n\nScreenshots: ${shots}`);
-        if (attempt === 2) throw new Error(`The mapper's report was rejected twice. ${out.error}\nIt said:\n${tail(r.text)}`);
+        if (attempt === 2)
+          throw new Error(`The mapper's report was rejected twice. ${out.error}\nIt said:\n${tail(r.text)}`);
         rejected = `\n\n## Your last report was rejected\n${out.error}`;
       }
     } finally {

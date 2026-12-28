@@ -1,12 +1,13 @@
 // Running agents: their files, their permissions and what they hand back.
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
+
 import { adapter, type Level, type Mcp, type Permissions } from "./adapter.ts";
 import { denyRules, forbidden } from "./git.ts";
 import { block, stuck } from "./handover.ts";
 import type { Invalid } from "./parse.ts";
-import { waitForLimit } from "./steer.ts";
 import { log, save, type State, step, worktreeDir } from "./state.ts";
+import { waitForLimit } from "./steer.ts";
 
 /** `factory/`: the code, `agents/` and `recipes/`. `skills/` is next to it, in the repo. */
 export const ROOT = dirname(import.meta.dir);
@@ -34,7 +35,15 @@ export const NEVER = ["Bash(git push:*)"];
 // Tested against the real CLI, 2026-12-27. `Read(./**)` also covers Glob and Grep; allowing those by
 // name lets them search outside the worktree. `git commit` must start with -m, because
 // `git commit -F ../.env` would put a secret in a commit message. `git diff` takes no paths for the same reason.
-const BUILDER_GIT = ["git status:*", "git log:*", "git diff", "git diff HEAD", "git diff --cached", "git add:*", "git commit -m:*"];
+const BUILDER_GIT = [
+  "git status:*",
+  "git log:*",
+  "git diff",
+  "git diff HEAD",
+  "git diff --cached",
+  "git add:*",
+  "git commit -m:*",
+];
 
 /** For agents that read the project and write one file. */
 export const writerOf = (s: State, file: string): Permissions => ({
@@ -56,23 +65,44 @@ export function reviewerPermissions(s: State): Permissions {
 export const builderPermissions = (s: State): Permissions => ({
   tools: ["Read", "Edit", "Write", "Glob", "Grep", "Bash"],
   allow: [
-    "Read(./**)", "Edit(./**)",
+    "Read(./**)",
+    "Edit(./**)",
     ...BUILDER_GIT.map((c) => `Bash(${c})`),
     ...s.config.check.map((c) => `Bash(${c})`),
   ],
   deny: [
     ...NEVER,
     // --output writes and --pathspec-from-file reads outside the worktree. git takes shortened option names too.
-    "Bash(git *--ou*)", "Bash(git *--pa*)",
-    "Edit(./.git)", "Edit(./.git/**)",
-    ...[".gitignore", "request.md", "spec.md", "plan.md", "findings.md", "diff.patch", "cause.md", "reply.md", "verified.md"].map((f) => `Edit(./.lazyass/${f})`),
+    "Bash(git *--ou*)",
+    "Bash(git *--pa*)",
+    "Edit(./.git)",
+    "Edit(./.git/**)",
+    ...[
+      ".gitignore",
+      "request.md",
+      "spec.md",
+      "plan.md",
+      "findings.md",
+      "diff.patch",
+      "cause.md",
+      "reply.md",
+      "verified.md",
+    ].map((f) => `Edit(./.lazyass/${f})`),
     ...secretRules(s),
   ],
 });
 
 type Agent = "dispatcher" | "planner" | "explorer" | "builder" | "reviewer" | "verifier";
 
-export async function runAgent(s: State, agent: Agent, level: Level | undefined, prompt: string, permissions: Permissions, checklist?: string, mcp?: Mcp) {
+export async function runAgent(
+  s: State,
+  agent: Agent,
+  level: Level | undefined,
+  prompt: string,
+  permissions: Permissions,
+  checklist?: string,
+  mcp?: Mcp,
+) {
   const { meta, body } = markdown(`agents/${agent}.md`);
   // The Reviewer's file ends with its checklists. It is shown only the one for this job.
   const [own, ...lists] = body.split(/^(?=## Checklist: )/m);
@@ -91,8 +121,16 @@ export async function runAgent(s: State, agent: Agent, level: Level | undefined,
     const began = Date.now();
     const r = await run(request);
     log(s.name, {
-      agent, step: step(s), level: request.level, effort: request.effort, model: r.model, durationMs: Date.now() - began,
-      ok: r.ok, usage: r.usage, costUsd: r.costUsd, denials: r.denials,
+      agent,
+      step: step(s),
+      level: request.level,
+      effort: request.effort,
+      model: r.model,
+      durationMs: Date.now() - began,
+      ok: r.ok,
+      usage: r.usage,
+      costUsd: r.costUsd,
+      denials: r.denials,
       ...(r.ok ? {} : { error: r.text }),
     });
     // A usage limit is no failed attempt: wait, then the same step again.
@@ -103,7 +141,11 @@ export async function runAgent(s: State, agent: Agent, level: Level | undefined,
 
 export const tail = (t: string, n = 6000) => (t.length > n ? "[...]\n" + t.slice(-n) : t);
 
-export const describe = (bad: Map<string, string>) => [...bad].slice(0, 20).map(([path, why]) => `${path} (${why})`).join(", ");
+export const describe = (bad: Map<string, string>) =>
+  [...bad]
+    .slice(0, 20)
+    .map(([path, why]) => `${path} (${why})`)
+    .join(", ");
 
 /**
  * Runs an agent that hands back one file in `.lazyass/`, with one retry if the file is refused.
@@ -126,7 +168,15 @@ export async function produce<T extends object>(
     rmSync(stateFile(s, file), { recursive: true, force: true });
     mkdirSync(dirname(stateFile(s, file)), { recursive: true });
     const again = s.rejected && `## Your last ${file} was rejected\n${s.rejected}`;
-    const r = await runAgent(s, agent, undefined, [prompt, again].filter(Boolean).join("\n\n"), permissions, checklist, mcp);
+    const r = await runAgent(
+      s,
+      agent,
+      undefined,
+      [prompt, again].filter(Boolean).join("\n\n"),
+      permissions,
+      checklist,
+      mcp,
+    );
     const bad = await forbidden(s);
     if (bad.size) return void block(s, `The ${who} touched forbidden files: ${describe(bad)}. Nothing was pushed.`);
     if (!r.ok) {

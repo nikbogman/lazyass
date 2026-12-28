@@ -1,40 +1,81 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+
 import { claudeArgs } from "../src/adapter.ts";
 import { denyRules, matches } from "../src/git.ts";
-import { cleanup, toml, REPO, world, write } from "./helpers.ts";
+import { cleanup, REPO, toml, world, write } from "./helpers.ts";
 
 setDefaultTimeout(120_000);
 afterAll(cleanup);
 
 test("the claude argv", () => {
-  const permissions = { tools: ["Read", "Bash"], allow: ["Read(./**)", "Bash(bun test)"], deny: ["Bash(git push:*)", "Read(./secret.txt)"] };
+  const permissions = {
+    tools: ["Read", "Bash"],
+    allow: ["Read(./**)", "Bash(bun test)"],
+    deny: ["Bash(git push:*)", "Read(./secret.txt)"],
+  };
   expect(claudeArgs("standard", "medium", permissions)).toEqual([
-    "-p", "--model", "sonnet", "--effort", "medium", "--setting-sources", "", "--strict-mcp-config",
-    "--disable-slash-commands", "--no-session-persistence", "--permission-mode", "dontAsk", "--tools", "Read,Bash",
-    "--allowedTools", "Read(./**)", "Bash(bun test)",
-    "--disallowedTools", "Bash(git push:*)", "Read(./secret.txt)",
-    "--output-format", "json",
+    "-p",
+    "--model",
+    "sonnet",
+    "--effort",
+    "medium",
+    "--setting-sources",
+    "",
+    "--strict-mcp-config",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--permission-mode",
+    "dontAsk",
+    "--tools",
+    "Read,Bash",
+    "--allowedTools",
+    "Read(./**)",
+    "Bash(bun test)",
+    "--disallowedTools",
+    "Bash(git push:*)",
+    "Read(./secret.txt)",
+    "--output-format",
+    "json",
   ]);
   expect(claudeArgs("strong", "high", permissions)).toContain("opus");
   expect(claudeArgs("max", "high", permissions)).toContain("fable");
 });
 
 test("off-limits patterns", () => {
-  const yes: [string, string][] = [["a/b/.env", ".env"], [".env.local", ".env*"], ["db/x/y", "db/**"], ["db/x", "db"], ["a/secrets/k", "secrets"], ["Secrets/K", "secrets/**"]];
-  const no: [string, string][] = [["src/db/x", "db/**"], ["env", ".env"], ["a/b.ts", "a/*.js"]];
+  const yes: [string, string][] = [
+    ["a/b/.env", ".env"],
+    [".env.local", ".env*"],
+    ["db/x/y", "db/**"],
+    ["db/x", "db"],
+    ["a/secrets/k", "secrets"],
+    ["Secrets/K", "secrets/**"],
+  ];
+  const no: [string, string][] = [
+    ["src/db/x", "db/**"],
+    ["env", ".env"],
+    ["a/b.ts", "a/*.js"],
+  ];
   for (const [path, pattern] of yes) expect([path, pattern, matches(path, pattern)]).toEqual([path, pattern, true]);
   for (const [path, pattern] of no) expect([path, pattern, matches(path, pattern)]).toEqual([path, pattern, false]);
   expect(denyRules([".env"])).toContain("Read(./**/.env)");
-  expect(denyRules(["db/dump"])).toEqual(["Read(./db/dump)", "Edit(./db/dump)", "Read(./db/dump/**)", "Edit(./db/dump/**)"]);
+  expect(denyRules(["db/dump"])).toEqual([
+    "Read(./db/dump)",
+    "Edit(./db/dump)",
+    "Read(./db/dump/**)",
+    "Edit(./db/dump/**)",
+  ]);
 });
 
 describe.concurrent("start", () => {
   test("takes the project from the current folder, the request from stdin, and makes a name", async () => {
     const w = world();
     mkdirSync(join(w.project, "src"));
-    const r = await w.cli(["start", "-"], { cwd: join(w.project, "src"), stdin: `Add the "feature" $now, don't break it\n` });
+    const r = await w.cli(["start", "-"], {
+      cwd: join(w.project, "src"),
+      stdin: `Add the "feature" $now, don't break it\n`,
+    });
     expect(r.err).toBe("");
     const name = "add-the-feature-now-don-t-break-it";
     expect(r.out).toStartWith(`[${name}] started in `);
@@ -46,12 +87,14 @@ describe.concurrent("start", () => {
   test("takes a project by path or as a folder next to the clone", async () => {
     const w = world();
     const clone = join(w.root, "lazyass");
-    for (const d of ["factory/src", "factory/agents", "factory/recipes"]) cpSync(join(REPO, d), join(clone, d), { recursive: true });
+    for (const d of ["factory/src", "factory/agents", "factory/recipes"])
+      cpSync(join(REPO, d), join(clone, d), { recursive: true });
     const byName = await w.cli(["start", "--name", "one", "--project", "project", "add it"], { cwd: w.root, clone });
     expect(byName.err).toBe("");
     const byPath = await w.cli(["start", "--name", "two", "--project", w.project, "add it"], { cwd: w.root });
     expect(byPath.err).toBe("");
-    for (const name of ["one", "two"]) expect((await w.cli(["status", name, "--wait"])).out).toStartWith(`[${name}] done`);
+    for (const name of ["one", "two"])
+      expect((await w.cli(["status", name, "--wait"])).out).toStartWith(`[${name}] done`);
     expect((await w.cli(["start", "--project", "nope", "add it"], { cwd: w.root })).err).toContain('No project "nope"');
   });
 

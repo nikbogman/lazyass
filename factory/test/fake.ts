@@ -1,6 +1,7 @@
 // Scripted agents. SCENARIO is a folder: scenario.json says what each call does, calls.jsonl records them.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+
 import type { Request, Response } from "../src/adapter.ts";
 
 type Step = { write?: Record<string, string>; delete?: string[]; commit?: boolean };
@@ -9,13 +10,16 @@ type Control = { gate?: string; limit?: number; hang?: boolean };
 type Build = Step & Control & { steps?: Step[]; fail?: string };
 /** What a Planner, Explorer or Reviewer writes; null writes nothing. */
 type Answer = string | null | (Control & { text?: string });
-export const CAUSE = "## Cause\nfeature.txt:1 says bad instead of done.\n\n## Effect\nThe user sees bad.\n\n## Test\nExpect done in feature.txt.\n\n## Shared by\nNone\n";
+export const CAUSE =
+  "## Cause\nfeature.txt:1 says bad instead of done.\n\n## Effect\nThe user sees bad.\n\n## Test\nExpect done in feature.txt.\n\n## Shared by\nNone\n";
 
-export const PLAN = "## Files\n- feature.txt\n- part.txt\n\n## Task 1: Write the feature\nPut done in feature.txt.\n\n## Task 2: Add the second part\nWrite part.txt.\n";
+export const PLAN =
+  "## Files\n- feature.txt\n- part.txt\n\n## Task 1: Write the feature\nPut done in feature.txt.\n\n## Task 2: Add the second part\nWrite part.txt.\n";
 
 export const REPORT = "## Tried\n- Opened the list: it says done.\n\n## Already broken\nNone\n\n## Not tested\nNone\n";
 
-export const MAP_REPORT = "## Matches\n- list.md: the list shows.\n\n## Map is wrong\nNone\n\n## App is broken\nNone\n\n## Not tested\nNone\n";
+export const MAP_REPORT =
+  "## Matches\n- list.md: the list shows.\n\n## Map is wrong\nNone\n\n## App is broken\nNone\n\n## Not tested\nNone\n";
 
 export default async function fake(r: Request): Promise<Response> {
   const dir = process.env.SCENARIO!;
@@ -23,11 +27,22 @@ export default async function fake(r: Request): Promise<Response> {
   const calls = join(dir, "calls.jsonl");
   const replying = r.permissions.allow.includes("Edit(./.lazyass/reply.md)");
   const before = existsSync(calls)
-    ? readFileSync(calls, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Request)
-        .filter((c) => c.agent === r.agent && c.permissions.allow.includes("Edit(./.lazyass/reply.md)") === replying).length
+    ? readFileSync(calls, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l) as Request)
+        .filter((c) => c.agent === r.agent && c.permissions.allow.includes("Edit(./.lazyass/reply.md)") === replying)
+        .length
     : 0;
   appendFileSync(calls, JSON.stringify(r) + "\n");
-  const done: Response = { ok: true, text: "I did it, all checks pass.", model: "fake", usage: { output_tokens: 1 }, costUsd: 0, denials: [] };
+  const done: Response = {
+    ok: true,
+    text: "I did it, all checks pass.",
+    model: "fake",
+    usage: { output_tokens: 1 },
+    costUsd: 0,
+    denials: [],
+  };
 
   const hang = async () => {
     const child = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], { windowsHide: true });
@@ -46,7 +61,10 @@ export default async function fake(r: Request): Promise<Response> {
 
   if (r.agent === "mapper") {
     const browser = JSON.parse(r.mcp!.command.at(-1)!);
-    appendFileSync(join(dir, "app.jsonl"), JSON.stringify({ ...browser, page: await (await fetch(browser.url)).text() }) + "\n");
+    appendFileSync(
+      join(dir, "app.jsonl"),
+      JSON.stringify({ ...browser, page: await (await fetch(browser.url)).text() }) + "\n",
+    );
     const answer: Answer = scenario.map?.[before] ?? MAP_REPORT;
     const o = typeof answer === "string" ? { text: answer } : answer!;
     return (await control(o)) ?? { ...done, text: o.text ?? MAP_REPORT };
@@ -55,9 +73,16 @@ export default async function fake(r: Request): Promise<Response> {
   if (r.agent === "verifier") {
     // What the browser server would be given. The app has to be up while the Verifier runs.
     const browser = JSON.parse(r.mcp!.command.at(-1)!);
-    appendFileSync(join(dir, "app.jsonl"), JSON.stringify({ ...browser, page: await (await fetch(browser.url)).text() }) + "\n");
-    const answer: Answer | (Control & { text?: string; shot?: false; fail?: string }) = scenario.verify?.[before] ?? REPORT;
-    const o = typeof answer === "string" ? { text: answer } : (answer as Control & { text?: string; shot?: false; fail?: string });
+    appendFileSync(
+      join(dir, "app.jsonl"),
+      JSON.stringify({ ...browser, page: await (await fetch(browser.url)).text() }) + "\n",
+    );
+    const answer: Answer | (Control & { text?: string; shot?: false; fail?: string }) =
+      scenario.verify?.[before] ?? REPORT;
+    const o =
+      typeof answer === "string"
+        ? { text: answer }
+        : (answer as Control & { text?: string; shot?: false; fail?: string });
     if (o.shot !== false) {
       mkdirSync(browser.shots, { recursive: true });
       writeFileSync(join(browser.shots, `shot-${before}.png`), "PNG");
@@ -83,7 +108,8 @@ export default async function fake(r: Request): Promise<Response> {
     const object = typeof answer === "object" ? answer : undefined;
     const limited = object && (await control(object));
     if (limited) return limited;
-    const text = typeof answer === "string" ? answer : object?.text ?? (object?.gate || object?.limit ? fallback : undefined);
+    const text =
+      typeof answer === "string" ? answer : (object?.text ?? (object?.gate || object?.limit ? fallback : undefined));
     if (text !== undefined) writeFileSync(join(r.cwd, ".lazyass", file), text);
     return done;
   }
@@ -104,10 +130,13 @@ export default async function fake(r: Request): Promise<Response> {
     const [, kind, rest] = /^(change|answer|question)(?:: ([\s\S]*))?$/.exec(answer) ?? [];
     const recipe = /A changed spec uses `(\w+)`/.exec(r.prompt)?.[1] ?? "quick";
     const text =
-      kind === "change" ? `## Change\nWill do: ${rest ?? "the new way"}\n\n${spec(request, recipe, rest ?? "The new way")}`
-      : kind === "answer" ? `## Answer\n${rest}\n`
-      : kind === "question" ? `## Question\n${rest}\n`
-      : answer;
+      kind === "change"
+        ? `## Change\nWill do: ${rest ?? "the new way"}\n\n${spec(request, recipe, rest ?? "The new way")}`
+        : kind === "answer"
+          ? `## Answer\n${rest}\n`
+          : kind === "question"
+            ? `## Question\n${rest}\n`
+            : answer;
     writeFileSync(join(r.cwd, ".lazyass", "reply.md"), text);
     return done;
   }
@@ -116,8 +145,17 @@ export default async function fake(r: Request): Promise<Response> {
     const kind = scenario.dispatch?.[before] ?? "ok";
     const request = /## Request \(the user's exact words\)\n([\s\S]*?)(\n\n## |$)/.exec(r.prompt)![1];
     const verdict =
-      kind === "question" ? "question: Delete the old scores too? Recommended: no" : kind === "feature" ? "feature: it has two parts" : kind === "bugfix" ? "bugfix: it used to work" : "quick";
-    const rest = kind === "ok" || kind === "feature" || kind === "bugfix" ? "## Goal\nAdd the feature\n\n## Out of scope\nNothing else\n\n## Assumptions\nNone\n\n## Done when\n- [ ] feature.txt says done\n" : "";
+      kind === "question"
+        ? "question: Delete the old scores too? Recommended: no"
+        : kind === "feature"
+          ? "feature: it has two parts"
+          : kind === "bugfix"
+            ? "bugfix: it used to work"
+            : "quick";
+    const rest =
+      kind === "ok" || kind === "feature" || kind === "bugfix"
+        ? "## Goal\nAdd the feature\n\n## Out of scope\nNothing else\n\n## Assumptions\nNone\n\n## Done when\n- [ ] feature.txt says done\n"
+        : "";
     mkdirSync(join(r.cwd, ".lazyass"), { recursive: true });
     writeFileSync(join(r.cwd, ".lazyass", "spec.md"), `## Request\n${request}\n\n## Recipe\n${verdict}\n\n${rest}`);
     return done;

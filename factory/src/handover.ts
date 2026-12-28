@@ -1,6 +1,7 @@
 // How a feature ends: stuck, or a pull request.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { describe, read } from "./agents.ts";
 import { bugSections } from "./bugfix.ts";
 import { branchOf, forbidden, git, hasChanges } from "./git.ts";
@@ -29,15 +30,20 @@ export async function stuck(s: State, reason: string) {
 /** What the last review said. Each review repeats the earlier notes that still hold. */
 export const lastNotes = (s: State) => (s.reviews.at(-1) ?? []).filter((f) => !f.blocking);
 
-export const listFindings = (findings: Finding[]) => findings.map((f) => `### ${f.id}: ${f.title}\n${f.body}`).join("\n\n");
+export const listFindings = (findings: Finding[]) =>
+  findings.map((f) => `### ${f.id}: ${f.title}\n${f.body}`).join("\n\n");
 
 function writePullRequest(s: State) {
   const file = join(featureDir(s.name), "pr.md");
   if (existsSync(file)) return file;
   const spec = checkSpec(s.spec ?? "", s.request);
   const sections = "sections" in spec ? spec.sections : {};
-  const commitList = Bun.spawnSync(["git", "log", "--reverse", "--format=- %s", `${s.baseSha}..HEAD`], { cwd: worktreeDir(s.name), windowsHide: true })
-    .stdout.toString().trim();
+  const commitList = Bun.spawnSync(["git", "log", "--reverse", "--format=- %s", `${s.baseSha}..HEAD`], {
+    cwd: worktreeDir(s.name),
+    windowsHide: true,
+  })
+    .stdout.toString()
+    .trim();
   // Findings from before a change of direction say nothing about the work as it is now.
   const current = s.reviews.length > (s.roundsFrom ?? 0);
   const remaining = s.blocked && current ? s.reviews.at(-1)!.filter((f) => f.blocking) : [];
@@ -56,7 +62,9 @@ function writePullRequest(s: State) {
     notes.length && `## Notes from review\n${listFindings(notes)}`,
     s.config.preview && `## Preview\n\`${s.config.preview}\``,
     s.config.deploy && `## Deploy\n\`${s.config.deploy}\` (lazyass never runs this)`,
-  ].filter(Boolean).join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const line = (sections["Goal"] ?? `lazyass: ${s.name}`).split("\n")[0]!.replace(/^[-*\s]+/, "");
   const title = line.length <= 72 ? line : line.slice(0, 72).replace(/\s+\S*$/, "") + "...";
   writeFileSync(file + ".title", title);
@@ -77,8 +85,16 @@ async function publish(s: State): Promise<string> {
   if (!gh) throw new Error("gh is not on PATH");
   const run = (args: string[]) => exec([gh, ...args], { cwd: wt, timeoutMs: 180_000 });
   const r = await run([
-    "pr", "create", "--head", branch, "--base", s.base,
-    "--title", readFileSync(bodyFile + ".title", "utf8"), "--body-file", bodyFile,
+    "pr",
+    "create",
+    "--head",
+    branch,
+    "--base",
+    s.base,
+    "--title",
+    readFileSync(bodyFile + ".title", "utf8"),
+    "--body-file",
+    bodyFile,
     ...(s.blocked ? ["--draft"] : []),
   ]);
   let url = /https?:\/\/\S+/.exec(r.out)?.[0];
@@ -102,10 +118,15 @@ export async function handover(s: State) {
     s.prUrl = await publish(s);
     save(s); // a cancel from here on closes it
   } catch (e: any) {
-    if (e instanceof Forbidden) return void block(s, `Forbidden files on the branch: ${e.message}. Nothing was pushed.`);
+    if (e instanceof Forbidden)
+      return void block(s, `Forbidden files on the branch: ${e.message}. Nothing was pushed.`);
     s.status = "stuck";
-    s.reason = [s.blocked, `Handover failed: ${e.message}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass run ${s.name}`]
-      .filter(Boolean).join("\n");
+    s.reason = [
+      s.blocked,
+      `Handover failed: ${e.message}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass run ${s.name}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
     return save(s);
   }
   // A message sent while this was going on is handled before the feature counts as finished.

@@ -1,16 +1,41 @@
 #!/usr/bin/env bun
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+
+import { REPO, ROOT } from "./agents.ts";
+import { launch, pause, resume, steer, takeLock, userWords } from "./commands.ts";
 import { baseOf, branchOf, clearIndexLock, commitAll, discardNoise, git, gitTry, loadConfig } from "./git.ts";
-import { REPO } from "./agents.ts";
 import { mapCheck, mapStatus } from "./map.ts";
 import { run } from "./run.ts";
-import { launch, pause, resume, steer, takeLock, userWords } from "./commands.ts";
+import {
+  alive,
+  exec,
+  featureDir,
+  home,
+  load,
+  logPath,
+  type Recipe,
+  RECIPES,
+  save,
+  type State,
+  step,
+  worktreeDir,
+} from "./state.ts";
 import { messageText, pauseFile, pending } from "./steer.ts";
 import { hasScreenshots, screenshotDir } from "./verify.ts";
-import { alive, exec, featureDir, home, load, logPath, type Recipe, RECIPES, save, type State, step, worktreeDir } from "./state.ts";
 
 const USAGE = `lazyass start [--name <short-name>] [--project <name|path>] [--context <text>] [--recipe ${RECIPES.join("|")}] <request words | ->
 lazyass status [name] [--wait]
@@ -25,7 +50,8 @@ lazyass install`;
 const NAME = /^(?!(con|prn|aux|nul|com\d|lpt\d)$)[a-z0-9][a-z0-9-]{0,49}$/;
 
 function checkName(name: string | undefined): string {
-  if (!name || !NAME.test(name)) throw new Error(`Invalid feature name "${name ?? ""}": use a-z, 0-9 and "-", up to 50 characters.`);
+  if (!name || !NAME.test(name))
+    throw new Error(`Invalid feature name "${name ?? ""}": use a-z, 0-9 and "-", up to 50 characters.`);
   return name;
 }
 
@@ -40,7 +66,8 @@ async function projectRoot(arg: string | undefined): Promise<string> {
   if (arg) {
     const sibling = join(dirname(REPO), arg);
     dir = !/[\\/]|^\./.test(arg) && existsSync(sibling) ? sibling : resolve(arg);
-    if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`No project "${arg}": not a folder, and not next to lazyass.`);
+    if (!existsSync(dir) || !statSync(dir).isDirectory())
+      throw new Error(`No project "${arg}": not a folder, and not next to lazyass.`);
   }
   const r = await gitTry(dir, ["rev-parse", "--show-toplevel"]);
   if (r.code !== 0) throw new Error(`${dir} is not in a git repository. Name the project with --project.`);
@@ -51,15 +78,28 @@ async function start(args: string[]) {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { name: { type: "string" }, project: { type: "string" }, context: { type: "string" }, recipe: { type: "string" } },
+    options: {
+      name: { type: "string" },
+      project: { type: "string" },
+      context: { type: "string" },
+      recipe: { type: "string" },
+    },
   });
   const forced = values.recipe as Recipe | undefined;
-  if (forced !== undefined && !RECIPES.includes(forced)) throw new Error(`No recipe "${forced}": ${RECIPES.join(", ")}.`);
+  if (forced !== undefined && !RECIPES.includes(forced))
+    throw new Error(`No recipe "${forced}": ${RECIPES.join(", ")}.`);
   const request = await userWords(positionals);
   if (!request) throw new Error(`What should be done?\n${USAGE}`);
   const project = await projectRoot(values.project);
   const config = loadConfig(project);
-  const name = checkName(values.name ?? request.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, ""));
+  const name = checkName(
+    values.name ??
+      request
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .slice(0, 40)
+        .replace(/^-+|-+$/g, ""),
+  );
 
   const duplicate = () => new Error(`[${name}] already exists. Pick another --name.`);
   mkdirSync(join(home(), "features"), { recursive: true });
@@ -85,8 +125,23 @@ async function start(args: string[]) {
       `# Request\n\n${request}\n` + (context ? `\n# Context from the chat (not the user's words)\n\n${context}\n` : ""),
     );
     save({
-      name, project, config, request, context, base, baseSha,
-      status: "running", phase: "dispatch", forced, reviews: [], task: 0, fixed: 0, attempts: 0, copied: [], setupFiles: [], spawnedAt: Date.now(),
+      name,
+      project,
+      config,
+      request,
+      context,
+      base,
+      baseSha,
+      status: "running",
+      phase: "dispatch",
+      forced,
+      reviews: [],
+      task: 0,
+      fixed: 0,
+      attempts: 0,
+      copied: [],
+      setupFiles: [],
+      spawnedAt: Date.now(),
     });
   } catch (e) {
     if (added) {
@@ -107,7 +162,8 @@ function summary(s: State): string {
   if (s.status === "waiting") return `[${s.name}] waiting for an answer: ${s.question!.replace(/\s+/g, " ")}`;
   if (s.status === "paused") return `[${s.name}] paused by you, at: ${step(s)}`;
   if (!alive(s)) return `[${s.name}] dead: the run stopped unexpectedly. Continue with: lazyass run ${s.name}`;
-  if (s.limitUntil) return `[${s.name}] waiting for a usage limit, trying again ${new Date(s.limitUntil).toLocaleString()}: ${step(s)}`;
+  if (s.limitUntil)
+    return `[${s.name}] waiting for a usage limit, trying again ${new Date(s.limitUntil).toLocaleString()}: ${step(s)}`;
   if (existsSync(pauseFile(s.name))) return `[${s.name}] pausing after this task: ${step(s)}`;
   return `[${s.name}] running: ${step(s)}`;
 }
@@ -119,14 +175,17 @@ const details = (s: State) =>
     ...pending(s).map((id) => `Message not handled yet: ${messageText(s.name, id)}`),
     s.why && `Recipe: ${s.why}`,
     s.prUrl && `Pull request: ${s.prUrl}`,
-    s.status === "done" && s.mapDrift &&
+    s.status === "done" &&
+      s.mapDrift &&
       `Map: ${s.mapDrift} screen${s.mapDrift > 1 ? "s" : ""} changed since the map last described ${s.mapDrift > 1 ? "them" : "it"}. After merging, see which: lazyass map --project "${s.project}"`,
     `Project: ${s.project}`,
     `Branch: ${branchOf(s.name)}`,
     s.status !== "cancelled" && `Worktree: ${worktreeDir(s.name)}`,
     hasScreenshots(s.name) && `Screenshots: ${screenshotDir(s.name)}`,
     `Log: ${logPath(s.name)}`,
-  ].filter(Boolean).join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 
 async function status(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { wait: { type: "boolean" } } });
@@ -165,7 +224,9 @@ async function cancel(args: string[]) {
     if (s.prUrl) {
       const gh = Bun.which("gh");
       const r = gh ? await exec([gh, "pr", "close", s.prUrl], { cwd: s.project, timeoutMs: 180_000 }) : undefined;
-      notes.push(r?.code === 0 ? `Closed ${s.prUrl}.` : `Could not close ${s.prUrl}: ${r?.err.trim() ?? "gh is not on PATH"}`);
+      notes.push(
+        r?.code === 0 ? `Closed ${s.prUrl}.` : `Could not close ${s.prUrl}: ${r?.err.trim() ?? "gh is not on PATH"}`,
+      );
     }
     // rmSync removes links without following them; git would delete what a junction points to.
     rmSync(wt, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
@@ -193,7 +254,9 @@ function link(name: string) {
   const there = lstatSync(dest, { throwIfNoEntry: false });
   if (there) {
     if (!there.isSymbolicLink() || !existsSync(dest) || realpathSync(dest) !== realpathSync(src))
-      throw new Error(`${dest} already exists and is not this install's link. Remove it yourself, then run install again.`);
+      throw new Error(
+        `${dest} already exists and is not this install's link. Remove it yourself, then run install again.`,
+      );
     console.log(`Already installed: ${dest}`);
   } else {
     mkdirSync(dirname(dest), { recursive: true });
@@ -213,7 +276,7 @@ function install() {
     }
   }
   if (refused.length) throw new Error(refused.join("\n"));
-  console.log(`To get \`lazyass\` on PATH, run \`bun link\` in ${REPO}`);
+  console.log(`To get \`lazyass\` on PATH, run \`bun link\` in ${ROOT}`);
 }
 
 const [command, ...args] = process.argv.slice(2);

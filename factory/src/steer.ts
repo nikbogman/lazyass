@@ -5,6 +5,7 @@
 // leaves its file, the run while it checks for files and ends. So nothing arrives unseen.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { produce, stateFile, writerOf } from "./agents.ts";
 import { block } from "./handover.ts";
 import { parseReply } from "./parse.ts";
@@ -37,7 +38,9 @@ export function leave(name: string, words: string): string {
 export function pending(s: State): string[] {
   if (!existsSync(mailDir(s.name))) return [];
   const handled = new Set(s.messages?.map((m) => m.id));
-  return readdirSync(mailDir(s.name)).filter((f) => !f.endsWith(".tmp") && !handled.has(f)).sort();
+  return readdirSync(mailDir(s.name))
+    .filter((f) => !f.endsWith(".tmp") && !handled.has(f))
+    .sort();
 }
 
 export const messageText = (name: string, id: string) => readFileSync(join(mailDir(name), id), "utf8");
@@ -76,15 +79,25 @@ async function handle(s: State, id: string) {
     s.messages?.length &&
       `## Earlier messages and your replies\n${s.messages.map((m, i) => `### Message ${i + 1}\n${m.words}\n### Reply ${i + 1}\n${m.reply}`).join("\n\n")}`,
     s.spec ? `## Current spec\n${s.spec}` : "## Current spec\nNone yet.",
-    s.plan && `## Current plan\n${s.plan.text}\n\n## Progress\n${tasks}${s.reviews.length ? `\nReview rounds so far: ${s.reviews.length}.` : ""}`,
+    s.plan &&
+      `## Current plan\n${s.plan.text}\n\n## Progress\n${tasks}${s.reviews.length ? `\nReview rounds so far: ${s.reviews.length}.` : ""}`,
     s.question && `## Your open question to the user\n${s.question}`,
     forced && `## Chosen recipe\nA changed spec uses \`${forced}\`.`,
     `## The new message (the user's exact words)\n${words}`,
-  ].filter(Boolean).join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
   s.rejected = undefined;
   handling = true;
-  const out = await produce(s, "dispatcher", "reply.md", (text) => parseReply(text, s.request, forced), prompt, writerOf(s, "reply.md"));
+  const out = await produce(
+    s,
+    "dispatcher",
+    "reply.md",
+    (text) => parseReply(text, s.request, forced),
+    prompt,
+    writerOf(s, "reply.md"),
+  );
   handling = false;
   if (!out) throw new Halt();
 
@@ -99,9 +112,21 @@ async function handle(s: State, id: string) {
   // A change of direction: what is left is built again, with fresh attempts and review rounds.
   const { recipe } = out;
   Object.assign(s, {
-    spec: out.spec, why: out.why, recipe, replan: !!s.plan, phase: recipe === "feature" ? "plan" : "setup",
-    question: undefined, specProblem: undefined, blocked: undefined, lastFailure: undefined, attempts: 0, green: false, app: undefined,
-    fixed: s.reviews.length, task: s.plan ? s.task : 0, roundsFrom: s.reviews.length,
+    spec: out.spec,
+    why: out.why,
+    recipe,
+    replan: !!s.plan,
+    phase: recipe === "feature" ? "plan" : "setup",
+    question: undefined,
+    specProblem: undefined,
+    blocked: undefined,
+    lastFailure: undefined,
+    attempts: 0,
+    green: false,
+    app: undefined,
+    fixed: s.reviews.length,
+    task: s.plan ? s.task : 0,
+    roundsFrom: s.reviews.length,
   });
   writeFileSync(stateFile(s, "spec.md"), out.spec);
   for (const file of ["pr.md", "pr.md.title"]) rmSync(join(featureDir(s.name), file), { force: true });
@@ -110,7 +135,7 @@ async function handle(s: State, id: string) {
 }
 
 async function inbox(s: State) {
-  for (let id; !handling && (id = pending(s)[0]); ) await handle(s, id);
+  for (let id; !handling && (id = pending(s)[0]);) await handle(s, id);
 }
 
 /** Between two steps, never in the middle of an agent. */

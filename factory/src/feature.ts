@@ -1,6 +1,7 @@
 // The feature recipe: Planner, a Builder per task, then Reviewer and Builder in a loop.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+
 import { markdown, offLimits, plannerPermissions, produce, reviewerPermissions, stateFile } from "./agents.ts";
 import { buildUntilGreen } from "./build.ts";
 import { branchOf, git, hasChanges } from "./git.ts";
@@ -12,7 +13,9 @@ import { appHelp, mapNote, verify, visibleAsk } from "./verify.ts";
 
 const revision = (s: State) =>
   `## The plan so far\n${s.plan!.text}\n\n## Revise it\nThe spec has changed. ` +
-  (s.task ? `Tasks 1 to ${s.task} are done: keep them first, with the same numbers and titles. ` : "No task is done yet. ") +
+  (s.task
+    ? `Tasks 1 to ${s.task} are done: keep them first, with the same numbers and titles. `
+    : "No task is done yet. ") +
   "Revise the rest to meet the spec, adding tasks that undo or adapt finished work where needed. Write the whole plan.";
 
 /** A revised plan keeps what is done, and has something left to build when everything was. */
@@ -22,7 +25,9 @@ function revised(s: State, out: ReturnType<typeof parsePlan>) {
     return { error: `Tasks 1 to ${s.task} are done: keep them first, with the same titles.` };
   // Without one, nothing would run the checks on what the change leaves behind.
   if (out.tasks.length <= s.task)
-    return { error: `Tasks 1 to ${s.task} are done. Add at least one after them: for the change, or to clean up what is no longer wanted and check the rest.` };
+    return {
+      error: `Tasks 1 to ${s.task} are done. Add at least one after them: for the change, or to clean up what is no longer wanted and check the rest.`,
+    };
   return out;
 }
 
@@ -38,12 +43,22 @@ export async function plan(s: State): Promise<boolean> {
     `## Spec\n${s.spec}`,
     s.replan && s.plan && revision(s),
     // A bug whose direction changed after the cause was found. Its failing test may be committed, without the fix.
-    s.cause && `## Work done before the change of direction\nThis started as a bug fix. Any commits so far are on the branch, and the checks may fail now.\n\n${s.cause.text}`,
+    s.cause &&
+      `## Work done before the change of direction\nThis started as a bug fix. Any commits so far are on the branch, and the checks may fail now.\n\n${s.cause.text}`,
     `## Check commands\n${s.config.check.join("\n")}`,
     `## Off limits\n${offLimits(s).join("\n")}`,
     visibleAsk(s, "between ## Files and ## Task 1"),
-  ].filter(Boolean).join("\n\n");
-  const out = await produce(s, "planner", "plan.md", (text) => revised(s, parsePlan(text, !!s.config.verify)), prompt, plannerPermissions(s));
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const out = await produce(
+    s,
+    "planner",
+    "plan.md",
+    (text) => revised(s, parsePlan(text, !!s.config.verify)),
+    prompt,
+    plannerPermissions(s),
+  );
   if (!out) return false;
   if ("problem" in out) {
     if (s.specProblem) {
@@ -59,19 +74,39 @@ export async function plan(s: State): Promise<boolean> {
 }
 
 /** How a recipe reviews: its limits, its checklist, and what the Reviewer and the fixing Builder are told. */
-export type Reviewing = { attempts: number; rounds: number; checklist: string; forReviewer: () => string; forBuilder: string };
+export type Reviewing = {
+  attempts: number;
+  rounds: number;
+  checklist: string;
+  forReviewer: () => string;
+  forBuilder: string;
+};
 
 async function review(s: State, o: Reviewing): Promise<boolean> {
   s.phase = "review";
   save(s);
-  const diff = await git(worktreeDir(s.name), ["diff", "--no-ext-diff", "--no-textconv", "--no-color", s.baseSha, `refs/heads/${branchOf(s.name)}`]);
+  const diff = await git(worktreeDir(s.name), [
+    "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    s.baseSha,
+    `refs/heads/${branchOf(s.name)}`,
+  ]);
   const patch = stateFile(s, "diff.patch");
   mkdirSync(dirname(patch), { recursive: true });
   rmSync(patch, { recursive: true, force: true }); // never write through a link
   writeFileSync(patch, diff);
   // Every blocking finding so far, so a fixed one that returns gets its old id.
   // The Verifier's (V) are its own to repeat.
-  const blocking = [...new Map(s.reviews.flat().filter((f) => f.blocking && !f.id.startsWith("V")).map((f) => [f.id, f])).values()];
+  const blocking = [
+    ...new Map(
+      s.reviews
+        .flat()
+        .filter((f) => f.blocking && !f.id.startsWith("V"))
+        .map((f) => [f.id, f]),
+    ).values(),
+  ];
   const notes = lastNotes(s);
   const prompt = [
     `## Request (the user's exact words)\n${s.request}`,
@@ -83,8 +118,12 @@ async function review(s: State, o: Reviewing): Promise<boolean> {
     "## The change\n`.lazyass/diff.patch` is the whole diff of this feature. Read it, then the code around it.",
     blocking.length && `## Blocking findings of earlier rounds\n${listFindings(blocking)}`,
     notes.length && `## Notes of the last round\n${listFindings(notes)}`,
-  ].filter(Boolean).join("\n\n");
-  const out = await produce(s, "reviewer", "findings.md", parseFindings, prompt, reviewerPermissions(s), { checklist: o.checklist });
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const out = await produce(s, "reviewer", "findings.md", parseFindings, prompt, reviewerPermissions(s), {
+    checklist: o.checklist,
+  });
   if (!out) return false;
   s.reviews.push(out.findings);
   save(s);
@@ -104,7 +143,9 @@ export async function feature(s: State) {
     save(s);
   }
   await reviewLoop(s, {
-    attempts, rounds, checklist: "spec",
+    attempts,
+    rounds,
+    checklist: "spec",
     forReviewer: () => `## Plan\n${text}`,
     forBuilder: `## Plan\n${text}\n\n## Your job: fix these review findings\nAll tasks are done. A reviewer found these; fix all of them.`,
   });

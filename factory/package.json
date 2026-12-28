@@ -1,0 +1,17 @@
+{
+  "name": "lazyass",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "lazyass": "src/cli.ts"
+  },
+  "scripts": {
+    "check": "bun check && bun lint --max-warnings 0 . ../skills && bun fmt --check . ../skills",
+    "fix": "bun lint --fix . ../skills ; bun fmt . ../skills",
+    "test": "bun test --parallel=4 . ../skills"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0"
+  }
+}

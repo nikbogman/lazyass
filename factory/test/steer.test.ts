@@ -2,6 +2,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { parseReply } from "../src/parse.ts";
 import { killTree } from "../src/state.ts";
 import { PLAN } from "./fake.ts";
@@ -20,7 +21,8 @@ type World = ReturnType<typeof world>;
 const start = (w: World) => w.cli(["start", "--name", "feat", "add the feature"]);
 const steer = async (w: World, words = WORDS) => (await w.cli(["steer", "feat", words])).out;
 const wait = async (w: World) => (await w.cli(["status", "feat", "--wait"])).out;
-const agents = (w: World) => w.calls().map((c) => (c.permissions.allow.includes("Edit(./.lazyass/reply.md)") ? "reply" : c.agent));
+const agents = (w: World) =>
+  w.calls().map((c) => (c.permissions.allow.includes("Edit(./.lazyass/reply.md)") ? "reply" : c.agent));
 const of = (w: World, agent: string) => w.calls().filter((_, i) => agents(w)[i] === agent);
 
 /** Nothing that left the machine holds the user's later words. */
@@ -30,9 +32,12 @@ function notPushed(w: World, words = WORDS) {
 }
 
 test("the reply format", () => {
-  const spec = "## Request\nadd it\n\n## Recipe\nquick\n\n## Goal\nx\n\n## Out of scope\ny\n\n## Assumptions\nNone\n\n## Done when\n- [ ] z\n";
+  const spec =
+    "## Request\nadd it\n\n## Recipe\nquick\n\n## Goal\nx\n\n## Out of scope\ny\n\n## Assumptions\nNone\n\n## Done when\n- [ ] z\n";
   expect(parseReply("## Answer\nBecause.\n", "add it")).toEqual({ answer: "Because." });
-  expect(parseReply("## Question\nDrop it? Recommended: no", "add it")).toEqual({ question: "Drop it? Recommended: no" });
+  expect(parseReply("## Question\nDrop it? Recommended: no", "add it")).toEqual({
+    question: "Drop it? Recommended: no",
+  });
   expect(parseReply(`## Change\nWill do.\n\n${spec}`, "add it")).toMatchObject({ ack: "Will do.", recipe: "quick" });
   const bad = [
     "",
@@ -47,7 +52,9 @@ test("the reply format", () => {
 
 describe.concurrent("steer", () => {
   test("a change takes effect before the next task, and the Planner and Reviewer see it", async () => {
-    const w = world({ scenario: { dispatch: ["feature"], plan: [PLAN, PLAN3], build: [{ ...task1, gate: "a" }, task2, task3] } });
+    const w = world({
+      scenario: { dispatch: ["feature"], plan: [PLAN, PLAN3], build: [{ ...task1, gate: "a" }, task2, task3] },
+    });
     await start(w);
     await w.atGate("a");
     expect(await steer(w)).toBe("[feat] message saved. It is read before the next step.");
@@ -58,7 +65,17 @@ describe.concurrent("steer", () => {
     expect((await waiting).out).toEndWith("[feat] Will do: the new way");
     expect(await wait(w)).toStartWith("[feat] done");
     // Two messages, in order, then one revision.
-    expect(agents(w)).toEqual(["dispatcher", "planner", "builder", "reply", "reply", "planner", "builder", "builder", "reviewer"]);
+    expect(agents(w)).toEqual([
+      "dispatcher",
+      "planner",
+      "builder",
+      "reply",
+      "reply",
+      "planner",
+      "builder",
+      "builder",
+      "reviewer",
+    ]);
     const [first, second] = of(w, "reply");
     expect(first.prompt).toContain(`## The new message (the user's exact words)\n${WORDS}`);
     expect(first.prompt).not.toContain("and no emoji");
@@ -66,7 +83,8 @@ describe.concurrent("steer", () => {
     expect(second.prompt).toContain("## The new message (the user's exact words)\nand no emoji");
     expect(first.permissions.allow).toEqual(["Read(./**)", "Edit(./.lazyass/reply.md)"]);
     const revision = of(w, "planner")[1].prompt;
-    for (const part of [WORDS, "and no emoji", "Tasks 1 to 1 are done", "## Task 1: Write the feature", "The new way"]) expect(revision).toContain(part);
+    for (const part of [WORDS, "and no emoji", "Tasks 1 to 1 are done", "## Task 1: Write the feature", "The new way"])
+      expect(revision).toContain(part);
     expect(of(w, "builder")[1].prompt).toContain("Task 2 of 3");
     for (const part of [WORDS, "and no emoji", "The new way"]) expect(of(w, "reviewer")[0].prompt).toContain(part);
     expect(w.gh()[0].body).toContain("## Goal\nThe new way");
@@ -75,7 +93,13 @@ describe.concurrent("steer", () => {
   });
 
   test("a question leaves spec and plan alone", async () => {
-    const w = world({ scenario: { dispatch: ["feature"], reply: ["answer: Because it is simpler."], build: [{ ...task1, gate: "a" }, task2] } });
+    const w = world({
+      scenario: {
+        dispatch: ["feature"],
+        reply: ["answer: Because it is simpler."],
+        build: [{ ...task1, gate: "a" }, task2],
+      },
+    });
     await start(w);
     await w.atGate("a");
     const { spec } = w.state();
@@ -105,7 +129,13 @@ describe.concurrent("steer", () => {
   });
 
   test("a new question back ends the run until it is answered", async () => {
-    const w = world({ scenario: { dispatch: ["feature"], reply: ["question: Drop the table? Recommended: no"], build: [{ ...task1, gate: "a" }, task2] } });
+    const w = world({
+      scenario: {
+        dispatch: ["feature"],
+        reply: ["question: Drop the table? Recommended: no"],
+        build: [{ ...task1, gate: "a" }, task2],
+      },
+    });
     await start(w);
     await w.atGate("a");
     await steer(w);
@@ -114,12 +144,21 @@ describe.concurrent("steer", () => {
     expect(agents(w)).toEqual(["dispatcher", "planner", "builder", "reply"]);
     expect(w.state().task).toBe(1);
     expect((await w.cli(["cancel", "feat"])).out).toContain("[feat] cancelled");
-    expect((await w.cli(["steer", "feat", "no"])).err).toContain("[feat] is cancelled and can't be steered. Start a new feature");
+    expect((await w.cli(["steer", "feat", "no"])).err).toContain(
+      "[feat] is cancelled and can't be steered. Start a new feature",
+    );
   });
 
   test("a change after the review started is built and reviewed again, with fresh rounds", async () => {
     const blocking = "## Blocking B1: broken\nIn part.txt.\n";
-    const w = world({ scenario: { dispatch: ["feature"], plan: [PLAN, PLAN, PLAN3], review: [{ gate: "r", text: blocking }], build: [task1, task2, task3] } });
+    const w = world({
+      scenario: {
+        dispatch: ["feature"],
+        plan: [PLAN, PLAN, PLAN3],
+        review: [{ gate: "r", text: blocking }],
+        build: [task1, task2, task3],
+      },
+    });
     await start(w);
     await w.atGate("r");
     await steer(w);
@@ -148,7 +187,9 @@ describe.concurrent("steer", () => {
   });
 
   test("a message survives a killed run, and is handled once", async () => {
-    const w = world({ scenario: { dispatch: ["feature"], reply: [{ hang: true }], build: [{ ...task1, gate: "a" }, task2] } });
+    const w = world({
+      scenario: { dispatch: ["feature"], reply: [{ hang: true }], build: [{ ...task1, gate: "a" }, task2] },
+    });
     await start(w);
     await w.atGate("a");
     await steer(w);
