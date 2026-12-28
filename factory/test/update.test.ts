@@ -283,6 +283,38 @@ if (existsSync(dir + "/slow")) {
     expect(agents(w)).toEqual(["dispatcher", "builder"]);
   });
 
+  /** Kills the run in the review after the merge, and leaves the branch as an undo that was killed halfway does. */
+  async function killInUndo(w: World) {
+    await until(() => existsSync(join(w.scenario, "child.pid")), 150_000);
+    await out(w, "pause", "feat", "--now");
+    expect(w.state()).toMatchObject({ green: true, updating: { reviewing: true } });
+    sh(w.worktree(), "git", "reset", "-q", "--hard", w.state().updating.before);
+    expect(await out(w, "resume", "feat")).toBe("[feat] resumed.");
+    expect(await wait(w)).toStartWith("[feat] done");
+  }
+  const review = ["No findings\n", { hang: true }];
+
+  test("killed while it is undone: a lost repair is made again", async () => {
+    const fix = commit({ "fixed.txt": "x" });
+    const build = [done, held({ "part.txt": "x" }), fix, fix];
+    const w = world({ scenario: { ...reviewed, plan: [dependsOn("check.ts")], build, review } });
+    await moveMain(w, { "check.ts": NEEDS_FIXED });
+    await killInUndo(w);
+    expect(agents(w).slice(4)).toEqual(["reviewer", "builder", "reviewer", "builder", "reviewer"]);
+    expect(of(w, "builder")[3]!.prompt).toContain("needs fixed.txt");
+    expect(show(w, "fixed.txt")).toBe("x");
+    expect(body(w)).toContain("was reviewed again");
+    expect(merges(w)).toHaveLength(1);
+  });
+
+  test("killed while it is undone: a resolved conflict is kept, and reviewed again", async () => {
+    const w = world({ scenario: { ...reviewed, build: [done, held({ "part.txt": "x" }), done], review } });
+    await moveMain(w, both);
+    await killInUndo(w);
+    expect(agents(w).slice(4)).toEqual(["reviewer", "builder", "reviewer", "reviewer"]);
+    finished(w);
+  });
+
   test("a change of direction undoes it, and the new work is updated again", async () => {
     const plan2 = `${PLAN}\n## Task 3: The new way\nDo it.\n`;
     const scenario = {
@@ -382,6 +414,21 @@ describe.concurrent("lazyass update", () => {
     expect(agents(w).slice(4)).toEqual(["reviewer", "builder", "reviewer"]);
     expect(show(w, "feature.txt")).toBe("done");
     noMarkers(w);
+  });
+
+  test("a feature of the first version, saved without a recipe, counts as quick", async () => {
+    const w = world({ scenario: { build: [done, done] } });
+    expect(await w.feature()).toStartWith("[feat] done");
+    const { recipe, why, reviews, task, fixed, ...first } = JSON.parse(stateText(w));
+    expect({ recipe, why, reviews, task, fixed }).toMatchObject({ recipe: "quick", reviews: [] });
+    writeFileSync(join(w.home, "features", "feat", "state.json"), JSON.stringify(first));
+    commitToMain(w.project, { "feature.txt": "from main" });
+    pr(w, "OPEN");
+    await update(w);
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(agents(w)).toEqual(["dispatcher", "builder", "builder"]);
+    expect(show(w, "feature.txt")).toBe("done");
+    expect(edits(w)[0]!.body).toContain("Quick changes are not reviewed");
   });
 
   test("waits in the queue when all places are taken", async () => {

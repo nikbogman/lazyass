@@ -41,7 +41,7 @@ export async function stuck(s: State, reason: string): Promise<never> {
 
 /**
  * Puts the branch and the state back to before an update that is going on, if there is one.
- * Git first and one save at the end: killed in between, the update is only continued.
+ * Git first and one save at the end: killed in between, the update goes on from its merge commit (see `moveBranch`).
  */
 export async function undoUpdate(s: State) {
   if (!s.updating) return;

@@ -341,6 +341,9 @@ export function update(s: State, patch: Partial<Common> | (Status & Partial<Comm
   save(s);
 }
 
+/** The first version had only `quick` and saved no recipe. */
+export const recipeOf = (s: State): Recipe => s.recipe ?? "quick";
+
 /** In these phases the project's own commands ran. What they left uncommitted is no work, so it is dropped. */
 export const leftNoise = (s: State) => ["setup", "check", "app", "verify"].includes(s.phase);
 

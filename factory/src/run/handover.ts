@@ -12,7 +12,7 @@ import { exec } from "../process.ts";
 import { bugSections } from "../recipes/bugfix.ts";
 import { cleanupSections } from "../recipes/cleanup.ts";
 import { lastReview } from "../recipes/feature.ts";
-import { featureDir, messageOf, type State, update, worktreeDir } from "../state.ts";
+import { featureDir, messageOf, recipeOf, type State, update, worktreeDir } from "../state.ts";
 import { block } from "./end.ts";
 import { between, finish } from "./steer.ts";
 
@@ -21,7 +21,7 @@ async function updateSection(s: State) {
   const { main, builder, movedApp } = s.updated;
   const changed = !builder
     ? "No Builder had to change anything for it."
-    : s.recipe === "quick"
+    : recipeOf(s) === "quick"
       ? "A Builder had to change something for it. Quick changes are not reviewed."
       : "A Builder had to change something for it, and it was reviewed again.";
   const moved = movedApp && s.app?.sha === movedApp && "report" in s.app && movedApp === (await headOf(s));

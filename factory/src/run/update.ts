@@ -1,6 +1,6 @@
 // Updating a finished piece of work from main: one look, a merge if it matters, and what that takes to make good.
 // `State.updating` is set from the merge until it is finished or undone.
-import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, markdown, read } from "../agents/agents.ts";
@@ -25,7 +25,7 @@ import { bugfixReviewing } from "../recipes/bugfix.ts";
 import { buildUntilGreen, runChecks } from "../recipes/build.ts";
 import { cleanupReviewing } from "../recipes/cleanup.ts";
 import { featureReviewing, type Reviewing, reviewLoop } from "../recipes/feature.ts";
-import { featureDir, log, messageOf, save, type State, update, worktreeDir } from "../state.ts";
+import { featureDir, log, messageOf, recipeOf, save, type State, update, worktreeDir } from "../state.ts";
 import { Halt, Redirect, undoUpdate } from "./end.ts";
 import { pullRequest } from "./pull-request.ts";
 import { prepare } from "./setup.ts";
@@ -148,11 +148,31 @@ async function mergeCommit(s: State, tree: string, before: string, main: string,
   return (await git(worktreeDir(s.name), args)).trim();
 }
 
-/** Puts the branch on the merge commit, unless it is there or beyond already. */
-async function moveBranch(s: State, commit: string) {
+/**
+ * Puts the branch on the merge commit, unless it is there or beyond already.
+ * If an undo was killed halfway, the Builders' commits after the merge are lost, so what was saved about them goes too.
+ */
+async function moveBranch(s: State, u: Updating) {
   const wt = worktreeDir(s.name);
-  if (!(await isAncestor(wt, commit, `refs/heads/${branchOf(s.name)}`)))
-    await git(wt, ["reset", "--quiet", "--hard", commit]);
+  if (!(await isAncestor(wt, u.merge, `refs/heads/${branchOf(s.name)}`))) {
+    // Conflicts that a Builder resolved are in the merge commit itself, and that code passed the checks.
+    const tree = (await git(wt, ["rev-parse", `${u.merge}^{tree}`])).trim();
+    const resolved = u.conflicted.length > 0 && tree !== (await mergeTree(wt, u.before, u.main)).tree;
+    if (!resolved) writeFileSync(join(wt, ".lazyass", "progress.md"), u.progress);
+    // Saved before the reset, or a kill in between would leave the old state with the branch moved.
+    update(s, {
+      updating: { ...u, reviewing: false },
+      reviews: [...u.reviews],
+      fixed: u.fixed,
+      roundsFrom: u.roundsFrom,
+      app: u.app,
+      green: resolved,
+      attempts: 0,
+      lastFailure: undefined,
+      rejected: undefined,
+    });
+    await git(wt, ["reset", "--quiet", "--hard", u.merge]);
+  }
   // What main now tracks is no longer a file of ours, or later commits would leave it out.
   const tracked = new Set(zlist(await git(wt, ["ls-files", "-z"])));
   s.copied = s.copied.filter((p) => !tracked.has(p));
@@ -186,7 +206,7 @@ async function repair(s: State, u: Updating) {
     update(s, { lastFailure: failure, green: !failure });
     if (!failure) return;
   }
-  const attempts = Number(markdown(`recipes/${s.recipe}.md`).meta.attempts);
+  const attempts = Number(markdown(`recipes/${recipeOf(s)}.md`).meta.attempts);
   const plan = s.plan && `## Plan\n${s.plan.text}`;
   const job = u.conflicted.length
     ? blocks(
@@ -205,7 +225,7 @@ async function repair(s: State, u: Updating) {
 
 /** How the recipe reviews, or nothing: `quick` has no review. */
 function reviewing(s: State): Reviewing | undefined {
-  if (s.recipe === "quick") return;
+  if (recipeOf(s) === "quick") return;
   if (s.plan) return featureReviewing(s);
   return s.recipe === "bugfix" ? bugfixReviewing(s) : cleanupReviewing(s);
 }
@@ -224,8 +244,8 @@ async function reviewMerge(s: State, u: Updating) {
 
 /** Goes on with a merge until it is finished, wherever it was stopped. */
 async function complete(s: State) {
+  await moveBranch(s, s.updating!);
   let u = s.updating!;
-  await moveBranch(s, u.merge);
   if (!u.reviewing) {
     if (!s.green) await repair(s, u);
     // One clean merge commit in place of the one with markers and the Builders' work on it, so none is pushed.
