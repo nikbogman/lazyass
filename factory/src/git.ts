@@ -236,5 +236,37 @@ export async function clearIndexLock(wt: string) {
 export const headOf = async (s: State) =>
   (await git(worktreeDir(s.name), ["rev-parse", `refs/heads/${branchOf(s.name)}`])).trim();
 
-export const hasChanges = async (s: State) =>
-  (await gitTry(worktreeDir(s.name), ["diff", "--quiet", s.baseSha, `refs/heads/${branchOf(s.name)}`])).code !== 0;
+/** Whether the branch differs from a commit, by default the one it started from. */
+export const hasChanges = async (s: State, since = s.baseSha) =>
+  (await gitTry(worktreeDir(s.name), ["diff", "--quiet", since, `refs/heads/${branchOf(s.name)}`])).code !== 0;
+
+export const filesBetween = async (s: State, from: string, to: string) =>
+  zlist(await git(worktreeDir(s.name), ["diff", "-z", "--name-only", "--no-renames", from, to]));
+
+/** Every file the branch changed since it started, as `git diff --name-status` has it. */
+export const changedFiles = async (s: State) =>
+  (
+    await git(worktreeDir(s.name), [
+      "diff",
+      "--name-status",
+      "--no-renames",
+      s.baseSha,
+      `refs/heads/${branchOf(s.name)}`,
+    ])
+  ).trim();
+
+/** Which of these files were changed or deleted on the branch after a commit, as `git diff --name-status` has it. */
+export async function changesSince(s: State, sha: string, files: string[]): Promise<string> {
+  if (!files.length) return ""; // without paths, git would list every file
+  const args = [
+    "--literal-pathspecs",
+    "diff",
+    "--name-status",
+    "--no-renames",
+    sha,
+    `refs/heads/${branchOf(s.name)}`,
+    "--",
+    ...files,
+  ];
+  return (await git(worktreeDir(s.name), args)).trim();
+}

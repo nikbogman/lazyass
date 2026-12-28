@@ -41,3 +41,15 @@ For a bug fix:
 
 - The reported bug is gone at its cause, everywhere that shares it, not hidden or handled at one symptom.
 - Unless you are told why there is no automated test: a new test fails without the fix, and for the right reason: it shows the bug, not a compile, type or setup error.
+
+## Checklist: cleanup
+
+A point that doesn't hold is blocking.
+
+- Behaviour has not changed.
+- Nothing removed is still used, also by a name built from a string, config, scripts or code outside the project.
+- Nothing listed as unsure was removed.
+- Tests or checks were not weakened, and the tests added first were not weakened or deleted. Tests that covered only removed code may be gone.
+- The commits before the removal contain only tests.
+- Nothing was restructured or added that the spec doesn't ask for.
+- Every item listed for removal is gone. One that is still there because it is in use is a note.

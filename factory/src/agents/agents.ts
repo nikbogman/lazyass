@@ -12,6 +12,7 @@ import {
   type Invalid,
   parseCause,
   parseFindings,
+  parseRemovals,
   parseReply,
   parseRevisedPlan,
   parseVerified,
@@ -59,6 +60,8 @@ type Name = "dispatcher" | "planner" | "explorer" | "builder" | "reviewer" | "ve
 type Agent<T extends object> = {
   name: Exclude<Name, "builder">;
   file: string;
+  /** The section of the agent's file for this job, such as "Job: cause". */
+  part?: string;
   parse: (text: string, s: State) => Invalid | T;
   /** Denied on top of what no agent may do. */
   deny?: string[];
@@ -68,8 +71,11 @@ type Agent<T extends object> = {
 
 /** The recipe a spec must use, if that is settled. A spec the Planner sent back stays a feature. */
 export const chosenRecipe = (s: State) => (s.specProblem ? "feature" : s.forced);
-/** The same for a changed spec. Once a bug's cause is known there may be a test and a fix, which only a plan can take in a new direction. */
-export const changedRecipe = (s: State) => (s.recipe === "feature" || s.cause ? "feature" : s.forced);
+/**
+ * The same for a changed spec. Once a bug's cause is known, or a cleanup's list is made, there may be commits, which
+ * only a plan can take in a new direction.
+ */
+export const changedRecipe = (s: State) => (s.recipe === "feature" || s.cause || s.removals ? "feature" : s.forced);
 
 // Those that judge the work don't see what the Builders said about it.
 const NO_PROGRESS = ["Read(./.lazyass/progress.md)"];
@@ -83,7 +89,19 @@ export const AGENTS = {
     parse: (text, s) => parseReply(text, s.request, changedRecipe(s)),
   },
   planner: { name: "planner", file: "plan.md", parse: (text, s) => parseRevisedPlan(s, text) },
-  explorer: { name: "explorer", file: "cause.md", parse: (text, s) => parseCause(text, !!s.config.verify) },
+  explorer: {
+    name: "explorer",
+    file: "cause.md",
+    part: "Job: cause",
+    parse: (text, s) => parseCause(text, !!s.config.verify),
+  },
+  /** The Explorer again, for a cleanup. */
+  explorerCleanup: {
+    name: "explorer",
+    file: "removals.md",
+    part: "Job: cleanup",
+    parse: (text) => parseRemovals(text),
+  },
   reviewer: { name: "reviewer", file: "findings.md", parse: (text) => parseFindings(text), deny: NO_PROGRESS },
   verifier: {
     name: "verifier",
@@ -129,26 +147,27 @@ type Job = {
   level?: Level;
   /** The chosen level. The agent runs at this or what the job needs, whichever is higher. */
   min?: Level;
-  checklist?: string;
+  /** The section of the agent's file this job is shown, such as "Checklist: spec". */
+  part?: string;
   mcp?: Mcp;
 };
 
 /** Runs an agent, and writes each call down. A usage limit is no failed attempt: wait, then the same call again. */
 export async function callAgent(
   agent: Name | "mapper",
-  { level, min, checklist, ...job }: Job,
+  { level, min, part, ...job }: Job,
   record: (call: object) => void,
   wait: (until: number) => Promise<void>,
 ): Promise<Response> {
   const { meta, body } = markdown(`agents/${agent}.md`);
   if (!isLevel(meta.level) || !meta.effort) throw new Error(`agents/${agent}.md needs a level and an effort.`);
-  // The Reviewer's file ends with its checklists. It is shown only the one for this job.
-  const [own, ...lists] = body.split(/^(?=## Checklist: )/m);
+  // A file may end with sections for single jobs, such as the Reviewer's checklists. Only the one for this job is shown.
+  const [own, ...parts] = body.split(/^(?=## (?:Checklist|Job): )/m);
   const needed = level ?? meta.level;
   const request = {
     ...job,
     agent,
-    instructions: own + (checklist ? lists.find((l) => l.startsWith(`## Checklist: ${checklist}\n`))! : ""),
+    instructions: own + (part ? parts.find((p) => p.startsWith(`## ${part}\n`))! : ""),
     level: min && LEVELS.indexOf(min) > LEVELS.indexOf(needed) ? min : needed,
     effort: meta.effort,
   };
@@ -193,9 +212,9 @@ export const describe = (bad: Map<string, string>) =>
 /** Runs an agent for its file, with one retry if the file is refused. */
 export async function produce<T extends object>(
   s: State,
-  { name, file, parse, deny = [], failed }: Agent<T>,
+  { name, file, part, parse, deny = [], failed }: Agent<T>,
   prompt: string,
-  more: Pick<Job, "checklist" | "mcp"> = {},
+  more: Pick<Job, "part" | "mcp"> = {},
 ): Promise<T> {
   const who = name[0]!.toUpperCase() + name.slice(1);
   const permissions = {
@@ -209,7 +228,7 @@ export async function produce<T extends object>(
     rmSync(stateFile(s, file), { recursive: true, force: true });
     mkdirSync(dirname(stateFile(s, file)), { recursive: true });
     const again = s.rejected && `## Your last ${file} was rejected\n${s.rejected}`;
-    const r = await runAgent(s, name, { prompt: blocks(prompt, again), permissions, ...more });
+    const r = await runAgent(s, name, { prompt: blocks(prompt, again), permissions, part, ...more });
     const bad = await forbidden(s);
     if (bad.size) block(s, `The ${who} touched forbidden files: ${describe(bad)}. Nothing was pushed.`);
     if (!r.ok) {

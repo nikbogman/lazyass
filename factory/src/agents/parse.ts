@@ -1,5 +1,14 @@
 // What agents write, and what the script accepts of it.
-import { type Cause, type Finding, type Plan, type Recipe, RECIPES, type State, type Visible } from "../state.ts";
+import {
+  type Cause,
+  type Finding,
+  type Plan,
+  type Recipe,
+  RECIPES,
+  type Removals,
+  type State,
+  type Visible,
+} from "../state.ts";
 
 export type Invalid = { error: string };
 type Spec = { stop: string } | { spec: string; sections: Record<string, string>; recipe: Recipe; why: string };
@@ -180,6 +189,37 @@ export function parseCause(cause: string, visible = false): Invalid | { notFound
   if (!/^no test\b/i.test(test)) return { text, summary, visible: seen };
   const noTest = /^no test:\s*(\S[\s\S]*)/i.exec(test)?.[1];
   return noTest ? { text, summary, noTest, visible: seen } : { error: '## Test must say why: "no test: <why>".' };
+}
+
+/** The Explorer's list for a cleanup: `.lazyass/removals.md`. */
+export function parseRemovals(removals: string): Invalid | { nothing: string } | Removals {
+  const text = removals.replace(/\r\n/g, "\n").trim();
+  if (!text) return { error: "`.lazyass/removals.md` is missing or empty." };
+  const nothing = /^nothing to remove:\s*(\S[\s\S]*)/i.exec(text)?.[1];
+  if (nothing) return { nothing };
+  const doc = split(text);
+  if ("error" in doc) return doc;
+  const titles = ["Remove", "Unsure", "Missing tests"];
+  if (doc.head || doc.parts.map((p) => p.title).join() !== titles.join())
+    return {
+      error: `Write exactly the sections ${titles.map((t) => `## ${t}`).join(", ")}, in that order, or make the file "nothing to remove: ...".`,
+    };
+  const empty = doc.parts.find((p) => !p.body);
+  if (empty) return { error: `Section ## ${empty.title} is empty.` };
+  const [remove = "", unsure = "", missing = ""] = doc.parts.map((p) => p.body);
+  // An item goes on until the next line that starts with "- ".
+  if (!remove.startsWith("- ")) return { error: '## Remove must be a list of "- " items.' };
+  const items = remove.split(/^(?=- )/m);
+  const bad = items.find((item) => !/^- [^\n]+?:\s+(?!Tests:)\S[\s\S]*?\bTests:\s*\S/.test(item));
+  if (bad)
+    return {
+      error: `Under ## Remove, "${bad.split("\n")[0]}" is not "- <place>: <what, and why it can go>. Tests: <...>".`,
+    };
+  if (/^- \S/.test(missing)) return { text, remove, unsure };
+  const noTests = /^none:[ \t]*(\S.*)$/i.exec(missing)?.[1];
+  return noTests
+    ? { text, remove, unsure, noTests }
+    : { error: '## Missing tests must be a list of "- " items, or one line "none: <why>".' };
 }
 
 type Verified = { notChecked: string } | { findings: Finding[]; tried: string; broken: string; untested: string };

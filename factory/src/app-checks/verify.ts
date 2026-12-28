@@ -168,12 +168,14 @@ export async function appSection(s: State): Promise<string> {
     ? "the project has no feature map"
     : s.recipe === "quick"
       ? "quick changes are not checked"
-      : visible && !visible.yes
-        ? `the change can't be seen in the app: ${visible.why}`
-        : !s.app
-          ? "the work stopped before it could be checked"
-          : !app
-            ? "the code changed after the last check"
-            : app.notChecked;
+      : s.recipe === "cleanup"
+        ? "cleanups are not checked, because behaviour must not change"
+        : visible && !visible.yes
+          ? `the change can't be seen in the app: ${visible.why}`
+          : !s.app
+            ? "the work stopped before it could be checked"
+            : !app
+              ? "the code changed after the last check"
+              : app.notChecked;
   return `## Not checked in the app\n${why}`;
 }

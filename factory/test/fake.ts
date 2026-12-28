@@ -13,6 +13,9 @@ type Answer = string | null | (Control & { text?: string });
 export const CAUSE =
   "## Cause\nfeature.txt:1 says bad instead of done.\n\n## Effect\nThe user sees bad.\n\n## Test\nExpect done in feature.txt.\n\n## Shared by\nNone\n";
 
+export const REMOVALS =
+  "## Remove\n- old.txt: nothing reads it. Tests: missing\n\n## Unsure\nNone\n\n## Missing tests\n- Expect feature.txt to stay as it is.\n";
+
 export const PLAN =
   "## Files\n- feature.txt\n- part.txt\n\n## Task 1: Write the feature\nPut done in feature.txt.\n\n## Task 2: Add the second part\nWrite part.txt.\n";
 
@@ -99,9 +102,10 @@ export default async function fake(r: Request): Promise<Response> {
     const visible = r.prompt.includes("## Visible")
       ? `## Visible\n${scenario.visible === false ? "no: only an internal change" : "yes: the list"}\n\n`
       : "";
+    const listing = r.permissions.allow.includes("Edit(./.lazyass/removals.md)");
     const [key, file, fallback] = {
       planner: ["plan", "plan.md", PLAN.replace("## Task 1", `${visible}## Task 1`)],
-      explorer: ["cause", "cause.md", `${CAUSE}\n${visible}`],
+      explorer: listing ? ["removals", "removals.md", REMOVALS] : ["cause", "cause.md", `${CAUSE}\n${visible}`],
       reviewer: ["review", "findings.md", "No findings\n"],
     }[r.agent] as [string, string, string];
     const answer: Answer = scenario[key]?.[before] === undefined ? fallback : scenario[key][before];
@@ -142,7 +146,11 @@ export default async function fake(r: Request): Promise<Response> {
   }
 
   if (r.agent === "dispatcher") {
-    const kind = scenario.dispatch?.[before] ?? "ok";
+    let kind = scenario.dispatch?.[before] ?? "ok";
+    if (typeof kind === "object") {
+      await control(kind);
+      kind = kind.kind;
+    }
     const request = /## Request \(the user's exact words\)\n([\s\S]*?)(\n\n## |$)/.exec(r.prompt)![1];
     const verdict =
       kind === "question"
@@ -151,9 +159,11 @@ export default async function fake(r: Request): Promise<Response> {
           ? "feature: it has two parts"
           : kind === "bugfix"
             ? "bugfix: it used to work"
-            : "quick";
+            : kind === "cleanup"
+              ? "cleanup: it is unused"
+              : "quick";
     const rest =
-      kind === "ok" || kind === "feature" || kind === "bugfix"
+      kind === "ok" || kind === "feature" || kind === "bugfix" || kind === "cleanup"
         ? "## Goal\nAdd the feature\n\n## Out of scope\nNothing else\n\n## Assumptions\nNone\n\n## Done when\n- [ ] feature.txt says done\n"
         : "";
     mkdirSync(join(r.cwd, ".lazyass"), { recursive: true });

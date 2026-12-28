@@ -76,6 +76,8 @@ describe.concurrent("bugfix", () => {
     expect(dispatcher.prompt).toContain("bugfix: for something that worked");
     expect(dispatcher.prompt).toContain("Use `bugfix`.");
     expect(explorer.prompt).toContain("feature.txt says bad");
+    expect(explorer.instructions).toContain("## Job: cause");
+    expect(explorer.instructions).not.toContain("Job: cleanup");
     expect(writer.prompt).toContain("write only a failing test");
     expect(writer.prompt).toContain("feature.txt:1 says bad");
     expect(writer.prompt).not.toContain("CHECK SAYS");

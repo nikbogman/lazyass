@@ -23,7 +23,7 @@ The command and the skills run from this folder, so keep it. `git pull` updates 
 |---|---|---|
 | <img src="docs/agents/dispatcher.svg" width="40" alt=""> | **Dispatcher** | The one you talk to. Turns your request into a short spec, picks the recipe, and answers when you ask or change something |
 | <img src="docs/agents/planner.svg" width="40" alt=""> | **Planner** | Reads the code and splits the spec into tasks |
-| <img src="docs/agents/explorer.svg" width="40" alt=""> | **Explorer** | Answers one question about the code, such as what causes a bug |
+| <img src="docs/agents/explorer.svg" width="40" alt=""> | **Explorer** | Answers one question about the code, such as what causes a bug or what can be removed |
 | <img src="docs/agents/builder.svg" width="40" alt=""> | **Builder** | Writes the code, one task at a time. The only one that changes it |
 | <img src="docs/agents/reviewer.svg" width="40" alt=""> | **Reviewer** | Compares the result with the spec, without having seen the work being done |
 | <img src="docs/agents/verifier.svg" width="40" alt=""> | **Verifier** | Opens the running app and tries the change, if it can be seen there |
@@ -36,6 +36,7 @@ The Dispatcher picks one:
 
 - **quick**: a Builder makes the change and the project's checks run. For small things.
 - **bugfix**: an Explorer finds the cause, a Builder writes a failing test and then the fix, and a Reviewer checks that behaviour. For something that worked, or should work, and doesn't.
+- **cleanup**: an Explorer lists what to remove, a Builder adds missing tests and then removes it, and a Reviewer checks that behaviour didn't change. For what is unused.
 - **feature**: a Planner splits the work into tasks, a fresh Builder does each, then a Reviewer and a Builder go back and forth until nothing blocking is left.
 
 Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft. The design is in [docs/spec.md](docs/spec.md), and what isn't built yet in [docs/ideas.md](docs/ideas.md).
@@ -103,7 +104,7 @@ Agents get an allowlist, and nothing is pushed if a commit touches off-limits, g
 
 Copied files are never committed. In `copy` and `offLimits`, a pattern without `/` matches at any depth.
 
-The request, your later messages, chat context and feature state stay on your machine. Only code commits are pushed. The pull request text quotes the spec's goal and assumptions, the task titles or the cause of a bug, the review findings, the Builders' notes and what the Verifier tried.
+The request, your later messages, chat context and feature state stay on your machine. Only code commits are pushed. The pull request text quotes the spec's goal and assumptions, the task titles, the cause of a bug or what a cleanup listed, the review findings, the Builders' notes and what the Verifier tried.
 
 ## Working on the code
 

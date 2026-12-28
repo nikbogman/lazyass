@@ -10,11 +10,11 @@ import {
   specPart,
   visibleAsk,
 } from "../agents/prompt.ts";
-import { branchOf, discardNoise, git, hasChanges, headOf, zlist } from "../git.ts";
+import { changesSince, filesBetween, hasChanges, headOf } from "../git.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
-import { type Cause, type FailingTest, save, type State, update, worktreeDir } from "../state.ts";
-import { buildUntilGreen, commands, runBuilder } from "./build.ts";
+import { type Cause, type FailingTest, save, type State, update } from "../state.ts";
+import { buildUntilGreen, checkUntouched, runBuilder, runChecks } from "./build.ts";
 import { reviewLoop } from "./feature.ts";
 
 async function findCause(s: State): Promise<Cause> {
@@ -37,18 +37,7 @@ async function findCause(s: State): Promise<Cause> {
 
 /** A test counts when the checks, which passed before, fail with it. */
 async function failingTest(s: State, attempts: number, cause: string) {
-  const check = async () => {
-    update(s, { phase: "check" }); // a run killed here drops what the checks left behind
-    const failure = await commands(s, s.config.check);
-    await discardNoise(s);
-    return failure;
-  };
-  if (!s.checkedBase) {
-    const failure = await check();
-    if (failure)
-      block(s, `The checks already fail on the untouched code, so a failing test would prove nothing.\n${failure}`);
-    s.checkedBase = true;
-  }
+  await checkUntouched(s, "so a failing test would prove nothing");
   const job = `${cause}\n\n## Your job: write only a failing test\nWrite a test that shows this bug, and commit it. Don't fix the bug and don't change other code.\nThe checks pass now. Here they must fail with your test, because of the bug: not because it doesn't compile or typecheck.`;
   while (s.attempts < attempts) {
     if (!s.attempts) await between(s);
@@ -57,12 +46,10 @@ async function failingTest(s: State, attempts: number, cause: string) {
       ? "## The last attempt\nThe checks still passed, so there was no test that shows the bug."
       : undefined;
     await runBuilder(s, { job, retry });
-    const output = await check();
+    const output = await runChecks(s);
     if (output && (await hasChanges(s))) {
       const sha = await headOf(s);
-      const files = zlist(
-        await git(worktreeDir(s.name), ["diff", "-z", "--name-only", "--no-renames", s.baseSha, sha]),
-      );
+      const files = await filesBetween(s, s.baseSha, sha);
       update(s, { test: { sha, files, output }, attempts: 0 });
       return;
     }
@@ -74,20 +61,7 @@ async function failingTest(s: State, attempts: number, cause: string) {
 }
 
 /** The files of the failing test that were changed or deleted since it was seen failing. */
-async function testChanges(s: State): Promise<string> {
-  if (!s.test) return "";
-  const args = [
-    "--literal-pathspecs",
-    "diff",
-    "--name-status",
-    "--no-renames",
-    s.test.sha,
-    `refs/heads/${branchOf(s.name)}`,
-    "--",
-    ...s.test.files,
-  ];
-  return (await git(worktreeDir(s.name), args)).trim();
-}
+const testChanges = async (s: State) => (s.test ? changesSince(s, s.test.sha, s.test.files) : "");
 
 const testFiles = (test: FailingTest) => test.files.map((f) => `\`${f}\``).join(", ");
 
