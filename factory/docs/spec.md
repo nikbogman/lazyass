@@ -1,22 +1,8 @@
 # The factory: spec
 
-What the factory does now, and why. What isn't built is in [ideas.md](ideas.md). Setup, config and command examples are in the [README](../README.md).
+What the factory does now, and why. What isn't built is in [ideas.md](ideas.md). Setup, config and command examples are in the [README](../README.md), and the words used here in the [glossary](../AGENTS.md#glossary).
 
 The problem: steering a coding agent through planning, review and fixes by hand depends on remembering each step, and one long chat gets worse as it fills up. The factory takes one request, works outside the chat, and ends with a pull request.
-
-## Glossary
-
-| Term | Meaning |
-|---|---|
-| **Feature** | One request and all work for it, bug fixes included. Has a name, a branch `lazyass/<name>` and a worktree. |
-| **Recipe** | The fixed chain of agents, loop and limits for one kind of work. |
-| **Agent** | A role: what it reads, what it writes and what it may not do. |
-| **Adapter** | The only part that knows how to start a vendor's coding agent. |
-| **Level** | How capable a model an agent needs: `standard`, `strong` or `max`. The adapter maps levels to models. |
-| **Round** | One review and the fixes that follow it. |
-| **Blocking finding** | Breaks the spec or causes a bug. Anything else is a **note**. |
-| **Feature state** | The files describing a feature: request, spec, plan, progress, findings. |
-| **Feature map** | Files in a project that describe its screens, for the Verifier. |
 
 ## Principles
 

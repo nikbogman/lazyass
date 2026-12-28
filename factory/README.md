@@ -88,4 +88,4 @@ The request, your later messages, chat context and feature state stay on your ma
 
 ## Working on the code
 
-See [AGENTS.md](../AGENTS.md).
+See [AGENTS.md](AGENTS.md).

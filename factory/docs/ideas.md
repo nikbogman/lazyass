@@ -26,7 +26,7 @@ Invalid feature name "": use a-z, 0-9 and "-", up to 50 characters.
 
 **Test:** in [factory/test/cli.test.ts](../test/cli.test.ts), in `describe.concurrent("start", ...)`. The first test there, which "makes a name", is a good example. Start with a Cyrillic request and no `--name`, read the name from the output (`[<name>] started in ...`), and check that `w.state(name).request` is the original text.
 
-From `factory/`, run `bun install` once, then `bun test test/cli.test.ts` and `bun run check`. The rules for the code are in [AGENTS.md](../../AGENTS.md).
+From `factory/`, run `bun install` once, then `bun test test/cli.test.ts` and `bun run check`. The rules for the code are in [AGENTS.md](../AGENTS.md).
 
 ## Several features at once
 

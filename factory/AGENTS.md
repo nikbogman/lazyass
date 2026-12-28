@@ -1,0 +1,52 @@
+# The factory
+
+The `lazyass` command, TypeScript on Bun. What it does and why is in [docs/spec.md](docs/spec.md).
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| **Feature** | One request and all work for it, bug fixes included. Has a name, a branch `lazyass/<name>` and a worktree. |
+| **Recipe** | The fixed chain of agents, loop and limits for one kind of work. |
+| **Agent** | A role: what it reads, what it writes and what it may not do. |
+| **Adapter** | The only part that knows how to start a vendor's coding agent. |
+| **Level** | How capable a model an agent needs: `standard`, `strong` or `max`. The adapter maps levels to models. |
+| **Round** | One review and the fixes that follow it. |
+| **Blocking finding** | Breaks the spec or causes a bug. Anything else is a **note**. |
+| **Feature state** | The files describing a feature: request, spec, plan, progress, findings. |
+| **Feature map** | Files in a project that describe its screens, for the Verifier. |
+
+## Working on the code
+
+`src/`, from the bottom up:
+
+- `guards.ts`, `paths.ts`, `process.ts`, `state.ts`, `git.ts`: checking data from outside, where the repo is, running programs, saved state, git and the rules on what may be pushed
+- `agents/`: the adapter, what each agent hands back and may do, prompts, parsers
+- `app/`: the browser, the project's running app, the Verifier's step, the feature map
+- `recipes/`: the steps of a build, bugfix and feature
+- `run/`: one run from start to pull request, its messages, and how it ends. `end.ts`, `mail.ts` and `steer.ts` are lower down: agents and recipes use them to stop, wait and read messages
+- `commands/`: one file per command; `cli.ts` picks one
+
+Run from this folder:
+
+```sh
+bun install
+bun run check   # types, lint, format
+bun run fix     # what lint and format can fix
+bun run test    # everything, about 2.5 minutes; one file: bun test test/quick.test.ts
+```
+
+- Use what Bun has built in, then `node:` modules. No runtime dependencies.
+- Start processes with `Bun.spawn` or `Bun.spawnSync`, never `node:child_process`. Run git through `src/git.ts`.
+- `node:fs` is right for folders, links, renames and synchronous writes, which Bun has no own version of.
+- Modules import in one direction. The linter fails on a loop.
+- Data from outside (files, arguments, JSON, an agent's output) is `unknown` until one parser has checked it. No `any` and no `as` past that point.
+- Tests run the real command against a temporary repository with a fake agent. Test what a user can see, not internal functions.
+- It has to work on Windows and Linux.
+
+## Rules
+
+- Agents must never read or commit secrets, off-limits or copied files, and never push. The checks for that are in `git.ts` and in each agent's permissions: don't loosen them.
+- Nothing a check prints, and nothing the user wrote, goes into a pull request.
+- `agents/*.md` and `recipes/*.md` are read by the code: headings and frontmatter are a format.
+- Tests must not use a real agent, account or `~/.lazyass`.
