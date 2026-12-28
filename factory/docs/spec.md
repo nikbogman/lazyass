@@ -1,6 +1,6 @@
 # The factory: spec
 
-What the factory does now, and why. What isn't built is in [ideas.md](ideas.md). Setup, config and command examples are in the [README](../../README.md#the-factory).
+What the factory does now, and why. What isn't built is in [ideas.md](ideas.md). Setup, config and command examples are in the [README](../README.md).
 
 The problem: steering a coding agent through planning, review and fixes by hand depends on remembering each step, and one long chat gets worse as it fills up. The factory takes one request, works outside the chat, and ends with a pull request.
 
@@ -118,7 +118,7 @@ This prevents accidents. It is not a sandbox: `setup` and `check` run code the B
 
 ## Config
 
-`lazyass.toml` in the project; the keys are in the [README](../../README.md#connect-a-project).
+`lazyass.toml` in the project; the keys are in the [README](../README.md#connect-a-project).
 
 - It is read once, at `start`, so an agent can't widen its own permissions.
 - Unknown keys are refused, so a typo in `offLimits` can't go unnoticed.

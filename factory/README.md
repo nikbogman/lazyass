@@ -1,0 +1,91 @@
+# The factory
+
+The `lazyass` command. It builds a request in the background, in its own git worktree, by a few agents that each have one job, and opens a pull request. Setup is in the [main README](../README.md#setup).
+
+You can use the commands below, or say "tell the factory to ..." in an agent session: the [`factory`](../skills/factory/SKILL.md) skill runs them for you.
+
+## Agents
+
+| | Agent | Job |
+|---|---|---|
+| <img src="docs/agents/dispatcher.svg" width="40" alt=""> | **Dispatcher** | The one I talk to. Turns my request into a short spec, picks the recipe, and answers when I ask or change something |
+| <img src="docs/agents/planner.svg" width="40" alt=""> | **Planner** | Reads the code and splits the spec into tasks |
+| <img src="docs/agents/explorer.svg" width="40" alt=""> | **Explorer** | Answers one question about the code, such as what causes a bug |
+| <img src="docs/agents/builder.svg" width="40" alt=""> | **Builder** | Writes the code, one task at a time. The only one that changes it |
+| <img src="docs/agents/reviewer.svg" width="40" alt=""> | **Reviewer** | Compares the result with the spec, without having seen the work being done |
+| <img src="docs/agents/verifier.svg" width="40" alt=""> | **Verifier** | Opens the running app and tries the change, if it can be seen there |
+
+Their instructions are in [agents/](agents).
+
+## Recipes
+
+The Dispatcher picks one:
+
+- **quick**: a Builder makes the change and the project's checks run. For small things.
+- **bugfix**: an Explorer finds the cause, a Builder writes a failing test and then the fix, and a Reviewer checks that behaviour. For something that worked, or should work, and doesn't.
+- **feature**: a Planner splits the work into tasks, a fresh Builder does each, then a Reviewer and a Builder go back and forth until nothing blocking is left.
+
+Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft. The design is in [docs/spec.md](docs/spec.md), and what isn't built yet in [docs/ideas.md](docs/ideas.md).
+
+## Connect a project
+
+In a Claude session in the project, say "connect this project to the factory". The [`factory-setup`](../skills/factory-setup/SKILL.md) skill works out the settings, tries them in a fresh copy and writes `lazyass.toml` to the project's root:
+
+```toml
+check = ["bun test"]
+setup = ["bun install"]
+copy = [".env"]
+offLimits = ["backups/**"]
+preview = "bun dev"
+deploy = "bun run deploy"
+```
+
+Only `check` is required.
+
+- **check**: tests the code
+- **setup**: prepares a fresh copy of the project
+- **copy**: git-ignored files the project needs; agents can't read them
+- **offLimits**: files agents must leave alone
+- **preview**, **deploy**: shown in the pull request, never run
+
+## Commands
+
+```sh
+lazyass start --name sort-by-rating --project my-app add sorting by rating
+lazyass start --recipe feature add a settings page   # choose the recipe yourself
+lazyass status
+lazyass status sort-by-rating --wait
+lazyass steer sort-by-rating --wait use stars instead   # a change, an answer or a question
+lazyass pause sort-by-rating                            # after this task; --now stops at once
+lazyass resume sort-by-rating                           # also after a crash, reboot or failed handover
+lazyass cancel sort-by-rating
+lazyass clean                                          # remove the worktrees of merged features
+lazyass map                                            # how far the feature map is behind the code
+lazyass map check home.md                              # compare the map with the running app
+```
+
+A message is read between two steps. If lazyass has a question, the status is `waiting for an answer` and `steer` answers it. At a Claude usage limit it waits and continues by itself.
+
+`--project` is a path or the name of a folder next to lazyass. `-` as the request reads it from stdin.
+
+`lazyass status <name>` also shows what the agents used: their number, their own working time without waiting, and the cost at API prices. With a Claude subscription you pay nothing extra.
+
+A finished feature keeps its worktree until you run `lazyass clean`. It asks `gh` which pull requests are merged, and removes those features' worktrees and local branches. Their status and log stay. It leaves a feature alone, and says why, if it has commits or files that are not in the merged pull request, or a copied file (such as `.env`) that differs from the project's own. Other git-ignored files, such as `node_modules` or notes you put there, are removed without a warning.
+
+State lives in `~/.lazyass` (`LAZYASS_HOME`): worktrees, status and a log per feature.
+
+## Checking in the app
+
+For `feature` and `bugfix`, lazyass can also try the change in the running app, with made-up data. The [`factory-map`](../skills/factory-map/SKILL.md) skill sets it up; [docs/app-checks.md](docs/app-checks.md) has the details and the limits of its protection.
+
+## Safety
+
+Agents get an allowlist, and nothing is pushed if a commit touches off-limits, git-ignored or copied files. This prevents accidents; it is not a sandbox, because `setup` and `check` run code the Builder wrote.
+
+Copied files are never committed. In `copy` and `offLimits`, a pattern without `/` matches at any depth.
+
+The request, your later messages, chat context and feature state stay on your machine. Only code commits are pushed. The pull request text quotes the spec's goal and assumptions, the task titles or the cause of a bug, the review findings, the Builders' notes and what the Verifier tried.
+
+## Working on the code
+
+See [AGENTS.md](../AGENTS.md).

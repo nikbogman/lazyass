@@ -1,6 +1,6 @@
 # Checking in the app
 
-How the [factory](../../README.md#the-factory) tries a change in the running app. The `factory-map` skill sets this up.
+How the [factory](../README.md) tries a change in the running app. The `factory-map` skill sets this up.
 
 ## Config
 
