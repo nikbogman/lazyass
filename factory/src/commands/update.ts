@@ -33,8 +33,7 @@ async function refusal(s: State): Promise<string | undefined> {
     return `its worktree does not have ${branch} checked out: ${wt}`;
   if (s.status === "stuck" && s.updating) {
     const { reason } = s;
-    await undoUpdate(s);
-    update(s, { status: "stuck", reason, blocked: reason, updateFailed: true, phase: "handover" });
+    await undoUpdate(s, { status: "stuck", reason, blocked: reason, updateFailed: true, phase: "handover" });
   }
   const files = await uncommitted(s);
   if (files.length)
@@ -51,7 +50,7 @@ async function refusal(s: State): Promise<string | undefined> {
 
 export async function updateFeature(args: string[]) {
   const { name } = existing(args[0]);
-  revive(name);
+  revive();
   // Looked at first without the lock: a run holds it.
   const early = notFinished(existing(name));
   if (early) return console.log(`[${name}] ${early}`);

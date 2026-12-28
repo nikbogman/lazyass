@@ -484,7 +484,8 @@ describe.concurrent("lazyass update", () => {
     };
     const looks = "a run looks at main itself before its pull request.";
     await asState({ status: "running" }, `is running: ${looks}`);
-    await asState({ status: "queued", queuedAt: 1 }, `is queued: ${looks}`);
+    // Just starting, so it has not lost its process.
+    await asState({ status: "queued", queuedAt: 1, pid: undefined, spawnedAt: Date.now() }, `is queued: ${looks}`);
     await asState({ status: "paused" }, `is paused: ${looks}`);
     await asState({ status: "waiting", question: "why?" }, `is waiting: ${looks}`);
     await asState({ status: "cancelled" }, "is cancelled: only a finished feature can be updated.");

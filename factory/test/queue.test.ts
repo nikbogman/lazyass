@@ -1,6 +1,6 @@
 // Three features run at a time, or as many as config.toml says; the others wait in a queue.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { killTree } from "../src/process.ts";
@@ -169,6 +169,43 @@ describe.concurrent("queue", () => {
     expect(w.state("d").pid).toBeUndefined();
     b.go();
     await until(() => w.state("d").status === "done", 150_000);
+  });
+
+  test("update brings its own queued feature back, in its old position", async () => {
+    const w = world();
+    const d = w.own("d", interrupted({ ...done, gate: "g" }));
+    await paused(d);
+    const [a] = await full(w);
+    const f = w.own("f", gated);
+    await queue(f);
+    lose(w, d, 1); // ahead of `f`
+
+    // The first command: any other one would bring `d` back too.
+    expect(await d.run("update", "d")).toBe("[d] is queued: a run looks at main itself before its pull request.");
+    expect(w.state("d").queuedAt).toBe(1);
+    expect(w.state("d").spawnedAt).toBeGreaterThan(0);
+    a.go();
+    await d.atGate();
+    await isQueued(f);
+  });
+
+  test("update starts no second process for a queued feature that has one", async () => {
+    const w = world();
+    const [a] = await full(w);
+    const d = w.own("d");
+    await queue(d);
+    const dir = join(w.home, "features", "d");
+    await until(() => existsSync(join(dir, "waiter.db")), 150_000);
+    // Only the process itself makes it alive now. It reads the state all the time, so the file is swapped in whole.
+    writeFileSync(join(dir, "state.tmp"), JSON.stringify({ ...w.state("d"), spawnedAt: 0 }));
+    renameSync(join(dir, "state.tmp"), join(dir, "state.json"));
+    const before = w.state("d");
+
+    expect(await d.run("update", "d")).toStartWith("[d] is queued: ");
+    expect(w.state("d")).toEqual(before);
+    a.go();
+    expect(await d.run("status", "d", "--wait")).toStartWith("[d] done");
+    expect(d.calls().map((c) => c.agent)).toEqual(["dispatcher", "builder"]);
   });
 
   test("status --wait and steer --wait bring a lost feature back", async () => {
