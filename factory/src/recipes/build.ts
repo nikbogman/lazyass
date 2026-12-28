@@ -18,6 +18,22 @@ export async function commands(s: State, list: string[]): Promise<string | undef
   }
 }
 
+/** Runs the project's checks and drops what they left behind. Returns what failed, or nothing. */
+export async function runChecks(s: State): Promise<string | undefined> {
+  update(s, { phase: "check" }); // a run killed here drops what the checks left behind
+  const failure = await commands(s, s.config.check);
+  await discardNoise(s);
+  return failure;
+}
+
+/** The checks must pass before any change. `otherwise` says what couldn't be shown if they don't. */
+export async function checkUntouched(s: State, otherwise: string) {
+  if (s.checkedBase) return;
+  const failure = await runChecks(s);
+  if (failure) block(s, `The checks already fail on the untouched code, ${otherwise}.\n${failure}`);
+  s.checkedBase = true;
+}
+
 /** One fresh Builder, its work committed. */
 export async function runBuilder(s: State, o: { job?: string; level?: Level; retry?: string; mustChange?: boolean }) {
   const prompt = blocks(
@@ -51,9 +67,7 @@ export async function buildUntilGreen(
     update(s, { phase: "build", green: false });
     const retry = s.lastFailure && `## The last attempt failed these checks\n${s.lastFailure}`;
     await runBuilder(s, { ...o, retry });
-    update(s, { phase: "check" });
-    const failure = await commands(s, s.config.check);
-    await discardNoise(s);
+    const failure = await runChecks(s);
     s.attempts++;
     s.lastFailure = failure;
     if (!failure) {

@@ -7,6 +7,7 @@ import { blocks, contextPart, offLimitsPart, requestPart, said } from "../agents
 import { clearIndexLock, commitAll, discardNoise, git, untracked, zlist } from "../git.ts";
 import { bugfix } from "../recipes/bugfix.ts";
 import { buildUntilGreen, commands } from "../recipes/build.ts";
+import { cleanup } from "../recipes/cleanup.ts";
 import { feature, plan } from "../recipes/feature.ts";
 import { isWhole, leftNoise, load, lock, messageOf, RECIPES, save, type State, update, worktreeDir } from "../state.ts";
 import { block, steered, stuck } from "./end.ts";
@@ -100,7 +101,8 @@ async function recipe(s: State) {
   }
   await setUp(s);
   // Only a feature has a plan, and by now it has one.
-  await (s.plan ? feature(s, s.plan) : s.recipe === "bugfix" ? bugfix(s) : quick(s));
+  const steps = s.recipe === "bugfix" ? bugfix : s.recipe === "cleanup" ? cleanup : quick;
+  await (s.plan ? feature(s, s.plan) : steps(s));
   update(s, { phase: "handover" });
   await handover(s);
 }

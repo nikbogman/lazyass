@@ -10,6 +10,7 @@ import { appSection } from "../app-checks/verify.ts";
 import { branchOf, forbidden, git, headOf } from "../git.ts";
 import { exec } from "../process.ts";
 import { bugSections } from "../recipes/bugfix.ts";
+import { cleanupSections } from "../recipes/cleanup.ts";
 import { lastReview } from "../recipes/feature.ts";
 import { featureDir, messageOf, type State, update, worktreeDir } from "../state.ts";
 import { block } from "./end.ts";
@@ -31,6 +32,7 @@ async function writePullRequest(s: State) {
     s.blocked && `## Stuck\n${s.blocked.split("\n")[0]}`, // never the check output: it may print secrets
     `## Goal\n${sections["Goal"] ?? "-"}`,
     ...(await bugSections(s)),
+    ...(await cleanupSections(s)),
     s.plan && `## Tasks\n${s.plan.tasks.map((t, i) => `${i + 1}. ${t}`).join("\n")}`,
     `## What changed\n${[commitList, read(s, "progress.md").trim()].filter(Boolean).join("\n\n")}`,
     `## Assumptions\n${sections["Assumptions"] ?? "-"}`,

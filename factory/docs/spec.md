@@ -17,7 +17,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 |---|---|---|---|---|
 | **Dispatcher** | Writes the spec, picks the recipe, handles later messages | Spec, replies | strong | high |
 | **Planner** | Checks the spec against the code and splits it into tasks | Plan | strong | high |
-| **Explorer** | Finds the cause of a bug | Cause | standard | medium |
+| **Explorer** | Finds the cause of a bug, or lists what a cleanup can remove | Cause, or the list | standard | medium |
 | **Builder** | Does one task or fix, runs the checks, commits | Code, progress | standard, `strong` for retries and review fixes | medium |
 | **Reviewer** | Compares the diff with the spec, using a checklist | Findings | strong | high |
 | **Verifier** | Tries the change in the running app | Findings, screenshots | standard | medium |
@@ -35,11 +35,13 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 |---|---|
 | **quick** | Dispatcher, Builder, checks |
 | **bugfix** | Dispatcher, Explorer, a Builder for a failing test, a Builder for the fix, then Reviewer (`behaviour` checklist) and Builder in a loop |
+| **cleanup** | Dispatcher, Explorer, a Builder for missing tests, a Builder for the removal, then Reviewer (`cleanup` checklist) and Builder in a loop |
 | **feature** | Dispatcher, Planner, a Builder per task, then Reviewer (`spec` checklist) and Builder in a loop |
 
 - The Dispatcher picks the recipe and gives a reason. `--recipe` overrides it.
 - Work too big for `feature` is refused, with the reason.
 - **bugfix:** the checks must pass before the test is written and fail with it. Otherwise the test proves nothing. The Explorer can say that no automated test is reasonable; the pull request then gives the reason.
+- **cleanup:** only removes unused code, files and dependencies, and needless duplicates. The checks must pass on the untouched code, or unchanged behaviour couldn't be shown. Missing tests are written and committed before anything is removed. What the Explorer is unsure about stays, and the pull request reports it.
 
 ## The spec of a feature
 
@@ -56,7 +58,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 - Then the review. Blocking findings go to a Builder; notes go in the pull request.
 - **Done:** the checks pass, a fresh Reviewer finds nothing blocking, and the Verifier, if it runs, finds nothing broken.
 - **Stuck:** 3 attempts are used up, 5 rounds are used up, or the same finding is blocking in a third review. Committed work becomes a draft pull request, so it isn't lost.
-- **Stuck without a pull request:** nothing was changed, no cause was found, the checks already failed before a bug fix, or an agent touched a forbidden file.
+- **Stuck without a pull request:** nothing was changed, no cause was found, there is nothing to remove, the checks already failed before a bug fix or a cleanup, or an agent touched a forbidden file.
 - A Claude usage limit is not a failed attempt. The run waits and repeats the step after the reset, and so does `map check`.
 - The limits are in `factory/recipes/*.md`. They are guesses: if most features reach them, the plans are the problem. The log has the model, usage, cost and duration of every agent run.
 
@@ -64,7 +66,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 
 Config, the start script, the browser's protection and the upkeep of the map are in [app-checks.md](app-checks.md).
 
-- **When:** on `feature` and `bugfix`, after a clean review, in a project with a `[verify]` table, if the Planner or Explorer says the change can be seen. Never on `quick`.
+- **When:** on `feature` and `bugfix`, after a clean review, in a project with a `[verify]` table, if the Planner or Explorer says the change can be seen. Never on `quick` or `cleanup`.
 - **Something broken by the change** is blocking. A Builder fixes it, then the checks, the review and the Verifier run again, within the same 5 rounds. An app that doesn't start is blocking too.
 - **A wrong or incomplete map** about something the change touches is also blocking, and is corrected in the same pull request. The Reviewer blocks a changed screen without a map update.
 - **Something already broken, or that can't be tested,** is listed in the pull request and doesn't block.
@@ -89,7 +91,7 @@ Config, the start script, the browser's protection and the upkeep of the map are
 
 - **Each run is its own process** and survives the session that started it. A lock allows one run per feature.
 - **Messages are read between two steps,** never in the middle of an agent. On a paused feature they wait for `resume`.
-- **A change of direction** gives a new spec. In `feature`, finished tasks stay and the Planner revises the rest. A bugfix whose cause was already found continues as a `feature`. Attempts and rounds start again.
+- **A change of direction** gives a new spec. In `feature`, finished tasks stay and the Planner revises the rest. A bugfix whose cause was already found, or a cleanup whose list was made, continues as a `feature`. Attempts and rounds start again.
 - **Features don't share files:** each has its own branch and worktree, from the freshly fetched default branch of `origin`. There is no limit on how many run at once.
 - **A finished or stuck feature can't be steered.** Start a new one.
 
