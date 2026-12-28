@@ -32,8 +32,8 @@ const details = (s: State) =>
       s.mapDrift &&
       `Map: ${s.mapDrift} screen${s.mapDrift > 1 ? "s" : ""} changed since the map last described ${s.mapDrift > 1 ? "them" : "it"}. After merging, see which: lazyass map --project "${s.project}"`,
     `Project: ${s.project}`,
-    `Branch: ${branchOf(s.name)}`,
-    s.status !== "cancelled" && `Worktree: ${worktreeDir(s.name)}`,
+    (s.status !== "done" || existsSync(worktreeDir(s.name))) && `Branch: ${branchOf(s.name)}`, // `clean` removes both
+    existsSync(worktreeDir(s.name)) && `Worktree: ${worktreeDir(s.name)}`,
     hasScreenshots(s.name) && `Screenshots: ${screenshotDir(s.name)}`,
     `Log: ${logPath(s.name)}`,
   ]

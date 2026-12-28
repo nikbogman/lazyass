@@ -95,6 +95,7 @@ Config, the start script, the browser's protection and the upkeep of the map are
 | `pause` | Stops after the current task or step. `--now` stops at once |
 | `resume` | Continues a paused feature |
 | `cancel` | Stops at once, commits unfinished work to the branch, closes an open pull request and removes the worktree. Keeps the branch |
+| `clean` | For every finished feature whose pull request is merged: removes the worktree and the local branch, and keeps the status, log and feature state. Skips a feature with a live run, uncommitted files or commits that are not in the pull request |
 | `run` | Runs a feature to its end. `start` and `resume` call it. Also continues a killed run, or a handover that failed |
 | `map`, `map check` | Compares the feature map with the code, or with the running app |
 | `install` | Links the skills into Claude Code |

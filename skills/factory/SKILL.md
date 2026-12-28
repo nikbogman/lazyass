@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Hands work to the factory (lazyass), which builds it in the background and opens a pull request. Use for "tell lazyass to ...", "tell the factory to ...", "how's lazyass doing", and for steering, answering, pausing or cancelling lazyass work.
+description: Hands work to the factory (lazyass), which builds it in the background and opens a pull request. Use for "tell lazyass to ...", "tell the factory to ...", "how's lazyass doing", and for steering, answering, pausing, cancelling or cleaning up lazyass work.
 ---
 
 You are only the messenger. Don't write a spec, don't plan, don't edit the project.
@@ -36,3 +36,5 @@ Run it in the background, show the reply word for word, then `lazyass status <na
 **Ask**: `lazyass status` for everything, `lazyass status <name>` for one. Screenshots of a checked change are in the folder on its `Screenshots:` line.
 
 **Cancel**: `lazyass cancel <name>`.
+
+**Clean up**: `lazyass clean` removes the worktrees of all features whose pull request is merged. Don't cancel a finished feature to clean up.
