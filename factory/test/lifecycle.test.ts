@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { exec, killTree } from "../src/process.ts";
-import { cleanup, REPO, running, sh, until, world } from "./helpers.ts";
+import { cleanup, REPO, running, sh, until, world, write } from "./helpers.ts";
 
 const hangs = { write: { "wip.txt": "half done", ".env": "KEY=1" }, hang: true };
 
@@ -135,6 +135,19 @@ describe.concurrent("lifecycle", () => {
     for (let i = 0; i < 2; i++)
       expect((await w.cli(["start", "--name", "feat", "x"])).err).toContain("[feat] already exists");
     sh(w.project, "git", "rev-parse", "lazyass/feat");
+  });
+
+  test("a damaged state is named, and the other features are still shown", async () => {
+    const w = world();
+    await w.feature();
+    write(join(w.home, "features"), { "broken/state.json": '{"name": "bro' });
+    const r = await w.cli(["status"]);
+    const file = join(realpathSync.native(w.home), "features", "broken", "state.json");
+    expect(r).toEqual({
+      code: 0,
+      out: `[broken] can't be read: ${file}\n[feat] done: https://github.example/pr/1`,
+      err: "",
+    });
   });
 
   test("cancel closes an open pull request", async () => {

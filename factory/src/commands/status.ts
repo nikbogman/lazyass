@@ -54,6 +54,14 @@ export async function status(args: string[]) {
   }
   if (values.wait) throw new Error("--wait needs a feature name.");
   const dir = join(home(), "features");
-  const all = (existsSync(dir) ? readdirSync(dir).sort() : []).flatMap((n) => load(n) ?? []);
-  console.log(all.map(summary).join("\n") || "No features yet.");
+  const lines = (existsSync(dir) ? readdirSync(dir).sort() : []).flatMap((n) => {
+    let s: State | undefined;
+    try {
+      s = load(n);
+    } catch {
+      return `[${n}] can't be read: ${join(dir, n, "state.json")}`;
+    }
+    return s ? summary(s) : [];
+  });
+  console.log(lines.join("\n") || "No features yet.");
 }
