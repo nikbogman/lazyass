@@ -1,14 +1,17 @@
-// How a run stops before its last step: paused, stuck, or sent back to the top.
-import { existsSync, rmSync } from "node:fs";
+// How a run stops before its last step: paused, stuck, or sent back to the top. And how an update from main is undone.
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
-import { hasChanges } from "../git.ts";
-import { type State, update } from "../state.ts";
+import { discardNoise, git, hasChanges } from "../git.ts";
+import { type State, update, worktreeDir } from "../state.ts";
 import { mailLock, pauseFile } from "./mail.ts";
 
 /** The run ends here: paused, waiting or blocked. The state is saved. */
 export class Halt extends Error {}
 /** Take the recipe from the top: the direction changed, or only the handover is left. */
 export class Redirect extends Error {}
+/** An update from main can't be finished. It has to be undone, so nothing about the end is saved yet. */
+export class UpdateFailed extends Error {}
 
 export async function steered(steps: () => Promise<unknown>) {
   for (;;) {
@@ -23,15 +26,45 @@ export async function steered(steps: () => Promise<unknown>) {
 
 /** Ends the feature: stuck with nothing pushed. */
 export function block(s: State, reason: string): never {
+  if (s.updating) throw new UpdateFailed(reason);
   update(s, { status: "stuck", phase: "blocked", reason });
   throw new Halt();
 }
 
 /** Ends the feature: stuck, with any work kept as a draft pull request. */
 export async function stuck(s: State, reason: string): Promise<never> {
+  if (s.updating) throw new UpdateFailed(reason);
   if (!(await hasChanges(s))) block(s, reason);
   update(s, { blocked: reason, phase: "handover" });
   throw new Redirect();
+}
+
+/**
+ * Puts the branch and the state back to before an update that is going on, if there is one.
+ * Git first and one save at the end: killed in between, the update is only continued.
+ */
+export async function undoUpdate(s: State) {
+  if (!s.updating) return;
+  const { before, base, baseSha, reviews, fixed, roundsFrom, app, test, addedTests, progress } = s.updating;
+  const wt = worktreeDir(s.name);
+  await git(wt, ["reset", "--quiet", "--hard", before]);
+  await discardNoise(s);
+  writeFileSync(join(wt, ".lazyass", "progress.md"), progress);
+  update(s, {
+    base,
+    baseSha,
+    reviews,
+    fixed,
+    roundsFrom,
+    app,
+    test,
+    addedTests,
+    green: true,
+    attempts: 0,
+    lastFailure: undefined,
+    rejected: undefined,
+    updating: undefined,
+  });
 }
 
 export function pauseIfAsked(s: State) {

@@ -167,6 +167,31 @@ async function ignored(cwd: string, paths: string[]): Promise<string[]> {
   return zlist(r.out);
 }
 
+/** Whether `commit` has all of `ancestor`. */
+export async function isAncestor(cwd: string, ancestor: string, commit: string): Promise<boolean> {
+  const r = await gitTry(cwd, ["merge-base", "--is-ancestor", ancestor, commit]);
+  if (r.code > 1) throw new Error(`git merge-base failed: ${r.err}`);
+  return r.code === 0;
+}
+
+/**
+ * The tree that merging two commits gives, without touching a worktree or an index, so no merge is ever
+ * left in progress. Conflicted files hold markers labelled with the two arguments. Needs git 2.38.
+ */
+export async function mergeTree(cwd: string, ours: string, theirs: string) {
+  const run = async (args: string[]) => {
+    const merge = ["-c", "merge.directoryRenames=false", "merge-tree", "--write-tree", "--name-only", ...args];
+    const r = await gitTry(cwd, [...merge, ours, theirs]);
+    if (r.code > 1) throw new Error(`git merge-tree failed (git 2.38 or later is needed): ${r.err.trim()}`);
+    return r;
+  };
+  const r = await run(["-z", "--no-messages"]);
+  const [tree = "", ...conflicted] = zlist(r.out).map((p) => p.trim());
+  // After the tree and the files comes an empty line, then what git says.
+  const messages = r.code === 1 ? (await run([])).out.replace(/\r\n/g, "\n").split("\n\n").slice(1).join("\n\n") : "";
+  return { tree, conflicted, messages: messages.trim() };
+}
+
 /**
  * What the commits on the branch touched. A merge that brought in the base (a parent the base already has)
  * counts only for how it differs from that parent: what the base itself did is not the branch's work, but
@@ -180,11 +205,7 @@ async function touched(s: State, wt: string): Promise<string[]> {
   for (const line of merges) {
     const [merge = "", ...parents] = line.trim().split(" ");
     let main: string | undefined;
-    for (const parent of parents) {
-      const r = await gitTry(wt, ["merge-base", "--is-ancestor", parent, s.baseSha]);
-      if (r.code > 1) throw new Error(`git merge-base failed: ${r.err}`);
-      if (r.code === 0) main = parent;
-    }
+    for (const parent of parents) if (await isAncestor(wt, parent, s.baseSha)) main = parent;
     for (const parent of main ? [main] : parents)
       paths.push(...zlist(await git(wt, ["diff-tree", "-r", ...names, parent, merge])));
   }

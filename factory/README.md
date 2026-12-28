@@ -6,7 +6,7 @@ You can use the commands below, or say "tell the factory to ..." in an agent ses
 
 ## Setup
 
-You need git, [Bun](https://bun.sh) 1.5+, and `claude` and `gh`, both logged in.
+You need git 2.38+, [Bun](https://bun.sh) 1.5+, and `claude` and `gh`, both logged in.
 
 ```sh
 git clone https://github.com/nikbogman/lazyass.git
@@ -39,7 +39,11 @@ The Dispatcher picks one:
 - **cleanup**: an Explorer lists what to remove, a Builder adds missing tests and then removes it, and a Reviewer checks that behaviour didn't change. For what is unused.
 - **feature**: a Planner splits the work into tasks, a fresh Builder does each, then a Reviewer and a Builder go back and forth until nothing blocking is left.
 
-Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft. The design is in [docs/spec.md](docs/spec.md), and what isn't built yet in [docs/ideas.md](docs/ideas.md).
+Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft.
+
+If `main` has moved in a way that matters by then, lazyass merges it into the branch first and runs `setup` and the checks again. The pull request says that it was updated, and whether a Builder had to change something for it.
+
+The design is in [docs/spec.md](docs/spec.md), and what isn't built yet in [docs/ideas.md](docs/ideas.md).
 
 ## Connect a project
 

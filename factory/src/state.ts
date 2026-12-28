@@ -32,6 +32,7 @@ const PHASES = [
   "review",
   "app",
   "verify",
+  "update",
   "handover",
   "blocked",
 ] as const;
@@ -62,6 +63,30 @@ export type FailingTest = { sha: string; files: string[]; output: string };
 type AppCheck = { sha: string; passed: boolean } & (
   { notChecked: string } | { report: { tried: string; broken: string; untested: string } }
 );
+
+/** An update from main that is going on. See run/update.ts. */
+type Updating = {
+  /** The branch's commit before it. */
+  before: string;
+  /** The commit of main that is merged, and the merge commit. */
+  main: string;
+  merge: string;
+  conflicted: string[];
+  /** The review stage has begun. */
+  reviewing: boolean;
+  /** `.lazyass/progress.md` and the rest, as an undo restores them. */
+  progress: string;
+  base: string;
+  baseSha: string;
+  reviews: Finding[][];
+  fixed: number;
+  roundsFrom?: number;
+  app?: AppCheck;
+  test?: FailingTest;
+  addedTests?: { sha: string; files: string[] };
+};
+/** The last finished update. `movedApp`: the commit the app check was moved to. */
+type Updated = { main: string; builder: boolean; movedApp?: string };
 
 /** Every status, with what is only there, or always there, in that status. */
 export type Status =
@@ -126,6 +151,13 @@ type Common = {
   /** Why the pull request is a draft. */
   blocked?: string;
   prUrl?: string;
+  // Updating from main.
+  updating?: Updating;
+  updated?: Updated;
+  /** The feature is stuck only because of a failed update. */
+  updateFailed?: boolean;
+  /** `lazyass update` started this run. */
+  onlyUpdate?: boolean;
   /** Screen files changed since the map last described them, counted at handover. */
   mapDrift?: number;
   // Steering. See steer.ts.
@@ -149,6 +181,27 @@ const isReport = shape<{ report: { tried: string; broken: string; untested: stri
   report: shape({ tried: isText, broken: isText, untested: isText }),
 });
 const isAppBase = shape<{ sha: string; passed: boolean }>({ sha: isText, passed: isFlag });
+
+const isReviews = listOf(listOf(shape<Finding>({ id: isText, blocking: isFlag, title: isText, body: isText })));
+const isApp = maybe((v): v is AppCheck => isAppBase(v) && (isNotChecked(v) || isReport(v)));
+const isTest = maybe(shape<FailingTest>({ sha: isText, files: isTexts, output: isText }));
+const isAddedTests = maybe(shape({ sha: isText, files: isTexts }));
+const isUpdating = shape<Updating>({
+  before: isText,
+  main: isText,
+  merge: isText,
+  conflicted: isTexts,
+  reviewing: isFlag,
+  progress: isText,
+  base: isText,
+  baseSha: isText,
+  reviews: isReviews,
+  fixed: isNumber,
+  roundsFrom: maybe(isNumber),
+  app: isApp,
+  test: isTest,
+  addedTests: isAddedTests,
+});
 
 const isStatus: { [K in Status["status"]]: Check<Extract<Status, { status: K }>> } = {
   running: shape({ status: oneOf(["running"]), limitUntil: maybe(isNumber) }),
@@ -183,12 +236,12 @@ const isCommon = shape<Common>({
   why: maybe(isText),
   spec: maybe(isText),
   plan: maybe(shape<Plan>({ text: isText, tasks: isTexts, visible: isVisible })),
-  reviews: listOf(listOf(shape<Finding>({ id: isText, blocking: isFlag, title: isText, body: isText }))),
-  app: maybe((v): v is AppCheck => isAppBase(v) && (isNotChecked(v) || isReport(v))),
+  reviews: isReviews,
+  app: isApp,
   appFailure: maybe(isText),
   cause: maybe(shape<Cause>({ text: isText, summary: isText, noTest: maybe(isText), visible: isVisible })),
   checkedBase: maybe(isFlag),
-  test: maybe(shape<FailingTest>({ sha: isText, files: isTexts, output: isText })),
+  test: isTest,
   removals: maybe(
     shape<Removals & { sha: string }>({
       sha: isText,
@@ -198,7 +251,7 @@ const isCommon = shape<Common>({
       noTests: maybe(isText),
     }),
   ),
-  addedTests: maybe(shape({ sha: isText, files: isTexts })),
+  addedTests: isAddedTests,
   task: isNumber,
   fixed: isNumber,
   rejected: maybe(isText),
@@ -212,6 +265,10 @@ const isCommon = shape<Common>({
   lastFailure: maybe(isText),
   blocked: maybe(isText),
   prUrl: maybe(isText),
+  updating: maybe(isUpdating),
+  updated: maybe(shape<Updated>({ main: isText, builder: isFlag, movedApp: maybe(isText) })),
+  updateFailed: maybe(isFlag),
+  onlyUpdate: maybe(isFlag),
   mapDrift: maybe(isNumber),
   messages: maybe(listOf(shape({ id: isText, words: isText, reply: isText }))),
   question: maybe(isText),
@@ -289,6 +346,12 @@ export const leftNoise = (s: State) => ["setup", "check", "app", "verify"].inclu
 
 /** What a running feature is doing. */
 export function step(s: State): string {
+  // The phases of building and reviewing are used as usual while main is merged in.
+  if (s.updating || s.phase === "update") {
+    const inApp = s.phase === "app" || s.phase === "verify";
+    const what = s.phase === "review" ? ", review" : inApp ? ", checking in the app" : "";
+    return `updating from main${what}` + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
+  }
   if (s.phase === "plan") return "planning";
   if (s.phase === "review") return `review, round ${s.reviews.length + 1}`;
   if (s.phase === "cause") return "finding the cause";

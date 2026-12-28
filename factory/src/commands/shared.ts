@@ -124,7 +124,8 @@ export async function takeLock(name: string) {
 }
 
 /** The work is done, but its pull request could not be made. One that did get a draft has `blocked` as its reason. */
-export const handoverFailed = (s: State) => s.status === "stuck" && s.phase === "handover" && s.reason !== s.blocked;
+export const handoverFailed = (s: State) =>
+  s.status === "stuck" && (s.phase === "handover" || s.phase === "update") && s.reason !== s.blocked;
 
 export const queuedText = `${PLACES} features run at a time. It starts by itself when a place is free.`;
 

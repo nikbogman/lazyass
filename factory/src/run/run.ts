@@ -15,6 +15,7 @@ import { pauseFile, pending } from "./mail.ts";
 import { enter, seemsFree } from "./queue.ts";
 import { setUp } from "./setup.ts";
 import { ask, between } from "./steer.ts";
+import { endFailedUpdate, updateFromMain } from "./update.ts";
 
 /** Writes the spec and picks the recipe. */
 async function dispatch(s: State) {
@@ -48,11 +49,17 @@ async function quick(s: State) {
 async function recipe(s: State) {
   await clearIndexLock(worktreeDir(s.name));
   if (s.question) await between(s); // the answer comes first
-  if (s.phase === "handover") return handover(s);
+  // A failed `lazyass update` publishes nothing, also if it was killed before it could say so.
+  if (s.phase === "handover") return s.onlyUpdate && s.updateFailed ? endFailedUpdate(s) : handover(s);
   // Resuming: keep a killed Builder's work, drop a killed setup's or check's leftovers.
   if (leftNoise(s)) await discardNoise(s);
   else if (s.phase === "build") await commitAll(s, "Unfinished work from an interrupted run");
 
+  // The work is done: only the merge of main and the handover are left.
+  if (s.updating || s.phase === "update") {
+    await updateFromMain(s);
+    return handover(s);
+  }
   // Twice round if the Planner sends the spec back.
   while (!s.spec || (s.recipe === "feature" && (!s.plan || s.replan))) {
     if (!s.spec) await dispatch(s);
@@ -62,7 +69,8 @@ async function recipe(s: State) {
   // Only a feature has a plan, and by now it has one.
   const steps = s.recipe === "bugfix" ? bugfix : s.recipe === "cleanup" ? cleanup : quick;
   await (s.plan ? feature(s, s.plan) : steps(s));
-  update(s, { phase: "handover" });
+  update(s, { phase: "update" });
+  await updateFromMain(s);
   await handover(s);
 }
 
@@ -98,7 +106,7 @@ export async function run(name: string) {
         if (!s) throw new Error(`[${name}] no such feature.`);
         const answered = s.status === "waiting" && pending(s).length > 0;
         const wanted = s.status === "running" || s.status === "queued" || answered;
-        if (!(wanted || (s.status === "stuck" && s.phase === "handover"))) return;
+        if (!(wanted || (s.status === "stuck" && (s.phase === "handover" || s.phase === "update")))) return;
         if (s.status === "stuck") rmSync(pauseFile(name), { force: true }); // left over from before it got stuck
         if (!isWhole(name)) {
           const reason = `Its worktree is incomplete: a cancel did not finish. Close what uses ${worktreeDir(name)}, then: lazyass cancel ${name}`;

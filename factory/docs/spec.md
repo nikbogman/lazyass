@@ -16,9 +16,9 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 | Agent | Job | Writes | Level | Effort |
 |---|---|---|---|---|
 | **Dispatcher** | Writes the spec, picks the recipe, handles later messages | Spec, replies | strong | high |
-| **Planner** | Checks the spec against the code and splits it into tasks | Plan | strong | high |
+| **Planner** | Checks the spec against the code, splits it into tasks and names the files the work [depends on](#updating-from-main) | Plan | strong | high |
 | **Explorer** | Finds the cause of a bug, or lists what a cleanup can remove | Cause, or the list | standard | medium |
-| **Builder** | Does one task or fix, runs the checks, commits | Code, progress | standard, `strong` for retries and review fixes | medium |
+| **Builder** | Does one task or fix, runs the checks, commits | Code, progress | standard, `strong` for retries, review fixes and [updating from main](#updating-from-main) | medium |
 | **Reviewer** | Compares the diff with the spec, using a checklist | Findings | strong | high |
 | **Verifier** | Tries the change in the running app | Findings, screenshots | standard | medium |
 | **Mapper** | Compares the feature map with the app, for `lazyass map check` | A report | standard | medium |
@@ -61,6 +61,17 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 - **Stuck without a pull request:** nothing was changed, no cause was found, there is nothing to remove, the checks already failed before a bug fix or a cleanup, or an agent touched a forbidden file.
 - A Claude usage limit is not a failed attempt. The run waits and repeats the step after the reset, and so does `map check`.
 - The limits are in `factory/recipes/*.md`. They are guesses: if most features reach them, the plans are the problem. The log has the model, usage, cost and duration of every agent run.
+
+### Updating from main
+
+A run looks once at `main`, the default branch of `origin`, freshly fetched: after its work is done and before it opens the pull request, in every recipe. Work that is stuck is not updated.
+
+- **When it matters:** merging would conflict, both sides changed the same file, or `main` changed a file that the plan lists under `## Depends on`. A recipe without a Planner uses only the first two. Otherwise the pull request is opened as before.
+- **Merge, not rebase,** so nothing is ever force-pushed. Afterwards the diff for the Reviewer, the commits in the pull request and the check for forbidden files cover only the feature's own work. What `main` itself did to off-limits files doesn't block it.
+- **What is checked again:** `setup` and the checks run on the merged code. A clean merge that passes starts no agent. A Builder resolves conflicts, or repairs checks that fail after the merge, with the usual 3 attempts. If a Builder had to change something there is one more review, with fresh rounds, except in `quick`. After a clean merge without changes the app is not checked again, and the pull request says that the check was made before the update.
+- **No marked or half-merged commit is pushed.** A resolved merge is one merge commit.
+- **Failure:** the branch goes back to the commit before the update and the feature is stuck with the reason. Its work becomes a draft pull request without the update. A change of direction undoes a running update too.
+- **If `main` can't be fetched,** the handover has failed, and `resume` looks again.
 
 ## The Verifier
 

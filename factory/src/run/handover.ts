@@ -16,6 +16,21 @@ import { featureDir, messageOf, type State, update, worktreeDir } from "../state
 import { block } from "./end.ts";
 import { between, finish } from "./steer.ts";
 
+async function updateSection(s: State) {
+  if (!s.updated) return;
+  const { main, builder, movedApp } = s.updated;
+  const changed = !builder
+    ? "No Builder had to change anything for it."
+    : s.recipe === "quick"
+      ? "A Builder had to change something for it. Quick changes are not reviewed."
+      : "A Builder had to change something for it, and it was reviewed again.";
+  const moved = movedApp && s.app?.sha === movedApp && "report" in s.app && movedApp === (await headOf(s));
+  return blocks(
+    `## Updated from ${s.base}\nMerged \`${main.slice(0, 7)}\` into this branch. Setup and the checks ran on the merged code.\n${changed}`,
+    moved && "The app was checked before the update.",
+  );
+}
+
 async function writePullRequest(s: State) {
   const file = join(featureDir(s.name), "pr.md");
   if (existsSync(file)) return file;
@@ -38,6 +53,7 @@ async function writePullRequest(s: State) {
     `## Checks run\n${s.config.check.map((c) => `- \`${c}\``).join("\n")}\n${s.green ? "All passed." : "Not passing, or not finished."}`,
     s.reviews.length && `## Review\n${s.reviews.length} review round${s.reviews.length > 1 ? "s" : ""}.`,
     await appSection(s),
+    await updateSection(s),
     remaining.length && `## Remaining blocking findings\n${listFindings(remaining)}`,
     notes.length && `## Notes from review\n${listFindings(notes)}`,
     s.config.preview && `## Preview\n\`${s.config.preview}\``,

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { AGENTS, changedRecipe, produce, stateFile } from "../agents/agents.ts";
 import { blocks, contextPart, requestPart } from "../agents/prompt.ts";
 import { featureDir, save, type State, type Status, update } from "../state.ts";
-import { block, Halt, pauseIfAsked, Redirect } from "./end.ts";
+import { block, Halt, pauseIfAsked, Redirect, undoUpdate } from "./end.ts";
 import { mailLock, messageText, pauseFile, pending } from "./mail.ts";
 
 // Set while the Dispatcher reads a message, and left set if that ends the feature: don't start on messages again.
@@ -34,9 +34,13 @@ async function handle(s: State, id: string) {
   const out = await produce(s, AGENTS.dispatcherReply, prompt);
   handling = false;
   const reply = "answer" in out ? out.answer : "question" in out ? out.question : out.ack;
+  // A change, or the end: an update from main goes first, before the message counts as handled.
+  if ("ack" in out) await undoUpdate(s);
   (s.messages ??= []).push({ id, words, reply });
   if ("question" in out) s.question = out.question;
   if ("answer" in out || "question" in out) return save(s);
+  s.updateFailed = undefined;
+  s.onlyUpdate = undefined;
   if ("stop" in out) block(s, `${out.stop}\nTo go on, start a new feature.`);
   // A change of direction: what is left is built again, with fresh attempts and review rounds.
   const { recipe } = out;
