@@ -99,7 +99,7 @@ function browsers(profile: string): number {
     .filter((l) => l.includes(profile) && !l.includes("browser.ts")).length;
 }
 
-function start(name: string) {
+function start(name: string, browser?: string) {
   const dirs = { shots: join(root, name, "shots"), profile: join(root, name, "profile") };
   const p = Bun.spawn(
     [
@@ -108,6 +108,7 @@ function start(name: string) {
       JSON.stringify({ url: app.url.href, hosts: [], ...dirs }),
     ],
     {
+      env: browser ? { ...process.env, LAZYASS_BROWSER: browser } : process.env,
       stdin: "pipe",
       stdout: "pipe",
       stderr: "inherit",
@@ -160,6 +161,15 @@ const ref = (outline: string, label: string) => {
 test("the resolver rules allow the app and the listed hosts only", () => {
   expect(resolverRules([])).toBe("MAP * ~NOTFOUND , EXCLUDE 127.0.0.1");
   expect(resolverRules(["image.tmdb.org"])).toBe("MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE image.tmdb.org");
+});
+
+test("a browser that can't start: the error has its reason", async () => {
+  const b = start("broken", process.execPath); // Bun refuses a browser's flags
+  const { failed, out } = await b.call("open", { screen: "tv", path: "/" });
+  expect(failed).toBe(true);
+  expect(out).toMatch(/^The browser closed\. Open the page again\. It said: .+/);
+  void b.p.stdin.end();
+  await b.p.exited;
 });
 
 describe.skipIf(!installed)("the browser server", () => {

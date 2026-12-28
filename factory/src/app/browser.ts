@@ -296,7 +296,7 @@ function server(o: Options) {
         "about:blank",
       ],
       {
-        stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
+        stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
         windowsHide: true,
         detached: process.platform !== "win32",
       },
@@ -304,10 +304,19 @@ function server(o: Options) {
     child = started;
     input = undefined;
     unsent = Buffer.alloc(0);
-    const gone = () => {
+    let said = "";
+    void (async () => {
+      for await (const text of started.stderr.pipeThrough(new TextDecoderStream())) said = (said + text).slice(-20_000);
+    })().catch(() => {});
+    const gone = async () => {
       if (child === started) child = undefined;
-      for (const w of waiting.values()) w.fail(new Error("The browser closed. Open the page again."));
+      const lost = [...waiting.values()];
       waiting.clear();
+      await Bun.sleep(100); // for its last words
+      const lines = said.split("\n").filter((l) => l.trim());
+      const why = lines.find((l) => l.includes(":FATAL:")) ?? lines.at(-1);
+      const reason = why ? ` It said: ${why.trim().slice(0, 500)}` : "";
+      for (const w of lost) w.fail(new Error(`The browser closed. Open the page again.${reason}`));
     };
     void started.exited.then(gone);
     const [, , , toBrowser, fromBrowser] = started.stdio;
