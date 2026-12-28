@@ -10,7 +10,8 @@ import { join } from "node:path";
 
 export type Options = { url: string; hosts: string[]; shots: string; profile: string };
 
-export function findBrowser(env: Record<string, string | undefined> = process.env): string {
+export function findBrowser(): string {
+  const env = process.env;
   if (env.LAZYASS_BROWSER) {
     if (existsSync(env.LAZYASS_BROWSER)) return env.LAZYASS_BROWSER;
     throw new Error(`LAZYASS_BROWSER is not a file: ${env.LAZYASS_BROWSER}`);
