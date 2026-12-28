@@ -101,7 +101,7 @@ export async function git(cwd: string, args: string[], input?: string): Promise<
 export const gitTry = (cwd: string, args: string[], input?: string) =>
   exec(["git", "-c", "core.quotePath=false", ...args], { cwd, input, timeoutMs: 180_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
 
-const zlist = (out: string) => out.split("\0").filter(Boolean);
+export const zlist = (out: string) => out.split("\0").filter(Boolean);
 export const untracked = async (wt: string) => zlist(await git(wt, ["ls-files", "-z", "-o", "--exclude-standard"]));
 
 /** The freshly fetched default branch of origin, or the local one when there is no origin. */

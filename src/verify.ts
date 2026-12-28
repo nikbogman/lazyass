@@ -3,7 +3,8 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { produce, ROOT, tail, writerOf } from "./agents.ts";
-import { findBrowser, TOOLS } from "./browser.ts";
+import type { Mcp } from "./adapter.ts";
+import { findBrowser, type Options, TOOLS } from "./browser.ts";
 import { branchOf, discardNoise } from "./git.ts";
 import { parseVerified } from "./parse.ts";
 import { featureDir, type Finding, log, save, type State, worktreeDir } from "./state.ts";
@@ -52,13 +53,24 @@ export function appHelp(s: State, blocking: Finding[]): string | undefined {
   ].filter(Boolean).join("\n\n");
 }
 
-/** Starts `verify.start` and waits for its ready line. */
-async function startApp(s: State): Promise<{ stop: () => Promise<unknown> } & ({ url: string } | { failure: string })> {
-  const file = join(featureDir(s.name), "app.log");
+export const browserMcp = (o: Options): Mcp => ({
+  name: "browser",
+  command: [process.execPath, join(ROOT, "src", "browser.ts"), JSON.stringify(o)],
+  tools: TOOLS.map((t) => t.name),
+});
+
+export function removeProfile(profile: string) {
+  try {
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } catch {} // still held: the next check removes it
+}
+
+/** Starts `verify.start` in `cwd`, its output in `file`, and waits for its ready line. */
+export async function startApp(cwd: string, file: string, command: string): Promise<{ stop: () => Promise<unknown> } & ({ url: string } | { failure: string })> {
   rmSync(file, { force: true });
   // Detached, so that it outlives us for the moment it needs to stop the app.
-  const holder = spawn(process.execPath, [join(ROOT, "src", "app.ts"), file, s.config.verify!.start], {
-    cwd: worktreeDir(s.name),
+  const holder = spawn(process.execPath, [join(ROOT, "src", "app.ts"), file, command], {
+    cwd,
     detached: true,
     stdio: ["pipe", "ignore", "ignore"],
     windowsHide: true,
@@ -114,7 +126,7 @@ export async function verify(s: State): Promise<boolean> {
   s.phase = "app";
   s.appFailure = undefined;
   save(s);
-  const app = await startApp(s);
+  const app = await startApp(worktreeDir(s.name), join(featureDir(s.name), "app.log"), config.start);
   try {
     if ("failure" in app) {
       s.appFailure = app.failure;
@@ -142,11 +154,7 @@ export async function verify(s: State): Promise<boolean> {
         },
         prompt, verifierPermissions(s),
         {
-          mcp: {
-            name: "browser",
-            command: [process.execPath, join(ROOT, "src", "browser.ts"), JSON.stringify({ url: app.url, hosts: config.hosts, shots, profile })],
-            tools: TOOLS.map((t) => t.name),
-          },
+          mcp: browserMcp({ url: app.url, hosts: config.hosts, shots, profile }),
           // Not the change's fault.
           failed: (why) => ({ notChecked: why }),
         },
@@ -161,9 +169,7 @@ export async function verify(s: State): Promise<boolean> {
     }
   } finally {
     await app.stop();
-    try {
-      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    } catch {} // still held: the next check removes it
+    removeProfile(profile);
     await discardNoise(s); // what the app wrote is never committed
   }
   s.phase = "review";

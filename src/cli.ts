@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { baseOf, branchOf, clearIndexLock, commitAll, discardNoise, git, gitTry, loadConfig } from "./git.ts";
 import { ROOT } from "./agents.ts";
+import { mapCheck, mapStatus } from "./map.ts";
 import { run } from "./run.ts";
 import { launch, pause, resume, steer, takeLock, userWords } from "./commands.ts";
 import { messageText, pauseFile, pending } from "./steer.ts";
@@ -17,6 +18,8 @@ lazyass steer <name> [--wait] <words | ->
 lazyass pause <name> [--now]
 lazyass resume <name>
 lazyass cancel <name>
+lazyass map [--project <name|path>]
+lazyass map check [--project <name|path>] [file.md ...]
 lazyass install`;
 
 const NAME = /^(?!(con|prn|aux|nul|com\d|lpt\d)$)[a-z0-9][a-z0-9-]{0,49}$/;
@@ -116,6 +119,8 @@ const details = (s: State) =>
     ...pending(s).map((id) => `Message not handled yet: ${messageText(s.name, id)}`),
     s.why && `Recipe: ${s.why}`,
     s.prUrl && `Pull request: ${s.prUrl}`,
+    s.status === "done" && s.mapDrift &&
+      `Map: ${s.mapDrift} screen${s.mapDrift > 1 ? "s" : ""} changed since the map last described ${s.mapDrift > 1 ? "them" : "it"}. After merging, see which: lazyass map --project "${s.project}"`,
     `Project: ${s.project}`,
     `Branch: ${branchOf(s.name)}`,
     s.status !== "cancelled" && `Worktree: ${worktreeDir(s.name)}`,
@@ -174,9 +179,17 @@ async function cancel(args: string[]) {
   }
 }
 
-function install() {
-  const src = join(ROOT, "skills", "lazyass");
-  const dest = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "skills", "lazyass");
+async function map(args: string[]) {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { project: { type: "string" } } });
+  const [sub, ...files] = positionals;
+  if (sub !== undefined && sub !== "check") throw new Error(USAGE);
+  const project = await projectRoot(values.project);
+  await (sub ? mapCheck(project, files) : mapStatus(project));
+}
+
+function link(name: string) {
+  const src = join(ROOT, "skills", name);
+  const dest = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "skills", name);
   const there = lstatSync(dest, { throwIfNoEntry: false });
   if (there) {
     if (!there.isSymbolicLink() || !existsSync(dest) || realpathSync(dest) !== realpathSync(src))
@@ -187,6 +200,19 @@ function install() {
     symlinkSync(src, dest, "junction"); // a plain symlink outside Windows
     console.log(`Linked ${dest} -> ${src}`);
   }
+}
+
+function install() {
+  const refused: string[] = [];
+  for (const skill of readdirSync(join(ROOT, "skills"), { withFileTypes: true })) {
+    if (!skill.isDirectory()) continue;
+    try {
+      link(skill.name);
+    } catch (e: any) {
+      refused.push(e.message);
+    }
+  }
+  if (refused.length) throw new Error(refused.join("\n"));
   console.log(`To get \`lazyass\` on PATH, run \`bun link\` in ${ROOT}`);
 }
 
@@ -202,6 +228,7 @@ const commands: Record<string, () => unknown> = {
     await run(existing(args[0]).name);
     console.log(summary(existing(args[0])));
   },
+  map: () => map(args),
   install,
 };
 

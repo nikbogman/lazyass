@@ -61,6 +61,8 @@ export type State = {
   blocked?: string;
   reason?: string;
   prUrl?: string;
+  /** Screen files changed since the map last described them, counted at handover. */
+  mapDrift?: number;
   // Steering. See steer.ts.
   /** The messages handled so far: the user's exact words and the Dispatcher's reply. */
   messages?: { id: string; words: string; reply: string }[];
@@ -129,8 +131,10 @@ export const log = (name: string, entry: object) =>
   appendFileSync(logPath(name), JSON.stringify({ time: new Date().toISOString(), ...entry }) + "\n");
 
 // The lock is a SQLite transaction: the OS drops it when the process dies, so it can't go stale.
-export function lock(name: string, waitMs: number, file = "lock.db"): Database | undefined {
-  const db = new Database(join(featureDir(name), file));
+export const lock = (name: string, waitMs: number, file = "lock.db") => lockFile(join(featureDir(name), file), waitMs);
+
+export function lockFile(path: string, waitMs: number): Database | undefined {
+  const db = new Database(path);
   try {
     db.exec(`PRAGMA busy_timeout = ${waitMs}`);
     db.exec("BEGIN EXCLUSIVE");
@@ -172,6 +176,10 @@ export async function killTree(pid: number) {
   }
 }
 
+const children = new Set<number>();
+/** Stops what `exec` is running now. */
+export const killChildren = () => Promise.all([...children].map(killTree));
+
 export type Result = { code: number; out: string; err: string };
 
 /** Runs a program (array) or a shell command line (string). Output goes through files, so a stray child can't hang us. */
@@ -197,8 +205,9 @@ export async function exec(
       pid = child.pid;
       exited = child.exited;
     }
+    children.add(pid);
     const timer = setTimeout(() => ((timedOut = true), killTree(pid)), o.timeoutMs);
-    const code = await exited.finally(() => clearTimeout(timer));
+    const code = await exited.finally(() => (clearTimeout(timer), children.delete(pid)));
     const errText = readFileSync(errFile, "utf8") + (timedOut ? `\ntimed out after ${o.timeoutMs / 1000}s` : "");
     return { code: timedOut ? 124 : code, out: readFileSync(outFile, "utf8"), err: errText };
   } finally {

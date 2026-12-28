@@ -57,6 +57,23 @@ The contract of `start`:
 
 Protected: the Verifier has no shell, and its browser has its own empty profile, runs no scripts or file access for the agent, and resolves only `127.0.0.1` and `hosts`, so not the internet, the LAN or `localhost`. Not protected: **other services on 127.0.0.1** can be reached by the app's pages, and `start` runs code the Builder may have written, with your rights.
 
+## Keeping the map true
+
+Each file of the map but `README.md` starts with what it describes:
+
+```
+---
+covers: ui/pages/Home.tsx, ui/components/Card*
+checked: 2026-12-27
+---
+```
+
+`covers` is a comma separated list of paths and globs from the project root (`*` stays in one folder, `**` doesn't). `checked` is when the file was last compared with the app: changing it makes a commit that touches the file.
+
+`lazyass map` needs no agent: it lists the map files whose covered files changed since the last commit that touched them. When a feature is done, `lazyass status <name>` counts those on its branch.
+
+`lazyass map check` runs `start` **in your project folder itself**, uncommitted work included, and has an agent compare the map (all of it, or the files named) with the app. It reports and changes nothing; the agent can't read git-ignored files. What `start` writes in your folder stays. Screenshots and logs are in `~/.lazyass/maps`.
+
 ## Use
 
 ```sh
@@ -68,6 +85,8 @@ lazyass steer sort-by-rating --wait use stars instead   # a change, an answer or
 lazyass pause sort-by-rating                            # after this task; --now stops at once
 lazyass resume sort-by-rating
 lazyass cancel sort-by-rating
+lazyass map                                            # how far the feature map is behind the code
+lazyass map check home.md                              # compare the map with the running app
 ```
 
 A message is read between two steps. If lazyass has a question, the status is `waiting for an answer` and `steer` answers it. At a Claude usage limit it waits and continues by itself.

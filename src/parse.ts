@@ -162,6 +162,18 @@ export function parseVerified(report: string): Invalid | Verified {
   return { findings, tried: tried.body, broken: broken.body, untested: untested.body };
 }
 
+const MAP_PARTS = ["Matches", "Map is wrong", "App is broken", "Not tested"];
+
+/** The mapper's final message. What it says before the report is dropped. */
+export function parseMapReport(message: string): Invalid | { report: string } {
+  const text = message.replace(/\r\n/g, "\n").trim();
+  const at = text.search(/^## Matches[ \t]*$/m);
+  const doc = split(text.slice(Math.max(at, 0)));
+  if (at < 0 || "error" in doc || doc.parts.map((p) => p.title).join() !== MAP_PARTS.join() || doc.parts.some((p) => !p.body))
+    return { error: `The report needs exactly ${MAP_PARTS.map((p) => `## ${p}`).join(", ")}, in this order, each with a list or "None".` };
+  return { report: text.slice(at) };
+}
+
 export function parseFindings(findings: string): Invalid | { findings: Finding[] } {
   const text = findings.replace(/\r\n/g, "\n").trim();
   if (!text) return { error: "`.lazyass/findings.md` is missing or empty." };

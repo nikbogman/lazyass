@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, read } from "./agents.ts";
 import { bugSections } from "./bugfix.ts";
 import { branchOf, forbidden, git, hasChanges } from "./git.ts";
+import { screensBehind } from "./map.ts";
 import { checkSpec } from "./parse.ts";
 import { exec, featureDir, type Finding, save, type State, worktreeDir } from "./state.ts";
 import { between, finish } from "./steer.ts";
@@ -96,6 +97,7 @@ class Forbidden extends Error {}
 
 export async function handover(s: State) {
   await between(s);
+  s.mapDrift = await screensBehind(s);
   try {
     s.prUrl = await publish(s);
     save(s); // a cancel from here on closes it

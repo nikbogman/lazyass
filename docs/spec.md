@@ -167,7 +167,7 @@ It ends with a pull request. I merge and deploy.
 
 ### The Verifier
 
-Built, except the `feature-map` skill, the full check and the count of changed screens. **(next)**
+Built.
 
 - **When:** on `feature` and `bugfix`, after the review is clean, and only if the change can be seen in the app. The Planner decides that for a feature and the Explorer for a bug, with a reason. Never on `quick`.
 - **What it does:** starts the app with test data, tries each "done when" point that can be seen, and takes screenshots. It doesn't change code.
@@ -181,7 +181,7 @@ Built, except the `feature-map` skill, the full check and the count of changed s
   - A Builder that changes a screen updates its map file in the same pull request. The Reviewer treats a missing or wrong update as blocking.
   - When the app and the map disagree, the Verifier says which is wrong. An outdated map is corrected in the same pull request. Something this change broke is a blocking finding. Something that was already broken is listed in the pull request and doesn't block.
   - Each map file lists the screen files it covers. When a feature is done, lazyass compares them with git, without an agent, and says how many screens changed since the map was last checked.
-  - A full check runs only when I ask for it. It opens one pull request with corrections, or says that everything matches.
+  - A full check (`lazyass map check`) runs only when I ask for it. It reports and changes nothing. The `feature-map` skill then makes the corrections and offers one pull request, or says that everything matches.
 - **A project without a map** is not checked in the app, and the pull request says so.
 - **Making the map is lazyass's own skill, `feature-map`.** It uses ideas from pstack's `create-verification-skill` and `maintain-verification-skill` (MIT, credited in the skill), not a copy: those are written for Cursor, and generate a whole skill per project where we need only a map and a start script. The skill:
   1. Finds out from the code how the app starts, how to sign in and which screens there are. It asks me only what the code can't tell.

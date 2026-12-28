@@ -25,9 +25,9 @@ export const read = (s: State, file: string) => {
   return existsSync(path) ? readFileSync(path, "utf8") : "";
 };
 
-export const offLimits = (s: State) => ["lazyass.json", ...s.config.offLimits, ...s.config.copy];
-const secretRules = (s: State) => denyRules(offLimits(s));
-const NEVER = ["Bash(git push:*)"];
+export const offLimits = (s: Pick<State, "config">) => ["lazyass.json", ...s.config.offLimits, ...s.config.copy];
+export const secretRules = (s: Pick<State, "config">) => denyRules(offLimits(s));
+export const NEVER = ["Bash(git push:*)"];
 
 // Tested against the real CLI, 2026-12-27. `Read(./**)` also covers Glob and Grep; allowing those by
 // name lets them search outside the worktree. `git commit` must start with -m, because

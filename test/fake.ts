@@ -15,6 +15,8 @@ export const PLAN = "## Files\n- feature.txt\n- part.txt\n\n## Task 1: Write the
 
 export const REPORT = "## Tried\n- Opened the list: it says done.\n\n## Already broken\nNone\n\n## Not tested\nNone\n";
 
+export const MAP_REPORT = "## Matches\n- list.md: the list shows.\n\n## Map is wrong\nNone\n\n## App is broken\nNone\n\n## Not tested\nNone\n";
+
 export default async function fake(r: Request): Promise<Response> {
   const dir = process.env.SCENARIO!;
   const scenario = JSON.parse(readFileSync(join(dir, "scenario.json"), "utf8"));
@@ -41,6 +43,14 @@ export default async function fake(r: Request): Promise<Response> {
     if (c.limit) return { ...done, ok: false, text: "You've hit your session limit", resetsAt: Date.now() + c.limit };
     if (c.hang) await hang();
   };
+
+  if (r.agent === "mapper") {
+    const browser = JSON.parse(r.mcp!.command.at(-1)!);
+    appendFileSync(join(dir, "app.jsonl"), JSON.stringify({ ...browser, page: await (await fetch(browser.url)).text() }) + "\n");
+    const answer: Answer = scenario.map?.[before] ?? MAP_REPORT;
+    const o = typeof answer === "string" ? { text: answer } : answer!;
+    return (await control(o)) ?? { ...done, text: o.text ?? MAP_REPORT };
+  }
 
   if (r.agent === "verifier") {
     // What the browser server would be given. The app has to be up while the Verifier runs.
