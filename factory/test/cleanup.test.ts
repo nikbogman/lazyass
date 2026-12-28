@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { parseRemovals } from "../src/agents/parse.ts";
 import { killTree } from "../src/process.ts";
 import { REMOVALS } from "./fake.ts";
-import { cleanup, CONFIG, sh, until, world } from "./helpers.ts";
+import { cleanup, commitToMain, CONFIG, sh, until, world } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
 afterAll(cleanup);
@@ -207,6 +207,24 @@ describe.concurrent("cleanup", () => {
     expect(w.gh()[0].body).toContain(
       "## Not checked in the app\ncleanups are not checked, because behaviour must not change",
     );
+  });
+
+  test("an update from main that a Builder resolves is reviewed as a cleanup", async () => {
+    const w = tidy({ build: [tests, { ...removal, gate: "g" }, removal] });
+    await w.cli(["start", "--name", "feat", "remove what nobody reads"]);
+    await w.atGate("g");
+    commitToMain(w.project, { "old.txt": "changed on main" });
+    w.go("g");
+    expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith("[feat] done");
+
+    expect(agents(w).slice(4)).toEqual(["reviewer", "builder", "reviewer"]);
+    expect(of(w, "builder")[2].prompt).toContain("resolve the conflicts with main");
+    const again = of(w, "reviewer")[1];
+    expect(again.instructions).toContain("Checklist: cleanup");
+    for (const part of ["## Main was just merged", "## What the Explorer listed", "## Tests added first"])
+      expect(again.prompt).toContain(part);
+    expect(w.gh().find((c) => c.args[1] === "create")!.body).toContain("was reviewed again");
+    expect(w.files(w.origin, "lazyass/feat")).not.toContain("old.txt");
   });
 
   test("the usage text lists it, and an unknown recipe is refused", async () => {
