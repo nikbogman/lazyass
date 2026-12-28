@@ -25,8 +25,10 @@ if (existsSync(join(dir, "gh-fails"))) {
   console.error("gh: not logged in");
   process.exit(1);
 }
+// Asking about a pull request, not making one.
+const query = args.includes("state,headRefOid") || args.includes("baseRefName,mergeCommit");
 // No pull request can be made, and the branch has none. Asking about another one still works.
-const making = (args[1] === "create" || args[1] === "view") && !args.includes("state,headRefOid");
+const making = (args[1] === "create" || args[1] === "view") && !query;
 if (making && existsSync(join(dir, "gh-create-fails"))) {
   console.error("gh: server error");
   process.exit(1);
@@ -48,11 +50,11 @@ if (args[1] === "view" && existsSync(join(dir, "view-gate"))) {
   writeFileSync(join(dir, "at-view"), "");
   while (existsSync(join(dir, "view-gate"))) await Bun.sleep(50);
 }
-// What `gh pr view --json state,headRefOid` answers: pr-<n>.json for the url asked about, else pr.json.
+// What `gh pr view` answers to a query: pr-<n>.json for the url asked about, else pr.json.
 const own = join(dir, `pr-${args[2]?.split("/").at(-1)}.json`);
 const pr = existsSync(own) ? own : join(dir, "pr.json");
 // "gh-number": the number of this feature's pull request.
 const number = join(dir, "gh-number");
 const url = `https://github.example/pr/${existsSync(number) ? readFileSync(number, "utf8").trim() : 1}`;
-if (args.includes("state,headRefOid")) console.log(readFileSync(pr, "utf8"));
+if (query) console.log(readFileSync(pr, "utf8"));
 else if (args[1] === "create" || args[1] === "view") console.log(url);
