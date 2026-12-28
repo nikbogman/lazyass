@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 
 import { leave, mailLock } from "../run/mail.ts";
 import { alive } from "../state.ts";
-import { existing, handoverFailed, restart, userWords } from "./shared.ts";
+import { existing, handoverFailed, queuedText, restart, userWords } from "./shared.ts";
 
 export async function steer(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { wait: { type: "boolean" } } });
@@ -27,9 +27,10 @@ export async function steer(args: string[]) {
     id = leave(name, words);
     if (s.status === "paused") console.log(`[${name}] message saved. It is applied on: lazyass resume ${name}`);
     else if (s.status === "waiting") {
-      restart(name, "waiting");
-      console.log(`[${name}] message saved; continuing.`);
-    } else if (alive(s)) console.log(`[${name}] message saved. It is read before the next step.`);
+      const queued = restart(name, "waiting") === "queued";
+      console.log(`[${name}] message saved; ${queued ? `queued: ${queuedText}` : "continuing."}`);
+    } else if (s.status === "queued") console.log(`[${name}] message saved. It is queued, and reads it once it runs.`);
+    else if (alive(s)) console.log(`[${name}] message saved. It is read before the next step.`);
     else
       console.log(`[${name}] message saved, but the run stopped unexpectedly. Continue with: lazyass resume ${name}`);
   } finally {
@@ -44,7 +45,7 @@ export async function steer(args: string[]) {
     const message = done.messages?.find((m) => m.id === id);
     if (message) return console.log(`[${name}] ${message.reply}`);
     if (done.status === "paused" || (s.status === "running" && !live && done.status === "running")) return;
-    if (done.status !== "running" && done.status !== "waiting")
+    if (done.status !== "running" && done.status !== "waiting" && done.status !== "queued")
       throw new Error(`[${name}] is ${done.status}; the message was not handled. See: lazyass status ${name}`);
     await Bun.sleep(300);
   }

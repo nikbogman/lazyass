@@ -15,7 +15,8 @@ export async function cancel(args: string[]) {
     const s = existing(name);
     if (s.status === "cancelled") return console.log(`[${name}] already cancelled.`);
     // Its run is stopped. If this cancel fails halfway, the next command must not look for that run again.
-    if (s.status === "running") update(s, { status: "paused" });
+    // A queued one must not start either.
+    if (s.status === "running" || s.status === "queued") update(s, { status: "paused" });
     const wt = worktreeDir(name);
     if (s.status === "done" && !existsSync(wt))
       return console.log(`[${name}] is done and cleaned up: nothing to cancel.`);

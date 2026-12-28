@@ -64,6 +64,8 @@ type AppCheck = { sha: string; passed: boolean } & (
 export type Status =
   /** `limitUntil`: the run sleeps until then, for a usage limit. */
   | { status: "running"; limitUntil?: number }
+  /** Waits for a place. `queuedAt` gives the order. See run/queue.ts. */
+  | { status: "queued"; queuedAt: number }
   | { status: "waiting"; question: string }
   | { status: "paused" }
   | { status: "done"; prUrl: string }
@@ -144,6 +146,7 @@ const isAppBase = shape<{ sha: string; passed: boolean }>({ sha: isText, passed:
 
 const isStatus: { [K in Status["status"]]: Check<Extract<Status, { status: K }>> } = {
   running: shape({ status: oneOf(["running"]), limitUntil: maybe(isNumber) }),
+  queued: shape({ status: oneOf(["queued"]), queuedAt: isNumber }),
   waiting: shape({ status: oneOf(["waiting"]), question: isText }),
   paused: shape({ status: oneOf(["paused"]) }),
   done: shape({ status: oneOf(["done"]), prUrl: isText }),
@@ -260,7 +263,7 @@ export function save(s: State) {
 
 /** Changes the state and saves it, in one write. A new status comes with its own fields and drops those of the old one. */
 export function update(s: State, patch: Partial<Common> | (Status & Partial<Common>)) {
-  if ("status" in patch) Object.assign(s, { limitUntil: undefined, reason: undefined });
+  if ("status" in patch) Object.assign(s, { limitUntil: undefined, reason: undefined, queuedAt: undefined });
   Object.assign(s, patch);
   save(s);
 }
@@ -308,8 +311,8 @@ export function lockFile(path: string, waitMs: number): Database | undefined {
   }
 }
 
-function isLocked(name: string): boolean {
-  const db = new Database(join(featureDir(name), "lock.db"));
+function isLocked(name: string, file: string): boolean {
+  const db = new Database(join(featureDir(name), file));
   try {
     db.query("SELECT count(*) FROM sqlite_master").get(); // a shared lock, so readers don't block each other
     return false;
@@ -320,4 +323,7 @@ function isLocked(name: string): boolean {
   }
 }
 
-export const alive = (s: State) => isLocked(s.name) || (s.pid === undefined && Date.now() - s.spawnedAt < 30_000); // not locked yet: still starting
+/** Whether the feature has its process: the run, or for a queued one the process that waits for a place. */
+export const alive = (s: State) =>
+  isLocked(s.name, s.status === "queued" ? "waiter.db" : "lock.db") ||
+  (s.pid === undefined && Date.now() - s.spawnedAt < 30_000); // not locked yet: still starting

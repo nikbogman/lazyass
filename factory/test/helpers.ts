@@ -1,4 +1,14 @@
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
@@ -6,25 +16,38 @@ export const REPO = dirname(dirname(import.meta.dir));
 
 const temps: string[] = [];
 
-/** A test that gave up early leaves its run going. */
-function stopRun(dir: string) {
-  let s;
-  try {
-    s = JSON.parse(readFileSync(join(dir, "home", "features", "feat", "state.json"), "utf8"));
-  } catch {
-    return;
+/** A test that gave up early leaves its runs going, and features waiting in the queue. */
+function stopRuns(dir: string) {
+  const features = join(dir, "home", "features");
+  const all = (existsSync(features) ? readdirSync(features) : []).flatMap((name) => {
+    const file = join(features, name, "state.json");
+    try {
+      return [{ file, s: JSON.parse(readFileSync(file, "utf8")) }];
+    } catch {
+      return [];
+    }
+  });
+  // The waiting ones first, so that none starts when a run is stopped. They end once they are no longer queued.
+  let waiting = false;
+  for (const { file, s } of all)
+    if (s.status === "queued" || (s.status === "running" && !s.pid)) {
+      writeFileSync(file, JSON.stringify({ ...s, status: "cancelled" }));
+      waiting = true;
+    }
+  for (const { s } of all) {
+    if (s.status !== "running" || !s.pid || !running(s.pid)) continue;
+    if (process.platform === "win32")
+      Bun.spawnSync(["taskkill", "/PID", String(s.pid), "/T", "/F"], { windowsHide: true });
+    else process.kill(s.pid, "SIGKILL");
   }
-  if (s.status !== "running" || !s.pid || !running(s.pid)) return;
-  if (process.platform === "win32")
-    Bun.spawnSync(["taskkill", "/PID", String(s.pid), "/T", "/F"], { windowsHide: true });
-  else process.kill(s.pid, "SIGKILL");
+  if (waiting) Bun.sleepSync(1000);
 }
 
 /** Test files call this from afterAll. */
 export function cleanup() {
   made = undefined;
   for (const dir of temps.splice(0)) {
-    stopRun(dir);
+    stopRuns(dir);
     try {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     } catch {
@@ -146,7 +169,25 @@ export function world(o: { scenario?: object; config?: object; files?: Record<st
   const remoteBranch = (name = "feat") => sh(origin, "git", "branch", "--list", `lazyass/${name}`);
   const files = (repo: string, ref: string) => sh(repo, "git", "ls-tree", "-r", "--name-only", ref).split("\n");
 
+  /** A feature with agents of its own, for tests with several: the fake counts calls per scenario folder. */
+  function own(name: string, agents: object = {}) {
+    const dir = join(root, `scenario-${name}`);
+    write(dir, { "scenario.json": JSON.stringify(agents) });
+    const run = async (...args: string[]) => (await cli(args, { env: { SCENARIO: dir } })).out;
+    return {
+      name,
+      /** `lazyass` with this feature's agents, which a run launched by the command gets too. */
+      run,
+      start: () => run("start", "--name", name, "add the feature"),
+      status: () => run("status", name),
+      calls: () => jsonl(join(dir, "calls.jsonl")),
+      atGate: (gate = "g") => until(() => existsSync(join(dir, `at-${gate}`)), 150_000),
+      go: (gate = "g") => writeFileSync(join(dir, `go-${gate}`), ""),
+    };
+  }
+
   return {
+    own,
     root,
     project,
     origin,
