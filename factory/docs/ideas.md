@@ -28,12 +28,6 @@ Invalid feature name "": use a-z, 0-9 and "-", up to 50 characters.
 
 From `factory/`, run `bun install` once, then `bun test test/cli.test.ts` and `bun run check`. The rules for the code are in [AGENTS.md](../AGENTS.md).
 
-## Several features at once
-
-- **Starting from an unfinished feature.** A feature that builds on another one starts from its branch instead of `main`.
-
-This is an idea from [pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT).
-
 ## Recipes
 
 - **design:** a Designer makes 2 or 3 mockups, the user picks one, then Builder and Reviewer in a loop, with a visual checklist at phone and desktop widths.

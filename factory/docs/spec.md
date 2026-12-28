@@ -84,6 +84,21 @@ Every update, by a run or by `lazyass update`, works like this:
 - **Failure:** the branch goes back to the commit before the update and the feature is stuck with the reason. A run then opens its work as a draft pull request without the update. If undoing it fails too, the feature is stuck and `resume` goes on with the update. A change of direction or `cancel` undoes a running update too.
 - **If `main` can't be fetched,** the handover has failed, and `resume` looks again.
 
+### Building on another feature
+
+`start --from <name>` starts a feature on the work of another feature of the same project that isn't merged yet. The user says so; nothing detects it. The idea is from [pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT).
+
+- **What `--from` accepts:** a feature that is running, queued, paused, waiting, stuck, or done with an open pull request.
+- **What it refuses:** an unknown feature, one of another project, a cancelled one, one whose pull request is merged or closed, and one without a branch. Nothing is made then.
+- **Where it starts:** at once, at the last commit of the other's branch. Uncommitted files are not included. While the other is being updated, it starts at the commit before that update, because the branch may hold conflict markers.
+- **Only its own work** is in the Reviewer's diff and in the commit list of the pull request.
+- **Before the handover,** the run looks at the other's branch on GitHub instead of `main`, while the other's pull request is open. Once that is merged, also by squash or rebase, it looks at the branch it was merged into: usually `main`. The rules for [when an update matters](#updating-from-main) are the same. After a merge by squash or rebase, the branch is always updated.
+- **The pull request** goes to that same branch. While it is the other's branch, the text names that feature and its pull request, and says to merge that one first. The other's branch is never pushed for it.
+- **Failed handover:** if the other has no pull request yet, or a closed one, the feature is stuck with the reason and nothing is pushed. `resume` looks again. If the feature's own open pull request can't be changed on GitHub, the handover fails too, after the push, and `resume` tries it again.
+- **Stuck work** is not updated. Its draft goes to the other's branch, or to `main` once the other is merged, and then says that the diff may also show the other's work.
+- **Commits that are not on GitHub yet** are all checked for [forbidden files](#permissions), also those that came from the other.
+- **`lazyass update`** uses the same branch. Once the other is merged, it points the open pull request at the new one and brings the text up to date, also if nothing has to be merged.
+
 ## The Verifier
 
 Config, the start script, the browser's protection and the upkeep of the map are in [app-checks.md](app-checks.md).
@@ -100,8 +115,8 @@ Config, the start script, the browser's protection and the upkeep of the map are
 
 | Command | Does |
 |---|---|
-| `start` | Checks that a pull request will be possible (`origin`, `gh` logged in), creates the branch and worktree and starts the run, or queues it |
-| `status` | One line per feature, or details of one, with its chosen level, if any, and the number, time and cost at API prices of its agent runs. Warns when unfinished features [touch the same files](#commands). `--wait` returns when the run ends, also the run of a queued feature |
+| `start` | Checks that a pull request will be possible (`origin`, `gh` logged in), creates the branch and worktree and starts the run, or queues it. `--from <name>` [builds on another feature](#building-on-another-feature) |
+| `status` | One line per feature, or details of one, with the feature it [builds on](#building-on-another-feature) and its chosen level, if any, and the number, time and cost at API prices of its agent runs. Warns when unfinished features [touch the same files](#commands). `--wait` returns when the run ends, also the run of a queued feature |
 | `steer` | Passes a message to a feature. The Dispatcher decides whether it is a question, an answer or a change. An answer starts the run again, or queues it |
 | `pause` | Stops after the current task or step. `--now` stops at once. A queued feature is paused at once |
 | `resume` | Continues a feature that is paused, whose run was killed, or whose handover failed, or queues it. A queued one keeps its position |
@@ -121,7 +136,7 @@ Config, the start script, the browser's protection and the upkeep of the map are
 - **Each queued feature has a waiting process,** which becomes its run. There is no daemon. If that process is gone, say after a reboot, the next `start`, `status`, `pause`, `resume`, `cancel`, `update` or `clean` brings it back, in the same position and with that command's environment.
 - **Messages are read between two steps,** never in the middle of an agent. On a paused feature they wait for `resume`, on a queued one until it runs.
 - **A change of direction** gives a new spec. In `feature`, finished tasks stay and the Planner revises the rest. A bugfix whose cause was already found, or a cleanup whose list was made, continues as a `feature`. Attempts and rounds start again.
-- **Features don't share files:** each has its own branch and worktree, from the freshly fetched default branch of `origin`.
+- **Features don't share files:** each has its own branch and worktree, from the freshly fetched default branch of `origin`, or with `--from` from [the branch of another feature](#building-on-another-feature).
 - **Overlapping features get a warning.** `status` compares the features of one project that are running, queued, paused or waiting for an answer: the files their plans list under `## Files`, and those their branches have changed in commits. It names the other feature and the shared files, and suggests pausing one until the other is merged. It is only advice: nothing stops or waits by itself.
 - **A finished or stuck feature can't be steered.** Start a new one.
 

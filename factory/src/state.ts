@@ -88,7 +88,7 @@ type Updating = {
   addedTests?: { sha: string; files: string[] };
 };
 /** The last finished update. `movedApp`: the commit the app check was moved to. */
-type Updated = { main: string; builder: boolean; movedApp?: string };
+type Updated = { main: string; base?: string; builder: boolean; movedApp?: string };
 
 /** Every status, with what is only there, or always there, in that status. */
 export type Status =
@@ -111,6 +111,8 @@ type Common = {
   context: string;
   base: string;
   baseSha: string;
+  /** `--from`: the name of the feature this one builds on. */
+  from?: string;
   phase: (typeof PHASES)[number];
   /** `--recipe` */
   forced?: Recipe;
@@ -235,6 +237,7 @@ const isCommon = shape<Common>({
   context: isText,
   base: isText,
   baseSha: isText,
+  from: maybe(isText),
   phase: oneOf(PHASES),
   forced: maybe(isRecipe),
   recipe: maybe(isRecipe),
@@ -272,7 +275,7 @@ const isCommon = shape<Common>({
   blocked: maybe(isText),
   prUrl: maybe(isText),
   updating: maybe(isUpdating),
-  updated: maybe(shape<Updated>({ main: isText, builder: isFlag, movedApp: maybe(isText) })),
+  updated: maybe(shape<Updated>({ main: isText, base: maybe(isText), builder: isFlag, movedApp: maybe(isText) })),
   updateFailed: maybe(isFlag),
   onlyUpdate: maybe(isFlag),
   mapDrift: maybe(isNumber),
