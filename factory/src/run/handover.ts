@@ -12,8 +12,9 @@ import { exec } from "../process.ts";
 import { bugSections } from "../recipes/bugfix.ts";
 import { cleanupSections } from "../recipes/cleanup.ts";
 import { lastReview } from "../recipes/feature.ts";
-import { featureDir, messageOf, recipeOf, type State, update, worktreeDir } from "../state.ts";
-import { block } from "./end.ts";
+import { featureDir, load, messageOf, recipeOf, type State, update, worktreeDir } from "../state.ts";
+import { baseFor, parentOf } from "./base.ts";
+import { block, Redirect } from "./end.ts";
 import { between, finish } from "./steer.ts";
 
 async function updateSection(s: State) {
@@ -26,14 +27,27 @@ async function updateSection(s: State) {
       : "A Builder had to change something for it, and it was reviewed again.";
   const moved = movedApp && s.app?.sha === movedApp && "report" in s.app && movedApp === (await headOf(s));
   return blocks(
-    `## Updated from ${s.base}\nMerged \`${main.slice(0, 7)}\` into this branch. Setup and the checks ran on the merged code.\n${changed}`,
+    `## Updated from ${s.updated.base ?? s.base}\nMerged \`${main.slice(0, 7)}\` into this branch. Setup and the checks ran on the merged code.\n${changed}`,
     moved && "The app was checked before the update.",
   );
 }
 
-async function writePullRequest(s: State) {
+/** What the text says about the feature this one builds on, for a pull request into `target`. */
+function buildsOn(s: State, target: string) {
+  const open = parentOf({ from: s.from, base: target });
+  return blocks(
+    open &&
+      `## Builds on\nThis builds on the feature \`${open}\`: ${load(open)?.prUrl}\nThat pull request has to be merged first.`,
+    // Only a stuck one: any other is updated before its pull request.
+    target !== s.base &&
+      `## Built on a merged feature\n\`${parentOf(s)}\` was merged, and this stuck work was not updated. The diff may also show the work of that feature.`,
+  );
+}
+
+async function writePullRequest(s: State, target: string) {
   const file = join(featureDir(s.name), "pr.md");
-  if (existsSync(file)) return file;
+  // With `--from` the base may have changed since it was written.
+  if (!s.from && existsSync(file)) return file;
   const spec = checkSpec(s.spec ?? "", s.request);
   const sections = "sections" in spec ? spec.sections : {};
   const log = ["log", "--reverse", "--no-merges", "--format=- %s", `${s.baseSha}..HEAD`];
@@ -44,6 +58,7 @@ async function writePullRequest(s: State) {
   const notes = current ? lastReview(s).filter((f) => !f.blocking) : [];
   const body = blocks(
     s.blocked && `## Stuck\n${s.blocked.split("\n")[0]}`, // never the check output: it may print secrets
+    buildsOn(s, target),
     `## Goal\n${sections["Goal"] ?? "-"}`,
     ...(await bugSections(s)),
     ...(await cleanupSections(s)),
@@ -66,11 +81,26 @@ async function writePullRequest(s: State) {
   return file;
 }
 
+/**
+ * The branch the pull request goes to. A base that changed since the last look sends the run back to look again,
+ * but stuck work is not updated: only its draft goes to the new one.
+ */
+async function targetOf(s: State) {
+  if (!parentOf(s)) return s.base;
+  const { base } = await baseFor(s);
+  if (base === s.base || s.blocked) return base;
+  update(s, { phase: "update" });
+  throw new Redirect();
+}
+
 async function publish(s: State): Promise<string> {
   const wt = worktreeDir(s.name);
   const branch = branchOf(s.name);
-  const bodyFile = await writePullRequest(s);
+  const target = await targetOf(s);
+  const bodyFile = await writePullRequest(s, target);
   const bad = await forbidden(s);
+  // The other's commits come along with the push, and not all of them may be on GitHub.
+  if (s.from) for (const [path, why] of await forbidden(s, target)) bad.set(path, why);
   if (bad.size) throw new Forbidden(describe(bad));
   // Push the exact commit that was just scanned.
   const sha = await headOf(s);
@@ -84,7 +114,7 @@ async function publish(s: State): Promise<string> {
     "--head",
     branch,
     "--base",
-    s.base,
+    target,
     "--title",
     readFileSync(bodyFile + ".title", "utf8"),
     "--body-file",
@@ -99,7 +129,9 @@ async function publish(s: State): Promise<string> {
   if (!url) throw new Error(`gh pr create failed: ${r.err.trim() || r.out.trim()}`);
   if (r.code !== 0) {
     // Published before: bring the text up to date, and out of draft once nothing is stuck.
-    await run(["pr", "edit", url, "--title", readFileSync(bodyFile + ".title", "utf8"), "--body-file", bodyFile]);
+    const title = readFileSync(bodyFile + ".title", "utf8");
+    const base = s.from ? ["--base", target] : [];
+    await run(["pr", "edit", url, "--title", title, "--body-file", bodyFile, ...base]);
     if (!s.blocked) await run(["pr", "ready", url]);
   }
   return url;
@@ -115,6 +147,7 @@ export async function handover(s: State) {
     prUrl = await publish(s);
     update(s, { prUrl }); // a cancel from here on closes it
   } catch (e) {
+    if (e instanceof Redirect) throw e;
     if (e instanceof Forbidden) block(s, `Forbidden files on the branch: ${e.message}. Nothing was pushed.`);
     const failure = `Handover failed: ${messageOf(e)}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass resume ${s.name}`;
     return update(s, { status: "stuck", reason: s.blocked ? `${s.blocked}\n${failure}` : failure });

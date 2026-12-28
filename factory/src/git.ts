@@ -202,15 +202,19 @@ export async function mergeTree(cwd: string, ours: string, theirs: string) {
  * counts only for how it differs from that parent: what the base itself did is not the branch's work, but
  * what the merge changed, or set back to an older version, is. Any other merge counts against every parent.
  */
-async function touched(s: State, wt: string): Promise<string[]> {
-  const range = `${s.baseSha}..refs/heads/${branchOf(s.name)}`;
+async function touched(s: State, wt: string, unpushed: boolean): Promise<string[]> {
+  const branch = `refs/heads/${branchOf(s.name)}`;
+  const range = unpushed ? [branch, "--not", "--remotes=origin"] : [`${s.baseSha}..${branch}`];
   const names = ["-z", "--name-only", "--no-renames"];
-  const paths = zlist(await git(wt, ["log", "--format=", ...names, "--no-merges", range]));
-  const merges = (await git(wt, ["rev-list", "--merges", "--parents", range])).split("\n").filter(Boolean);
+  const paths = zlist(await git(wt, ["log", "--format=", ...names, "--no-merges", ...range]));
+  const merges = (await git(wt, ["rev-list", "--merges", "--parents", ...range])).split("\n").filter(Boolean);
+  const onGitHub = async (commit: string) =>
+    !(await git(wt, ["rev-list", "-1", commit, "--not", "--remotes=origin"])).trim();
   for (const line of merges) {
     const [merge = "", ...parents] = line.trim().split(" ");
     let main: string | undefined;
-    for (const parent of parents) if (await isAncestor(wt, parent, s.baseSha)) main = parent;
+    for (const parent of parents)
+      if ((await isAncestor(wt, parent, s.baseSha)) || (unpushed && (await onGitHub(parent)))) main = parent;
     for (const parent of main ? [main] : parents)
       paths.push(...zlist(await git(wt, ["diff-tree", "-r", ...names, parent, merge])));
   }
@@ -220,10 +224,11 @@ async function touched(s: State, wt: string): Promise<string[]> {
 /**
  * Paths that must never reach GitHub: anything a commit on the branch touched (not just the final diff),
  * plus uncommitted work. Returns them with the reason.
+ * `unpushedTo`: look at every commit that is not on GitHub instead, for a push to this base there.
  */
-export async function forbidden(s: State): Promise<Map<string, string>> {
+export async function forbidden(s: State, unpushedTo?: string): Promise<Map<string, string>> {
   const wt = worktreeDir(s.name);
-  const committed = await touched(s, wt);
+  const committed = await touched(s, wt, unpushedTo !== undefined);
   const own = new Set([...s.copied, ...s.setupFiles]);
   const pending = [
     ...zlist(await git(wt, ["diff", "-z", "--name-only", "--no-renames", "HEAD"])),
@@ -232,7 +237,9 @@ export async function forbidden(s: State): Promise<Map<string, string>> {
   const paths = [...new Set([...committed, ...pending].map((p) => p.replace(/^\n/, "")))].filter(Boolean);
   // Ignore rules of the main checkout too: an agent can edit the worktree's .gitignore.
   const ignoredSet = new Set([...(await ignored(s.project, paths)), ...(await ignored(wt, paths))]);
-  const inBase = new Set(zlist(await git(wt, ["ls-tree", "-r", "-z", "--name-only", s.baseSha])));
+  // What is not on GitHub yet may itself hold the bad file.
+  const tree = unpushedTo === undefined ? s.baseSha : `refs/remotes/origin/${unpushedTo}`;
+  const inBase = new Set(zlist(await git(wt, ["ls-tree", "-r", "-z", "--name-only", tree])));
   const copied = new Set(s.copied.map((p) => p.toLowerCase()));
   const found = new Map<string, string>();
   for (const p of paths) {

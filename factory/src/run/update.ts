@@ -7,7 +7,6 @@ import { describe, markdown, read } from "../agents/agents.ts";
 import { planPaths } from "../agents/parse.ts";
 import { blocks } from "../agents/prompt.ts";
 import {
-  baseOf,
   branchOf,
   changesSince,
   covers,
@@ -26,6 +25,7 @@ import { buildUntilGreen, runChecks } from "../recipes/build.ts";
 import { cleanupReviewing } from "../recipes/cleanup.ts";
 import { featureReviewing, type Reviewing, reviewLoop } from "../recipes/feature.ts";
 import { featureDir, log, messageOf, recipeOf, save, type State, update, worktreeDir } from "../state.ts";
+import { baseFor } from "./base.ts";
 import { Halt, Redirect, undoUpdate } from "./end.ts";
 import { pullRequest } from "./pull-request.ts";
 import { prepare } from "./setup.ts";
@@ -59,7 +59,7 @@ export async function reasonsToUpdate(s: State, main: string): Promise<string[] 
 async function fetchMain(s: State) {
   for (let tries = 1; ; tries++) {
     try {
-      return await baseOf(s.project);
+      return await baseFor(s);
     } catch (e) {
       if (tries === 3) {
         const reason = `Handover failed: ${messageOf(e)}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass resume ${s.name}`;
@@ -88,14 +88,23 @@ async function endAsBefore(s: State): Promise<never> {
   throw new Halt();
 }
 
+/** The base is another branch now, and nothing has to be merged: only the pull request has to follow. */
+function retarget(s: State, base: string, baseSha: string) {
+  for (const file of ["pr.md", "pr.md.title"]) rmSync(join(featureDir(s.name), file), { force: true });
+  const failed = s.updateFailed ? { updateFailed: undefined, blocked: undefined } : {};
+  update(s, { base, baseSha, ...failed });
+}
+
 /** Looks at main once and, if it matters, merges it into the branch. */
 async function merge(s: State) {
   await between(s);
   // It may have waited in the queue since the command looked.
   if (s.onlyUpdate && !(await stillOpen(s))) await endAsBefore(s);
   const main = await fetchMain(s);
-  const reasons = await reasonsToUpdate(s, main.baseSha);
+  const found = await reasonsToUpdate(s, main.baseSha);
+  const reasons = main.must ? [main.must, ...(found ?? [])] : found;
   if (!reasons?.length) {
+    if (s.from && main.base !== s.base) return retarget(s, main.base, main.on ?? s.baseSha);
     if (s.onlyUpdate) await endAsBefore(s);
     return;
   }
@@ -273,7 +282,7 @@ async function complete(s: State) {
   const movedApp = !builder && s.app?.sha === u.before ? await headOf(s) : undefined;
   update(s, {
     app: movedApp && s.app ? { ...s.app, sha: movedApp } : s.app,
-    updated: { main: u.main, builder, movedApp },
+    updated: { main: u.main, base: s.base, builder, movedApp },
     phase: "handover",
     green: true,
     updating: undefined,

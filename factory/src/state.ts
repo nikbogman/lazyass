@@ -88,7 +88,7 @@ type Updating = {
   addedTests?: { sha: string; files: string[] };
 };
 /** The last finished update. `movedApp`: the commit the app check was moved to. */
-type Updated = { main: string; builder: boolean; movedApp?: string };
+type Updated = { main: string; base?: string; builder: boolean; movedApp?: string };
 
 /** Every status, with what is only there, or always there, in that status. */
 export type Status =
@@ -275,7 +275,7 @@ const isCommon = shape<Common>({
   blocked: maybe(isText),
   prUrl: maybe(isText),
   updating: maybe(isUpdating),
-  updated: maybe(shape<Updated>({ main: isText, builder: isFlag, movedApp: maybe(isText) })),
+  updated: maybe(shape<Updated>({ main: isText, base: maybe(isText), builder: isFlag, movedApp: maybe(isText) })),
   updateFailed: maybe(isFlag),
   onlyUpdate: maybe(isFlag),
   mapDrift: maybe(isNumber),
