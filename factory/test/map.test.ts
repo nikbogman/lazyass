@@ -67,7 +67,7 @@ describe.concurrent("the map", () => {
     const w = world();
     for (const args of [["map"], ["map", "check"]]) {
       const r = await w.cli(args);
-      expect([r.code, r.err.includes("lazyass-map skill")]).toEqual([1, true]);
+      expect([r.code, r.err.includes("factory-map skill")]).toEqual([1, true]);
     }
   });
 
@@ -134,9 +134,9 @@ describe.concurrent("the map", () => {
   test("install links every skill, and one refusal stops no other", async () => {
     const w = world();
     const clone = join(w.root, "clone");
-    for (const part of ["src", "skills/lazyass"]) cpSync(join(REPO, part), join(clone, part), { recursive: true });
+    for (const part of ["factory/src", "skills/factory"]) cpSync(join(REPO, part), join(clone, part), { recursive: true });
     write(clone, { "skills/second/SKILL.md": "s" });
-    write(w.root, { "claude/skills/lazyass/SKILL.md": "mine" });
+    write(w.root, { "claude/skills/factory/SKILL.md": "mine" });
     const r = await w.cli(["install"], { clone, env: { CLAUDE_CONFIG_DIR: join(w.root, "claude") } });
     expect([r.code, r.err.includes("already exists"), r.out.includes("Linked")]).toEqual([1, true, true]);
     expect(readFileSync(join(w.root, "claude", "skills", "second", "SKILL.md"), "utf8")).toBe("s");

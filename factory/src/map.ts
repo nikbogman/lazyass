@@ -62,7 +62,7 @@ export async function screensBehind(s: State): Promise<number | undefined> {
 function mapOf(project: string): NonNullable<Config["verify"]> & { config: Config } {
   const config = loadConfig(project);
   const why = !config.verify ? `lazyass.toml has no "verify"` : !existsSync(join(project, config.verify.map, "README.md")) && `There is no ${config.verify.map}/README.md`;
-  if (why) throw new Error(`${why}, so ${project} has no feature map. Make one with the lazyass-map skill.`);
+  if (why) throw new Error(`${why}, so ${project} has no feature map. Make one with the factory-map skill.`);
   return { ...config.verify!, config };
 }
 
@@ -98,7 +98,7 @@ export async function mapCheck(folder: string, only: string[]) {
   const unknown = only.filter((f) => !files.includes(f));
   if (unknown.length) throw new Error(`Not a feature file in ${map}/: ${unknown.join(", ")}. There are: ${files.join(", ") || "none"}.`);
   const checked = only.length ? [...new Set(only)] : files;
-  if (!checked.length) throw new Error(`${map}/ has no feature files yet. Make them with the lazyass-map skill.`);
+  if (!checked.length) throw new Error(`${map}/ has no feature files yet. Make them with the factory-map skill.`);
   findBrowser();
 
   const dir = join(home(), "maps", `${basename(project)}-${new Bun.CryptoHasher("sha1").update(project).digest("hex").slice(0, 8)}`);

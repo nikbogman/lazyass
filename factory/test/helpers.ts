@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
 
-export const REPO = dirname(import.meta.dir);
+export const REPO = dirname(dirname(import.meta.dir));
 
 const temps: string[] = [];
 
@@ -88,7 +88,7 @@ export function world(o: { scenario?: object; config?: object; files?: Record<st
     sh(project, "git", "push", "-q", "origin", "main");
   }
   write(scenario, { "scenario.json": JSON.stringify(o.scenario ?? {}) });
-  const stub = join(REPO, "test", "gh-stub.ts");
+  const stub = join(REPO, "factory", "test", "gh-stub.ts");
   if (process.platform === "win32") write(bin, { "gh.cmd": `@"${process.execPath}" "${stub}" %*\r\n` });
   else {
     write(bin, { gh: `#!/bin/sh\nexec "${process.execPath}" "${stub}" "$@"\n` });
@@ -103,12 +103,12 @@ export function world(o: { scenario?: object; config?: object; files?: Record<st
     LAZYASS_HOME: home,
     LAZYASS_BROWSER: process.execPath, // any file: the fake Verifier opens no browser
     LAZYASS_ADAPTER: "fake",
-    LAZYASS_FAKE: join(REPO, "test", "fake.ts"),
+    LAZYASS_FAKE: join(REPO, "factory", "test", "fake.ts"),
     SCENARIO: scenario,
   });
 
   async function cli(args: string[], opts: { cwd?: string; stdin?: string; env?: Record<string, string>; clone?: string } = {}) {
-    const p = Bun.spawn([process.execPath, join(opts.clone ?? REPO, "src", "cli.ts"), ...args], {
+    const p = Bun.spawn([process.execPath, join(opts.clone ?? REPO, "factory", "src", "cli.ts"), ...args], {
       cwd: opts.cwd ?? project,
       env: { ...env, ...opts.env },
       stdin: opts.stdin === undefined ? "ignore" : new TextEncoder().encode(opts.stdin),

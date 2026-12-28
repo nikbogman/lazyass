@@ -46,7 +46,7 @@ describe.concurrent("start", () => {
   test("takes a project by path or as a folder next to the clone", async () => {
     const w = world();
     const clone = join(w.root, "lazyass");
-    for (const d of ["src", "agents", "recipes"]) cpSync(join(REPO, d), join(clone, d), { recursive: true });
+    for (const d of ["factory/src", "factory/agents", "factory/recipes"]) cpSync(join(REPO, d), join(clone, d), { recursive: true });
     const byName = await w.cli(["start", "--name", "one", "--project", "project", "add it"], { cwd: w.root, clone });
     expect(byName.err).toBe("");
     const byPath = await w.cli(["start", "--name", "two", "--project", w.project, "add it"], { cwd: w.root });
@@ -90,9 +90,9 @@ describe.concurrent("start", () => {
     const at = (name: string) => ({ env: { HOME: join(w.root, name), USERPROFILE: join(w.root, name) } });
     const first = await w.cli(["install"], at("me"));
     expect(first.out).toContain("bun link");
-    expect(existsSync(join(w.root, "me", ".claude", "skills", "lazyass", "SKILL.md"))).toBe(true);
+    expect(existsSync(join(w.root, "me", ".claude", "skills", "factory", "SKILL.md"))).toBe(true);
     expect((await w.cli(["install"], at("me"))).out).toContain("Already installed");
-    write(w.root, { "other/.claude/skills/lazyass/SKILL.md": "mine" });
+    write(w.root, { "other/.claude/skills/factory/SKILL.md": "mine" });
     const refused = await w.cli(["install"], at("other"));
     expect(refused.code).toBe(1);
     expect(refused.err).toContain("already exists");

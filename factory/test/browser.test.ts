@@ -84,7 +84,7 @@ function browsers(profile: string): number {
 
 function start(name: string) {
   const dirs = { shots: join(root, name, "shots"), profile: join(root, name, "profile") };
-  const p = Bun.spawn([process.execPath, join(REPO, "src", "browser.ts"), JSON.stringify({ url: app.url.href, hosts: [], ...dirs })], {
+  const p = Bun.spawn([process.execPath, join(REPO, "factory", "src", "browser.ts"), JSON.stringify({ url: app.url.href, hosts: [], ...dirs })], {
     stdin: "pipe",
     stdout: "pipe",
     stderr: "inherit",

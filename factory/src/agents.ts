@@ -8,7 +8,9 @@ import type { Invalid } from "./parse.ts";
 import { waitForLimit } from "./steer.ts";
 import { log, save, type State, step, worktreeDir } from "./state.ts";
 
+/** `factory/`: the code, `agents/` and `recipes/`. `skills/` is next to it, in the repo. */
 export const ROOT = dirname(import.meta.dir);
+export const REPO = dirname(ROOT);
 
 /** A Markdown file with `key: value` frontmatter. */
 export function markdown(path: string): { meta: Record<string, string>; body: string } {

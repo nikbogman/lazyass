@@ -1,23 +1,91 @@
 # lazyass
 
-My workflow for building software with AI agents.
+My workflow for building software with AI agents. It has two parts:
 
-## How it works
+- **Skills** I use in my agent sessions, such as planning work together before anything is built.
+- **A factory**, the `lazyass` command, that builds one request in the background and opens a pull request.
 
-I ask for something from any Claude session ("tell lazyass to ..."). It is built in the background, in its own git worktree, by a few agents that each have one job.
+| The work | What I say | What happens |
+|---|---|---|
+| Small and clear | "tell the factory to ..." | The factory builds it by itself |
+| Big, or not decided yet | "let's plan the work for ..." | We plan it together, then agents build the tasks side by side in [Orca](#plan-together-build-in-orca) |
+
+## Skills
+
+| Skill | Say | What it does |
+|---|---|---|
+| [lets-plan](skills/lets-plan/SKILL.md) | "let's plan the work for ..." | Discusses the work with me, records the decisions, splits it into tasks and has them built |
+| [factory](skills/factory/SKILL.md) | "tell the factory to ..." | Hands a request to the factory, and steers it |
+| [factory-setup](skills/factory-setup/SKILL.md) | "connect this project to the factory" | Writes the project's config and tries it |
+| [factory-map](skills/factory-map/SKILL.md) | "make a feature map" | Describes the app's screens, so that the factory can try changes in the running app |
+
+`lets-plan` works without the factory.
+
+## Setup
+
+You need git, Bun 1.5+ and `claude`, logged in. The factory also needs `gh`, logged in.
+
+```sh
+git clone https://github.com/nikbogman/lazyass.git
+cd lazyass
+bun link
+lazyass install   # links the skills into Claude Code
+```
+
+`lets-plan` uses `grilling`, `domain-modeling` and `writing-for-agents` from [Matt Pocock's skills](https://github.com/mattpocock/skills). In Claude Code: `/plugin install mattpocock-skills@claude-plugins-official`.
+
+## Plan together, build in Orca
+
+Orca runs each agent in its own git worktree and shows them side by side. Once per machine, install its skill, and once per project, add the project:
+
+```sh
+orca skills install --skill orchestration
+orca repo add --path path/to/my-app
+```
+
+Then, in an Orca chat in the project:
+
+1. **Say what you want.** "Let's plan the work for shared watchlists."
+2. **Discuss.** It reads the code first, then asks in rounds, each question with a recommended answer. Important decisions go into the project's docs.
+3. **Read the plan.** It is in `scratch/`, which git ignores:
+
+   ```
+   scratch/shared-lists/
+     spec.md                 what and why, one page
+     tasks/01-share-link.md  what, done when, proof; later its report
+     tasks/02-invite.md
+     tasks/03-permissions.md
+   ```
+
+   The chat shows only the order. Tasks on one line can be built at the same time:
+
+   ```
+   1. 01 Share a list by link
+   2. 02 Invite by name (after 01)  |  03 Read-only members (after 01)
+   ```
+
+4. **Approve.** "Yes, build it with Orca workers." Every task gets a worker in its own worktree, and a reviewer once its checks pass. A task that needs another starts from that one's branch.
+5. **Watch or steer, if you like.** Open a worker in Orca, or tell the planning chat: "stop 03", "02 should also work on the TV". A worker's question comes to the planning chat.
+6. **Merge.** The branches are combined, the full checks run once, and the chat names the branch. Pushing and merging are yours.
+
+To continue another day, say "continue the plan in scratch/shared-lists". Without Orca the tasks are built one after another.
+
+## The factory
+
+A request is built in the background, in its own git worktree, by a few agents that each have one job.
 
 ### Agents
 
 | | Agent | Job |
 |---|---|---|
-| <img src="docs/agents/dispatcher.svg" width="40" alt=""> | **Dispatcher** | The one I talk to. Turns my request into a short spec, picks the recipe, and answers when I ask or change something |
-| <img src="docs/agents/planner.svg" width="40" alt=""> | **Planner** | Reads the code and splits the spec into tasks |
-| <img src="docs/agents/explorer.svg" width="40" alt=""> | **Explorer** | Answers one question about the code, such as what causes a bug |
-| <img src="docs/agents/builder.svg" width="40" alt=""> | **Builder** | Writes the code, one task at a time. The only one that changes it |
-| <img src="docs/agents/reviewer.svg" width="40" alt=""> | **Reviewer** | Compares the result with the spec, without having seen the work being done |
-| <img src="docs/agents/verifier.svg" width="40" alt=""> | **Verifier** | Opens the running app and tries the change, if it can be seen there |
+| <img src="factory/docs/agents/dispatcher.svg" width="40" alt=""> | **Dispatcher** | The one I talk to. Turns my request into a short spec, picks the recipe, and answers when I ask or change something |
+| <img src="factory/docs/agents/planner.svg" width="40" alt=""> | **Planner** | Reads the code and splits the spec into tasks |
+| <img src="factory/docs/agents/explorer.svg" width="40" alt=""> | **Explorer** | Answers one question about the code, such as what causes a bug |
+| <img src="factory/docs/agents/builder.svg" width="40" alt=""> | **Builder** | Writes the code, one task at a time. The only one that changes it |
+| <img src="factory/docs/agents/reviewer.svg" width="40" alt=""> | **Reviewer** | Compares the result with the spec, without having seen the work being done |
+| <img src="factory/docs/agents/verifier.svg" width="40" alt=""> | **Verifier** | Opens the running app and tries the change, if it can be seen there |
 
-Their instructions are in [agents/](agents).
+Their instructions are in [factory/agents](factory/agents).
 
 ### Recipes
 
@@ -27,22 +95,11 @@ The Dispatcher picks one:
 - **bugfix**: an Explorer finds the cause, a Builder writes a failing test and then the fix, and a Reviewer checks that behaviour. For something that worked, or should work, and doesn't.
 - **feature**: a Planner splits the work into tasks, a fresh Builder does each, then a Reviewer and a Builder go back and forth until nothing blocking is left.
 
-Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft. The whole design is in [docs/spec.md](docs/spec.md).
+Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft. The whole design is in [factory/docs/spec.md](factory/docs/spec.md).
 
-## Setup
+### Connect a project
 
-You need Bun 1.5+, git, `gh` and `claude`, with the last two logged in.
-
-```sh
-git clone https://github.com/nikbogman/lazyass.git
-cd lazyass
-bun link
-lazyass install
-```
-
-## Connect a project
-
-In a Claude session in the project, say "connect this project to lazyass". The `lazyass-setup` skill works out the settings, tries them in a fresh copy and writes `lazyass.toml` to the project's root:
+In a Claude session in the project, say "connect this project to the factory". The `factory-setup` skill works out the settings, tries them in a fresh copy and writes `lazyass.toml` to the project's root:
 
 ```toml
 check = ["bun test"]
@@ -61,7 +118,7 @@ Only `check` is required.
 - **offLimits**: files agents must leave alone
 - **preview**, **deploy**: shown in the pull request, never run
 
-## Use
+### Commands
 
 ```sh
 lazyass start --name sort-by-rating --project my-app add sorting by rating
@@ -82,48 +139,11 @@ A message is read between two steps. If lazyass has a question, the status is `w
 
 State lives in `~/.lazyass` (`LAZYASS_HOME`): worktrees, status and a log per feature.
 
-## Checking in the app
+### Checking in the app
 
-Optional, for `feature` and `bugfix`:
+For `feature` and `bugfix`, lazyass can also try the change in the running app, with made-up data. The `factory-map` skill sets it up; [factory/docs/app-checks.md](factory/docs/app-checks.md) has the details and the limits of its protection.
 
-```toml
-[verify]
-map = "docs/features"
-start = "bun scripts/verify.ts"
-hosts = ["image.tmdb.org"]
-```
-
-If the Planner or Explorer says the change can be seen, a clean review is followed by a Verifier that tries it in a headless Edge, Chrome or Chromium (`LAZYASS_BROWSER` picks one). What it finds broken goes back to a Builder. The pull request says what was checked, or why not. Screenshots stay in `~/.lazyass/features/<name>/screenshots`.
-
-`map` is a folder with `README.md` (how to sign in, the test account, the screens) and one Markdown file per feature. `hosts` are other sites the app may load from.
-
-The contract of `start`:
-
-- It runs in the worktree and brings the app up from nothing, with made-up data only.
-- When the app is usable it prints a line `ready http://127.0.0.1:<port>`, within 3 minutes. No other address is accepted.
-- It stays in the foreground. lazyass kills its process tree afterwards.
-- What it writes in the worktree is thrown away: untracked files are removed and tracked ones reset (git-ignored files stay).
-
-Protected: the Verifier has no shell, and its browser has its own empty profile, runs no scripts or file access for the agent, and resolves only `127.0.0.1` and `hosts`, so not the internet, the LAN or `localhost`. Not protected: **other services on 127.0.0.1** can be reached by the app's pages, and `start` runs code the Builder may have written, with your rights.
-
-## Keeping the map true
-
-Each file of the map but `README.md` starts with what it describes:
-
-```
----
-covers: ui/pages/Home.tsx, ui/components/Card*
-checked: 2026-12-27
----
-```
-
-`covers` is a comma separated list of paths and globs from the project root (`*` stays in one folder, `**` doesn't). `checked` is when the file was last compared with the app: changing it makes a commit that touches the file.
-
-`lazyass map` needs no agent: it lists the map files whose covered files changed since the last commit that touched them. When a feature is done, `lazyass status <name>` counts those on its branch.
-
-`lazyass map check` runs `start` **in your project folder itself**, uncommitted work included, and has an agent compare the map (all of it, or the files named) with the app. It reports and changes nothing; the agent can't read git-ignored files. What `start` writes in your folder stays. Screenshots and logs are in `~/.lazyass/maps`.
-
-## Safety
+### Safety
 
 Agents get an allowlist, and nothing is pushed if a commit touches off-limits, git-ignored or copied files. This prevents accidents; it is not a sandbox, because `setup` and `check` run code the Builder wrote.
 

@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { baseOf, branchOf, clearIndexLock, commitAll, discardNoise, git, gitTry, loadConfig } from "./git.ts";
-import { ROOT } from "./agents.ts";
+import { REPO } from "./agents.ts";
 import { mapCheck, mapStatus } from "./map.ts";
 import { run } from "./run.ts";
 import { launch, pause, resume, steer, takeLock, userWords } from "./commands.ts";
@@ -38,7 +38,7 @@ function existing(name: string | undefined): State {
 async function projectRoot(arg: string | undefined): Promise<string> {
   let dir = process.cwd();
   if (arg) {
-    const sibling = join(dirname(ROOT), arg);
+    const sibling = join(dirname(REPO), arg);
     dir = !/[\\/]|^\./.test(arg) && existsSync(sibling) ? sibling : resolve(arg);
     if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`No project "${arg}": not a folder, and not next to lazyass.`);
   }
@@ -188,7 +188,7 @@ async function map(args: string[]) {
 }
 
 function link(name: string) {
-  const src = join(ROOT, "skills", name);
+  const src = join(REPO, "skills", name);
   const dest = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "skills", name);
   const there = lstatSync(dest, { throwIfNoEntry: false });
   if (there) {
@@ -204,7 +204,7 @@ function link(name: string) {
 
 function install() {
   const refused: string[] = [];
-  for (const skill of readdirSync(join(ROOT, "skills"), { withFileTypes: true })) {
+  for (const skill of readdirSync(join(REPO, "skills"), { withFileTypes: true })) {
     if (!skill.isDirectory()) continue;
     try {
       link(skill.name);
@@ -213,7 +213,7 @@ function install() {
     }
   }
   if (refused.length) throw new Error(refused.join("\n"));
-  console.log(`To get \`lazyass\` on PATH, run \`bun link\` in ${ROOT}`);
+  console.log(`To get \`lazyass\` on PATH, run \`bun link\` in ${REPO}`);
 }
 
 const [command, ...args] = process.argv.slice(2);

@@ -181,9 +181,9 @@ Built.
   - A Builder that changes a screen updates its map file in the same pull request. The Reviewer treats a missing or wrong update as blocking.
   - When the app and the map disagree, the Verifier says which is wrong. An outdated map is corrected in the same pull request. Something this change broke is a blocking finding. Something that was already broken is listed in the pull request and doesn't block.
   - Each map file lists the screen files it covers. When a feature is done, lazyass compares them with git, without an agent, and says how many screens changed since the map was last checked.
-  - A full check (`lazyass map check`) runs only when I ask for it. It reports and changes nothing. The `lazyass-map` skill then makes the corrections and offers one pull request, or says that everything matches.
+  - A full check (`lazyass map check`) runs only when I ask for it. It reports and changes nothing. The `factory-map` skill then makes the corrections and offers one pull request, or says that everything matches.
 - **A project without a map** is not checked in the app, and the pull request says so.
-- **Making the map is lazyass's own skill, `lazyass-map`.** It uses ideas from pstack's `create-verification-skill` and `maintain-verification-skill` (MIT, credited in the skill), not a copy: those are written for Cursor, and generate a whole skill per project where we need only a map and a start script. The skill:
+- **Making the map is lazyass's own skill, `factory-map`.** It uses ideas from pstack's `create-verification-skill` and `maintain-verification-skill` (MIT, credited in the skill), not a copy: those are written for Cursor, and generate a whole skill per project where we need only a map and a start script. The skill:
   1. Finds out from the code how the app starts, how to sign in and which screens there are. It asks me only what the code can't tell.
   2. Writes the start script: from an empty local database to a usable app with a test account and sample data, on its own port, with a way to stop it.
   3. Writes the map: an index, and one short file per feature with its behaviours, every way to reach it, what proves it works, and traps. It starts with the 3 to 5 main features. It names buttons and labels, not browser commands, so it doesn't depend on one tool.
@@ -191,7 +191,7 @@ Built.
   5. Run again later, it checks the map against the app. A wrong map is corrected; a broken app is reported, never written into the map as normal.
 - couch-potato's first map and start script are made with that skill, as a normal pull request.
 
-- **The browser:** lazyass's own small MCP server drives the installed Edge, Chrome or Chromium, headless and with an empty profile. It reaches only 127.0.0.1 and the hosts listed in `lazyass.toml`. The Verifier has no shell. The README has the config and what is not protected.
+- **The browser:** lazyass's own small MCP server drives the installed Edge, Chrome or Chromium, headless and with an empty profile. It reaches only 127.0.0.1 and the hosts listed in `lazyass.toml`. The Verifier has no shell. [app-checks.md](app-checks.md) has the config and what is not protected.
 
 ### Where it stops for me
 
@@ -221,7 +221,7 @@ This applies to work done through lazyass. Working on a project live with an age
 - A paused feature gives its place to the next one in the queue.
 - Steering a paused feature saves the message and applies it on resume.
 - `status` says why a feature isn't moving: paused by me, usage limit, waiting for an answer, or queued.
-- A global `lazyass` skill teaches any session to use these commands.
+- A global `factory` skill teaches any session to use these commands.
 
 ### What agents may do unattended
 
@@ -246,7 +246,7 @@ Ideas to use from Cursor's pstack (MIT) **(assumed)**:
 ### Connecting a project
 
 - One small config file, `lazyass.toml`, with commands for setup, check, preview and deploy, and what is off limits.
-- The `lazyass-setup` skill writes it: it reads the project, asks only what the code can't tell, and tries the result in a fresh copy.
+- The `factory-setup` skill writes it: it reads the project, asks only what the code can't tell, and tries the result in a fresh copy.
 - `setup` prepares a fresh worktree, including files git ignores.
 - `deploy` is recorded so the pull request can tell me how to ship. lazyass never runs it.
 - General knowledge about a project belongs in its `AGENTS.md`.

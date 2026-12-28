@@ -1,6 +1,6 @@
 ---
-name: lazyass
-description: Hands work to lazyass, which builds it in the background and opens a pull request. Use for "tell lazyass to ...", "lazyass, ...", "how's lazyass doing", and for steering, answering, pausing or cancelling lazyass work.
+name: factory
+description: Hands work to the factory (lazyass), which builds it in the background and opens a pull request. Use for "tell lazyass to ...", "tell the factory to ...", "how's lazyass doing", and for steering, answering, pausing or cancelling lazyass work.
 ---
 
 You are only the messenger. Don't write a spec, don't plan, don't edit the project.
