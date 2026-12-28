@@ -1,6 +1,5 @@
 // Machine state under LAZYASS_HOME, the per-feature lock, and running processes.
 import { Database } from "bun:sqlite";
-import { spawn } from "node:child_process";
 import {
   appendFileSync,
   closeSync,
@@ -210,6 +209,13 @@ export const killChildren = () => Promise.all([...children].map(killTree));
 
 export type Result = { code: number; out: string; err: string };
 
+/** What Bun.spawn needs to run a shell command line. */
+export const shell = (line: string) =>
+  process.platform === "win32"
+    ? // cmd takes off the outer quotes and reads the rest as typed, so Bun must not quote it again.
+      { cmd: [process.env.comspec || "cmd.exe", "/d", "/s", "/c", `"${line}"`], windowsVerbatimArguments: true }
+    : { cmd: ["/bin/sh", "-c", line] };
+
 /** Runs a program (array) or a shell command line (string). Output goes through files, so a stray child can't hang us. */
 export async function exec(
   cmd: string[] | string,
@@ -221,20 +227,17 @@ export async function exec(
   const env = o.env ?? process.env;
   let timedOut = false;
   try {
-    let pid: number;
-    let exited: Promise<number>;
-    if (typeof cmd === "string") {
-      const child = spawn(cmd, { shell: true, cwd: o.cwd, env, stdio: ["ignore", out, err], windowsHide: true });
-      pid = child.pid!;
-      exited = new Promise((done, fail) => child.on("error", fail).on("exit", (code) => done(code ?? 1)));
-    } else {
-      const stdin = o.input === undefined ? "ignore" : new TextEncoder().encode(o.input);
-      const child = Bun.spawn(cmd, { cwd: o.cwd, env, stdin, stdout: out, stderr: err, windowsHide: true });
-      pid = child.pid;
-      exited = child.exited;
-    }
+    const { pid, exited } = Bun.spawn({
+      ...(typeof cmd === "string" ? shell(cmd) : { cmd }),
+      cwd: o.cwd,
+      env,
+      stdin: o.input === undefined ? "ignore" : new TextEncoder().encode(o.input),
+      stdout: out,
+      stderr: err,
+      windowsHide: true,
+    });
     children.add(pid);
-    const timer = setTimeout(() => ((timedOut = true), killTree(pid)), o.timeoutMs);
+    const timer = setTimeout(() => ((timedOut = true), void killTree(pid)), o.timeoutMs);
     const code = await exited.finally(() => (clearTimeout(timer), children.delete(pid)));
     const errText = readFileSync(errFile, "utf8") + (timedOut ? `\ntimed out after ${o.timeoutMs / 1000}s` : "");
     return { code: timedOut ? 124 : code, out: readFileSync(outFile, "utf8"), err: errText };
@@ -243,6 +246,8 @@ export async function exec(
     closeSync(err);
     try {
       rmSync(tmp, { recursive: true, force: true });
-    } catch {} // a leftover child may still hold the files
+    } catch {
+      // a leftover child may still hold the files
+    }
   }
 }

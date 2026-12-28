@@ -5,7 +5,6 @@
 //
 // The protocol goes over pipes, not a port: nothing else can connect, and the browser exits when this process does.
 // MCP: https://modelcontextprotocol.io/specification/2025-11-25
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -155,20 +154,25 @@ const ACTABLE = new Set([
   "gridcell",
 ]);
 const cut = (s: string, n = 200) => (s.length > n ? s.slice(0, n) + "..." : s);
-const clean = (s: unknown) =>
+const clean = (s: string | number | boolean | null | undefined) =>
   cut(
     String(s ?? "")
       .replace(/\s+/g, " ")
       .trim(),
   );
 
+// Bun.connect takes an open pipe too, but its overloads leave that out.
+const connect = (pipe: Bun.FdSocketOptions) => Bun.connect(pipe as any);
+
 export function server(o: Options) {
   const origin = new URL(o.url).origin;
   const screens = new Map<string, Screen>();
   const waiting = new Map<number, { done: (v: any) => void; fail: (e: Error) => void }>();
   const tabs = new Map<string, string>(); // tabs a page opened: target to URL
-  let problems: string[] = [];
-  let child: ChildProcess | undefined;
+  const problems: string[] = [];
+  let child: Bun.Subprocess | undefined;
+  let input: Bun.Socket | undefined;
+  let unsent: Buffer = Buffer.alloc(0);
   let id = 0;
 
   const note = (line: string) => problems.length < 50 && problems.push(cut(line, 300));
@@ -183,8 +187,14 @@ export function server(o: Options) {
         20_000,
       );
       waiting.set(n, { done: (v) => (clearTimeout(timer), done(v)), fail: (e) => (clearTimeout(timer), fail(e)) });
-      (child.stdio[3] as NodeJS.WritableStream).write(JSON.stringify({ id: n, method, params, sessionId }) + "\0");
+      unsent = Buffer.concat([unsent, Buffer.from(JSON.stringify({ id: n, method, params, sessionId }) + "\0")]);
+      flush();
     });
+  }
+  /** The pipe may take only a part. The rest goes when it drains. */
+  function flush() {
+    const sent = input?.write(unsent) ?? 0;
+    if (sent > 0) unsent = unsent.subarray(sent);
   }
   const quiet = (p: Promise<unknown>) => void p.catch(() => {});
 
@@ -229,11 +239,17 @@ export function server(o: Options) {
     child = undefined;
     if (!pid) return;
     if (process.platform === "win32")
-      spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+      Bun.spawnSync(["taskkill", "/PID", String(pid), "/T", "/F"], {
+        stdout: "ignore",
+        stderr: "ignore",
+        windowsHide: true,
+      });
     else {
       try {
         process.kill(-pid, "SIGKILL"); // its own process group
-      } catch {}
+      } catch {
+        // already gone
+      }
     }
   }
 
@@ -242,15 +258,16 @@ export function server(o: Options) {
     const browser = child;
     if (!browser) return;
     // Asked first, it ends its own processes and lets go of the profile. Killed if it doesn't.
-    const exited = new Promise((done) => browser.once("exit", done));
     quiet(send("Browser.close"));
-    await Promise.race([exited, Bun.sleep(2000)]);
+    await Promise.race([browser.exited, Bun.sleep(2000)]);
     kill();
     // An agent's CLI may not give us this long; whoever started us removes what is left.
     for (const end = Date.now() + 3000; Date.now() < end; await Bun.sleep(50)) {
       try {
         return rmSync(o.profile, { recursive: true, force: true });
-      } catch {}
+      } catch {
+        // still held
+      }
     }
   }
 
@@ -260,9 +277,9 @@ export function server(o: Options) {
     rmSync(o.profile, { recursive: true, force: true });
     mkdirSync(o.profile, { recursive: true });
     screens.clear();
-    const started = spawn(
-      exe,
+    const started = Bun.spawn(
       [
+        exe,
         "--headless=new",
         "--remote-debugging-pipe",
         `--user-data-dir=${o.profile}`,
@@ -285,15 +302,17 @@ export function server(o: Options) {
       },
     );
     child = started;
+    input = undefined;
+    unsent = Buffer.alloc(0);
     const gone = () => {
       if (child === started) child = undefined;
       for (const w of waiting.values()) w.fail(new Error("The browser closed. Open the page again."));
       waiting.clear();
     };
-    started.on("exit", gone).on("error", gone);
-    (started.stdio[3] as NodeJS.WritableStream).on("error", () => {});
+    void started.exited.then(gone);
+    const [, , , toBrowser, fromBrowser] = started.stdio;
     let parts: Buffer[] = [];
-    (started.stdio[4] as NodeJS.ReadableStream).on("data", (chunk: Buffer) => {
+    const data = (_: unknown, chunk: Buffer) => {
       for (let at; (at = chunk.indexOf(0)) >= 0; chunk = chunk.subarray(at + 1)) {
         const message = JSON.parse(Buffer.concat([...parts, chunk.subarray(0, at)]).toString());
         parts = [];
@@ -306,7 +325,9 @@ export function server(o: Options) {
         }
       }
       if (chunk.length) parts.push(chunk);
-    });
+    };
+    await connect({ fd: fromBrowser!, socket: { data } });
+    input = await connect({ fd: toBrowser!, socket: { data() {}, drain: flush } });
     await send("Target.setDiscoverTargets", { discover: true });
     await send("Browser.setDownloadBehavior", { behavior: "deny" });
   }
@@ -496,7 +517,7 @@ export function server(o: Options) {
 
     if (name === "open") {
       // Only a path: "//host" and "/\host" are addresses.
-      const url = /^\/(?![/\\])[^\x00-\x20]*$/.test(a.path) ? new URL(a.path, origin) : undefined;
+      const url = /^\/(?![/\\])[^\p{Cc} ]*$/u.test(a.path) ? new URL(a.path, origin) : undefined;
       if (url?.origin !== origin)
         throw new Error('path must be a path of the app, starting with one "/", without spaces.');
       await launch();

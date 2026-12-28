@@ -1,5 +1,4 @@
 // `steer`, `pause` and `resume`, and what they share with `start` and `cancel`.
-import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -22,7 +21,7 @@ export async function userWords(positionals: string[]): Promise<string> {
 /** Starts `lazyass run` as its own process. */
 export function launch(name: string) {
   const out = openSync(join(featureDir(name), "run.log"), "a");
-  spawn(process.execPath, [join(ROOT, "src", "cli.ts"), "run", name], {
+  Bun.spawn([process.execPath, join(ROOT, "src", "cli.ts"), "run", name], {
     cwd: featureDir(name),
     detached: true,
     stdio: ["ignore", out, out],

@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { killTree } from "../src/state.ts";
+import { exec, killTree } from "../src/state.ts";
 import { cleanup, running, sh, until, world } from "./helpers.ts";
 
 const hangs = { write: { "wip.txt": "half done", ".env": "KEY=1" }, hang: true };
@@ -15,6 +16,26 @@ async function hanging(w: ReturnType<typeof world>) {
 
 setDefaultTimeout(120_000);
 afterAll(cleanup);
+
+test("a command line from the config runs as typed in a shell", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "la shell-"));
+  try {
+    writeFileSync(join(cwd, "my args.ts"), "console.log(JSON.stringify(process.argv.slice(2)))");
+    const show = `"${process.execPath}" "${join(cwd, "my args.ts")}"`;
+    const run = (line: string, timeoutMs = 60_000) => exec(line, { cwd, timeoutMs });
+    const both = await run(`${show} "a b" "c&&d" && ${show} last`);
+    expect(both).toMatchObject({ code: 0, err: "" });
+    expect(both.out.trim().split(/\r?\n/)).toEqual(['["a b","c&&d"]', '["last"]']);
+    expect(await run(`${show} && exit 3`)).toMatchObject({ code: 3 });
+    // The whole tree is stopped, not only the shell.
+    writeFileSync(join(cwd, "hang.ts"), "console.log(process.pid); setInterval(() => {}, 1000)");
+    const hung = await run(`"${process.execPath}" hang.ts && echo never`, 3000);
+    expect(hung).toMatchObject({ code: 124, err: "\ntimed out after 3s" });
+    await until(() => !running(Number(hung.out)));
+  } finally {
+    rmSync(cwd, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
 
 describe.concurrent("lifecycle", () => {
   test("cancel stops the run and its children, and keeps unfinished work", async () => {
