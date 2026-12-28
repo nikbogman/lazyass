@@ -12,7 +12,7 @@ I ask for something from any Claude session ("tell lazyass to ..."). It is built
 |---|---|---|
 | <img src="docs/agents/dispatcher.svg" width="40" alt=""> | **Dispatcher** | The one I talk to. Turns my request into a short spec, picks the recipe, and answers when I ask or change something |
 | <img src="docs/agents/planner.svg" width="40" alt=""> | **Planner** | Reads the code and splits the spec into tasks |
-| <img src="docs/agents/explorer.svg" width="40" alt=""> | **Explorer** | Finds the cause of a bug |
+| <img src="docs/agents/explorer.svg" width="40" alt=""> | **Explorer** | Answers one question about the code, such as what causes a bug |
 | <img src="docs/agents/builder.svg" width="40" alt=""> | **Builder** | Writes the code, one task at a time. The only one that changes it |
 | <img src="docs/agents/reviewer.svg" width="40" alt=""> | **Reviewer** | Compares the result with the spec, without having seen the work being done |
 | <img src="docs/agents/verifier.svg" width="40" alt=""> | **Verifier** | Opens the running app and tries the change, if it can be seen there |
