@@ -3,12 +3,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { adapter, type Level, type Mcp, type Permissions } from "./adapter.ts";
+import { block, stuck, waitForLimit } from "./end.ts";
 import { denyRules, forbidden, offLimits } from "./git.ts";
-import { block, stuck } from "./handover.ts";
 import type { Invalid } from "./parse.ts";
 import { blocks } from "./prompt.ts";
 import { log, save, type State, step, worktreeDir } from "./state.ts";
-import { waitForLimit } from "./steer.ts";
 
 /** `factory/`: the code, `agents/` and `recipes/`. `skills/` is next to it, in the repo. */
 export const ROOT = dirname(import.meta.dir);

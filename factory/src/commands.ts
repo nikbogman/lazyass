@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { ROOT } from "./agents.ts";
+import { leave, mailLock, pauseFile } from "./mail.ts";
 import { alive, featureDir, killTree, load, lock, save, type State } from "./state.ts";
-import { leave, mailLock, pauseFile } from "./steer.ts";
 
 type Existing = (name: string | undefined) => State;
 

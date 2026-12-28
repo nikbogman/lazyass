@@ -5,13 +5,15 @@ import { dirname, join, relative, sep } from "node:path";
 import { dispatcherPermissions, markdown, produce, stateFile } from "./agents.ts";
 import { bugfix } from "./bugfix.ts";
 import { buildUntilGreen, commands } from "./build.ts";
+import { block, steered, stuck } from "./end.ts";
 import { feature, plan } from "./feature.ts";
 import { clearIndexLock, commitAll, discardNoise, git, untracked } from "./git.ts";
-import { block, handover, stuck } from "./handover.ts";
+import { handover } from "./handover.ts";
+import { pauseFile, pending } from "./mail.ts";
 import { checkSpec } from "./parse.ts";
 import { blocks, contextPart, offLimitsPart, requestPart, said } from "./prompt.ts";
 import { load, lock, RECIPES, save, type State, worktreeDir } from "./state.ts";
-import { ask, between, pauseFile, pending, steered } from "./steer.ts";
+import { ask, between } from "./steer.ts";
 
 function copyFiles(s: State) {
   const wt = worktreeDir(s.name);

@@ -1,8 +1,8 @@
 // The step every recipe shares: a Builder, then the checks.
 import type { Level } from "./adapter.ts";
 import { builderPermissions, describe, read, runAgent, tail } from "./agents.ts";
+import { block, stuck } from "./end.ts";
 import { commitAll, discardNoise, forbidden, hasChanges } from "./git.ts";
-import { block, stuck } from "./handover.ts";
 import { blocks, checksPart, mapNote, offLimitsPart, specPart } from "./prompt.ts";
 import { exec, log, save, type State, step, worktreeDir } from "./state.ts";
 import { between } from "./steer.ts";

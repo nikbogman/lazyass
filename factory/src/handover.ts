@@ -1,35 +1,18 @@
-// How a feature ends: stuck, or a pull request.
+// The last step: the pull request.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, read } from "./agents.ts";
 import { bugSections } from "./bugfix.ts";
-import { branchOf, forbidden, git, hasChanges } from "./git.ts";
+import { block } from "./end.ts";
+import { lastNotes } from "./feature.ts";
+import { branchOf, forbidden, git } from "./git.ts";
 import { screensBehind } from "./map.ts";
 import { checkSpec } from "./parse.ts";
 import { blocks, listFindings } from "./prompt.ts";
 import { exec, featureDir, save, type State, worktreeDir } from "./state.ts";
-import { between, finish, Halt, Redirect } from "./steer.ts";
+import { between, finish } from "./steer.ts";
 import { appSection } from "./verify.ts";
-
-/** Ends the feature: stuck with nothing pushed. */
-export function block(s: State, reason: string): never {
-  Object.assign(s, { status: "stuck", phase: "blocked", reason });
-  save(s);
-  throw new Halt();
-}
-
-/** Ends the feature: stuck, with any work kept as a draft pull request. */
-export async function stuck(s: State, reason: string): Promise<never> {
-  if (!(await hasChanges(s))) block(s, reason);
-  s.blocked = reason;
-  s.phase = "handover";
-  save(s);
-  throw new Redirect();
-}
-
-/** What the last review said. Each review repeats the earlier notes that still hold. */
-export const lastNotes = (s: State) => (s.reviews.at(-1) ?? []).filter((f) => !f.blocking);
 
 function writePullRequest(s: State) {
   const file = join(featureDir(s.name), "pr.md");

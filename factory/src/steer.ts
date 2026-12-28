@@ -1,63 +1,13 @@
-// Steering a live feature: messages, pauses, questions and usage limits.
-//
-// The run owns state.json. The other commands leave files next to it: one per message, and a pause marker.
-// "mail.db" is a second lock, held only for a moment: a command holds it while it looks at the status and
-// leaves its file, the run while it checks for files and ends. So nothing arrives unseen.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+// Steering a live feature: the user's messages, and questions to the user.
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { produce, stateFile, writerOf } from "./agents.ts";
-import { block } from "./handover.ts";
+import { block, Halt, pauseIfAsked, Redirect } from "./end.ts";
+import { mailLock, messageText, pauseFile, pending } from "./mail.ts";
 import { parseReply } from "./parse.ts";
 import { blocks, contextPart, requestPart } from "./prompt.ts";
-import { featureDir, lock, save, type State } from "./state.ts";
-
-/** The run ends here: paused, waiting or blocked. The state is saved. */
-export class Halt extends Error {}
-/** Take the recipe from the top: the direction changed, or only the handover is left. */
-export class Redirect extends Error {}
-
-export function mailLock(name: string) {
-  const held = lock(name, 30_000, "mail.db");
-  if (!held) throw new Error(`[${name}] is busy. Try again.`);
-  return held;
-}
-
-export const pauseFile = (name: string) => join(featureDir(name), "pause");
-const mailDir = (name: string) => join(featureDir(name), "messages");
-
-/** Call with the mail lock. Returns the message's id; ids sort by age. */
-export function leave(name: string, words: string): string {
-  const id = `${String(Date.now()).padStart(15, "0")}-${process.pid}`;
-  mkdirSync(mailDir(name), { recursive: true });
-  writeFileSync(join(mailDir(name), `${id}.tmp`), words);
-  renameSync(join(mailDir(name), `${id}.tmp`), join(mailDir(name), id));
-  return id;
-}
-
-/** Messages not handled yet. The files stay; state.json records what was handled, in the same write as its effect. */
-export function pending(s: State): string[] {
-  if (!existsSync(mailDir(s.name))) return [];
-  const handled = new Set(s.messages?.map((m) => m.id));
-  return readdirSync(mailDir(s.name))
-    .filter((f) => !f.endsWith(".tmp") && !handled.has(f))
-    .sort();
-}
-
-export const messageText = (name: string, id: string) => readFileSync(join(mailDir(name), id), "utf8");
-
-function pauseIfAsked(s: State) {
-  const mail = mailLock(s.name);
-  try {
-    if (!existsSync(pauseFile(s.name))) return;
-    Object.assign(s, { status: "paused", limitUntil: undefined });
-    save(s);
-    rmSync(pauseFile(s.name), { force: true });
-  } finally {
-    mail.close();
-  }
-  throw new Halt();
-}
+import { featureDir, save, type State } from "./state.ts";
 
 // Set while the Dispatcher reads a message, and left set if that ends the feature: don't start on messages again.
 let handling = false;
@@ -157,27 +107,4 @@ export async function ask(s: State, question: string): Promise<never> {
   s.question = question;
   await finish(s, { status: "waiting" });
   throw new Halt();
-}
-
-/** Sleeps in short steps, by the clock: a pause works at once and a laptop that slept carries on. */
-export async function waitForLimit(s: State, until: number) {
-  s.limitUntil = until;
-  save(s);
-  while (Date.now() < until) {
-    pauseIfAsked(s);
-    await Bun.sleep(200);
-  }
-  s.limitUntil = undefined;
-  save(s);
-}
-
-export async function steered(steps: () => Promise<unknown>) {
-  for (;;) {
-    try {
-      return await steps();
-    } catch (e) {
-      if (e instanceof Halt) return;
-      if (!(e instanceof Redirect)) throw e;
-    }
-  }
 }

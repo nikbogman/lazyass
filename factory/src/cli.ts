@@ -18,6 +18,7 @@ import { parseArgs } from "node:util";
 import { REPO, ROOT } from "./agents.ts";
 import { launch, pause, resume, steer, takeLock, userWords } from "./commands.ts";
 import { baseOf, branchOf, clearIndexLock, commitAll, discardNoise, git, gitTry, loadConfig } from "./git.ts";
+import { messageText, pauseFile, pending } from "./mail.ts";
 import { mapCheck, mapStatus } from "./map.ts";
 import { run } from "./run.ts";
 import {
@@ -34,7 +35,6 @@ import {
   step,
   worktreeDir,
 } from "./state.ts";
-import { messageText, pauseFile, pending } from "./steer.ts";
 import { hasScreenshots, screenshotDir } from "./verify.ts";
 
 const USAGE = `lazyass start [--name <short-name>] [--project <name|path>] [--context <text>] [--recipe ${RECIPES.join("|")}] <request words | ->

@@ -4,8 +4,8 @@ import { dirname } from "node:path";
 
 import { markdown, plannerPermissions, produce, reviewerPermissions, stateFile } from "./agents.ts";
 import { buildUntilGreen } from "./build.ts";
+import { block, stuck } from "./end.ts";
 import { branchOf, git, hasChanges } from "./git.ts";
-import { block, lastNotes, stuck } from "./handover.ts";
 import { parseFindings, parsePlan } from "./parse.ts";
 import {
   blocks,
@@ -86,6 +86,9 @@ export type Reviewing = {
   forReviewer: () => string;
   forBuilder: string;
 };
+
+/** What the last review said. Each review repeats the earlier notes that still hold. */
+export const lastNotes = (s: State) => (s.reviews.at(-1) ?? []).filter((f) => !f.blocking);
 
 async function review(s: State, o: Reviewing) {
   s.phase = "review";
