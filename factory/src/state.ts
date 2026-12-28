@@ -53,6 +53,8 @@ export type Finding = { id: string; blocking: boolean; title: string; body: stri
 export type Visible = { yes: boolean; why: string };
 export type Plan = { text: string; tasks: string[]; visible?: Visible };
 export type Cause = { text: string; summary: string; noTest?: string; visible?: Visible };
+/** What a cleanup may remove. `noTests`: why no test has to be written first. */
+export type Removals = { text: string; remove: string; unsure: string; noTests?: string };
 /** The test that was seen failing before the fix. */
 export type FailingTest = { sha: string; files: string[]; output: string };
 /** The last check in the app, of commit `sha`. `passed`: that code needs no new one. */

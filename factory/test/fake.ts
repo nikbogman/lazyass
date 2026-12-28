@@ -13,6 +13,9 @@ type Answer = string | null | (Control & { text?: string });
 export const CAUSE =
   "## Cause\nfeature.txt:1 says bad instead of done.\n\n## Effect\nThe user sees bad.\n\n## Test\nExpect done in feature.txt.\n\n## Shared by\nNone\n";
 
+export const REMOVALS =
+  "## Remove\n- old.txt: nothing reads it. Tests: missing\n\n## Unsure\nNone\n\n## Missing tests\n- Expect feature.txt to stay as it is.\n";
+
 export const PLAN =
   "## Files\n- feature.txt\n- part.txt\n\n## Task 1: Write the feature\nPut done in feature.txt.\n\n## Task 2: Add the second part\nWrite part.txt.\n";
 

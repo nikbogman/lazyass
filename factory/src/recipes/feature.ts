@@ -102,7 +102,7 @@ async function review(s: State, o: Reviewing) {
     blocking.length && `## Blocking findings of earlier rounds\n${listFindings(blocking)}`,
     notes.length && `## Notes of the last round\n${listFindings(notes)}`,
   );
-  const out = await produce(s, AGENTS.reviewer, prompt, { checklist: o.checklist });
+  const out = await produce(s, AGENTS.reviewer, prompt, { part: `Checklist: ${o.checklist}` });
   s.reviews.push(out.findings);
   save(s);
 }
