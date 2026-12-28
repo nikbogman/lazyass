@@ -15,7 +15,7 @@ The `lazyass` command, TypeScript on Bun. What it does and why is in [docs/spec.
 | **Blocking finding** | Breaks the spec or causes a bug. Anything else is a **note**. |
 | **Feature state** | The files describing a feature: request, spec, plan, progress, findings. |
 | **Feature map** | Files in a project that describe its screens, for the Verifier. |
-| **Queue** | The features waiting for one of the 3 places to run, first come, first served. |
+| **Queue** | The features waiting for a place to run (3, or what `config.toml` sets), first come, first served. |
 
 ## Working on the code
 

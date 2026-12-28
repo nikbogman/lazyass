@@ -2,13 +2,45 @@
 //
 // "queue.db" is a lock for all features, held only for a moment: every decision about a place, and the state write
 // that follows from it, happens under it. Lock order: mail lock, feature lock, queue lock.
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { alive, home, load, lockFile, type State, update } from "../state.ts";
+import { isTable } from "../guards.ts";
+import { alive, home, load, lockFile, messageOf, type State, update } from "../state.ts";
 
-/** How many features run at a time, under one LAZYASS_HOME. A guess, not measured against usage limits. */
-export const PLACES = 3;
+/**
+ * How many features run at a time, under one LAZYASS_HOME: `features` in its config.toml, or 3, a guess that is not
+ * measured against usage limits. Read on each call, so that a change counts at once. Throws if the file is wrong.
+ */
+export function places(): number {
+  const file = join(home(), "config.toml");
+  const bad = (why: string): never => {
+    throw new Error(`${file}: ${why.replace(/\s+/g, " ")}. Example: features = 5`);
+  };
+  const parse = (): unknown => {
+    try {
+      return Bun.TOML.parse(readFileSync(file, "utf8"));
+    } catch (e) {
+      return bad(`not valid TOML (${messageOf(e)})`);
+    }
+  };
+  const parsed = existsSync(file) ? parse() : {};
+  const raw = isTable(parsed) ? parsed : {};
+  for (const key of Object.keys(raw)) if (key !== "features") bad(`unknown key "${key}"`);
+  const n = raw.features ?? 3;
+  return typeof n === "number" && Number.isInteger(n) && n >= 1
+    ? n
+    : bad(`"features" must be a whole number of 1 or more`);
+}
+
+/** For a run: with a wrong config.toml no place is given out, so that features wait until it is right. */
+function usablePlaces() {
+  try {
+    return places();
+  } catch {
+    return 0; // commands say what is wrong
+  }
+}
 
 type Queued = Extract<State, { status: "queued" }>;
 
@@ -48,7 +80,7 @@ function enqueue(s: State, queued: Queued[]) {
 export function takePlace(s: State): "running" | "queued" {
   return locked(() => {
     const { live, queued } = others(s.name);
-    if (live + queued.length >= PLACES) {
+    if (live + queued.length >= places()) {
       enqueue(s, queued);
       return "queued";
     }
@@ -59,7 +91,7 @@ export function takePlace(s: State): "running" | "queued" {
 
 /** Whether a queued feature's turn has come. Those without a process don't hold up the ones behind them. */
 function isNext(s: Queued, { live, queued }: ReturnType<typeof others>) {
-  return live + queued.filter((q) => q.queuedAt < s.queuedAt && alive(q)).length < PLACES;
+  return live + queued.filter((q) => q.queuedAt < s.queuedAt && alive(q)).length < usablePlaces();
 }
 
 /** A look without the lock, to see whether it is worth asking. */
@@ -74,7 +106,7 @@ export function enter(s: State): boolean {
     } else {
       // A command gave it a place, but it may have come up so late that the place is gone.
       const given = s.status === "running" && s.pid === undefined;
-      if (rest.live + (given ? 0 : rest.queued.length) >= PLACES) {
+      if (rest.live + (given ? 0 : rest.queued.length) >= usablePlaces()) {
         enqueue(s, rest.queued);
         return false;
       }

@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 
 import { baseOf, branchOf, git, gitTry, loadConfig } from "../git.ts";
 import { exec } from "../process.ts";
-import { takePlace } from "../run/queue.ts";
+import { places, takePlace } from "../run/queue.ts";
 import { featureDir, LEVELS, lock, RECIPES, worktreeDir } from "../state.ts";
 import { checkName, launch, projectRoot, queuedText, revive, USAGE, userWords } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";
@@ -70,6 +70,7 @@ export async function start(args: string[]) {
   if (!request) throw new Error(`What should be done?\n${USAGE}`);
   const project = await projectRoot(values.project);
   const config = loadConfig(project);
+  places(); // a wrong config.toml is refused before anything is made
   const name = checkName(
     values.name ??
       request
@@ -135,5 +136,7 @@ export async function start(args: string[]) {
     held.close();
   }
   launch(name);
-  console.log(got === "running" ? `[${name}] started in ${project}` : `[${name}] queued in ${project}: ${queuedText}`);
+  console.log(
+    got === "running" ? `[${name}] started in ${project}` : `[${name}] queued in ${project}: ${queuedText()}`,
+  );
 }

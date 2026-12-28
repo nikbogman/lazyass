@@ -1,10 +1,10 @@
-// Three features run at a time; the others wait in a queue.
+// Three features run at a time, or as many as config.toml says; the others wait in a queue.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { killTree } from "../src/process.ts";
-import { cleanup, until, world } from "./helpers.ts";
+import { cleanup, sh, until, world } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
 afterAll(cleanup);
@@ -50,7 +50,94 @@ function lose(w: World, f: Feature, queuedAt = Date.now()) {
   writeFileSync(join(w.home, "features", f.name, "state.json"), JSON.stringify(state));
 }
 
+const configure = (w: World, text: string) => writeFileSync(join(w.home, "config.toml"), text);
+
 describe.concurrent("queue", () => {
+  test("config.toml sets the number, and a change counts while a feature waits", async () => {
+    const w = world();
+    const queued = "1 feature runs at a time. It starts by itself when a place is free.";
+    configure(w, "features = 1\n");
+    const [a, b, c] = [w.own("a", gated), w.own("b", gated), w.own("c", gated)];
+    await a.start();
+    await a.atGate();
+    expect(await b.start()).toBe(`[b] queued in ${w.state("a").project}: ${queued}`);
+    expect(await b.status()).toStartWith(`[b] queued: ${queued}`);
+
+    configure(w, "features = 2\n");
+    await b.atGate(); // without any command
+
+    configure(w, "features = 1\n");
+    expect(await c.start()).toStartWith("[c] queued");
+    a.go();
+    expect(await a.run("status", "a", "--wait")).toStartWith("[a] done");
+    await Bun.sleep(1500);
+    expect(w.state("b").status).toBe("running");
+    expect(c.calls()).toEqual([]);
+    b.go();
+    await c.atGate();
+  });
+
+  test("a wrong config.toml is refused by start, which leaves nothing behind", async () => {
+    const w = world();
+    const wrong = [
+      ["features = 0", '"features" must be a whole number'],
+      ["features = -1", '"features" must be a whole number'],
+      ["features = 2.5", '"features" must be a whole number'],
+      ['features = "5"', '"features" must be a whole number'],
+      ["places = 5", 'unknown key "places"'],
+      ["features =", "not valid TOML"],
+    ] as const;
+    for (const [text, why] of wrong) {
+      configure(w, text);
+      const r = await w.cli(["start", "--name", "feat", "add the feature"]);
+      expect(r.code).not.toBe(0);
+      expect(r.err).toContain("config.toml: ");
+      expect(r.err).toContain(why);
+      expect(r.err).toContain("Example: features = 5");
+    }
+    expect(existsSync(join(w.home, "features", "feat"))).toBe(false);
+    expect(existsSync(w.worktree())).toBe(false);
+    expect(sh(w.project, "git", "branch", "--list", "lazyass/feat")).toBe("");
+
+    configure(w, "# nothing set\n");
+    expect(await w.feature()).toStartWith("[feat] done");
+  });
+
+  test("with a wrong config.toml a queued feature waits until it is right", async () => {
+    const w = world();
+    const q = w.own("q", { dispatch: ["question"] });
+    await q.start();
+    expect(await q.run("status", "q", "--wait")).toStartWith("[q] waiting for an answer");
+    configure(w, "features = 1\n");
+    const [a, d, e] = [w.own("a", gated), w.own("d", gated), w.own("e", gated)];
+    await a.start();
+    await a.atGate();
+    await queue(d, e);
+    const { queuedAt } = w.state("d");
+
+    configure(w, "features = 0\n");
+    a.go();
+    expect(await a.run("status", "a", "--wait")).toStartWith("[a] done");
+    await Bun.sleep(1500);
+    expect(await d.status()).toStartWith("[d] queued: It starts once this is fixed: ");
+    const list = await d.run("status");
+    expect(list).toContain("[a] done");
+    expect(list).toContain('config.toml: "features" must be a whole number');
+    expect(w.state("d").queuedAt).toBe(queuedAt);
+    expect(d.calls()).toEqual([]);
+
+    expect(await e.run("pause", "e")).toStartWith("[e] paused.");
+    expect(await e.run("resume", "e")).toBe("");
+    expect(w.state("e").status).toBe("paused");
+    expect(await q.run("steer", "q", "no")).toBe("");
+    expect(w.state("q").status).toBe("waiting");
+    expect(w.state("q").messages ?? []).toEqual([]);
+    expect(await e.run("cancel", "e")).toStartWith("[e] cancelled.");
+
+    configure(w, "features = 1\n");
+    await d.atGate(); // without any command
+  });
+
   test("a killed run frees its place, and resume then queues it", async () => {
     const w = world();
     const [a] = await full(w);

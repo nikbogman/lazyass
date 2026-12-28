@@ -10,7 +10,8 @@ import { join } from "node:path";
 
 export type Options = { url: string; hosts: string[]; shots: string; profile: string };
 
-export function findBrowser(env: Record<string, string | undefined> = process.env): string {
+export function findBrowser(): string {
+  const env = process.env;
   if (env.LAZYASS_BROWSER) {
     if (existsSync(env.LAZYASS_BROWSER)) return env.LAZYASS_BROWSER;
     throw new Error(`LAZYASS_BROWSER is not a file: ${env.LAZYASS_BROWSER}`);
@@ -262,7 +263,7 @@ function server(o: Options) {
     await Promise.race([browser.exited, Bun.sleep(2000)]);
     kill();
     // An agent's CLI may not give us this long; whoever started us removes what is left.
-    for (const end = Date.now() + 3000; Date.now() < end; await Bun.sleep(50)) {
+    for (const end = Date.now() + 15_000; Date.now() < end; await Bun.sleep(50)) {
       try {
         return rmSync(o.profile, { recursive: true, force: true });
       } catch {
