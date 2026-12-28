@@ -1,5 +1,4 @@
 // The Verifier's step: start the app, let the agent try the change in a browser, and say what came of it.
-import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
@@ -80,19 +79,16 @@ export async function startApp(
 ): Promise<{ stop: () => Promise<unknown> } & ({ url: string } | { failure: string })> {
   rmSync(file, { force: true });
   // Detached, so that it outlives us for the moment it needs to stop the app.
-  const holder = spawn(process.execPath, [join(ROOT, "src", "app.ts"), file, command], {
+  const holder = Bun.spawn([process.execPath, join(ROOT, "src", "app.ts"), file, command], {
     cwd,
     detached: true,
     stdio: ["pipe", "ignore", "ignore"],
     windowsHide: true,
   });
   let exited = false;
-  const gone = new Promise<void>((done) => {
-    const end = () => ((exited = true), done());
-    holder.on("exit", end).on("error", end);
-  });
+  const gone = holder.exited.then(() => (exited = true));
   const stop = () => {
-    holder.stdin!.end();
+    void holder.stdin.end();
     return gone;
   };
   const end = Date.now() + START_TIMEOUT;
