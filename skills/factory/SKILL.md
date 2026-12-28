@@ -38,6 +38,8 @@ Run it in the background, show the reply word for word, then `lazyass status <na
 
 **Ask**: `lazyass status` for everything, `lazyass status <name>` for one. Screenshots of a checked change are in the folder on its `Screenshots:` line. What it cost is on its `Used:` line; with a subscription, nothing extra is paid.
 
+**Overlap**: an `Overlap:` line, or `(overlaps with ...)`, means that two unfinished features touch the same files. Show the warning to the user. Don't pause anything unless they ask.
+
 **Cancel**: `lazyass cancel <name>`.
 
 **Clean up**: `lazyass clean` removes the worktrees of all features whose pull request is merged. Don't cancel a finished feature to clean up.

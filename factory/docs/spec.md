@@ -79,7 +79,7 @@ Config, the start script, the browser's protection and the upkeep of the map are
 | Command | Does |
 |---|---|
 | `start` | Checks that a pull request will be possible (`origin`, `gh` logged in), creates the branch and worktree and starts the run, or queues it |
-| `status` | One line per feature, or details of one, with its chosen level, if any, and the number, time and cost at API prices of its agent runs. `--wait` returns when the run ends, also the run of a queued feature |
+| `status` | One line per feature, or details of one, with its chosen level, if any, and the number, time and cost at API prices of its agent runs. Warns when unfinished features [touch the same files](#commands). `--wait` returns when the run ends, also the run of a queued feature |
 | `steer` | Passes a message to a feature. The Dispatcher decides whether it is a question, an answer or a change. An answer starts the run again, or queues it |
 | `pause` | Stops after the current task or step. `--now` stops at once. A queued feature is paused at once |
 | `resume` | Continues a feature that is paused, whose run was killed, or whose handover failed, or queues it. A queued one keeps its position |
@@ -97,6 +97,7 @@ Config, the start script, the browser's protection and the upkeep of the map are
 - **Messages are read between two steps,** never in the middle of an agent. On a paused feature they wait for `resume`, on a queued one until it runs.
 - **A change of direction** gives a new spec. In `feature`, finished tasks stay and the Planner revises the rest. A bugfix whose cause was already found, or a cleanup whose list was made, continues as a `feature`. Attempts and rounds start again.
 - **Features don't share files:** each has its own branch and worktree, from the freshly fetched default branch of `origin`.
+- **Overlapping features get a warning.** `status` compares the features of one project that are running, queued, paused or waiting for an answer: the files their plans list under `## Files`, and those their branches have changed in commits. It names the other feature and the shared files, and suggests pausing one until the other is merged. It is only advice: nothing stops or waits by itself.
 - **A finished or stuck feature can't be steered.** Start a new one.
 
 ## Permissions

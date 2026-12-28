@@ -111,6 +111,23 @@ function split(text: string): Invalid | { head: string; parts: { title: string; 
   };
 }
 
+/**
+ * The paths a saved plan lists under `## Files`, one per list line. Read from its text each time,
+ * so that plans saved by earlier versions have them too.
+ */
+export function planPaths(plan: string): { files: string[] } {
+  const doc = split(plan.replace(/\r\n/g, "\n"));
+  const listed = (title: string) => {
+    const body = "error" in doc ? "" : (doc.parts.find((p) => p.title === title)?.body ?? "");
+    return body.split("\n").flatMap((line) => {
+      const [, quoted, word] = /^\s*(?:[-*]|\d+\.)\s+(?:`([^`]+)`|(\S+))/.exec(line) ?? [];
+      const path = (quoted ?? word?.replace(/[:,]+$/, "") ?? "").replaceAll("\\", "/").replace(/^(\.\/)+/, "");
+      return path ? [path] : [];
+    });
+  };
+  return { files: listed("Files") };
+}
+
 /** The `## Visible` line, asked only of projects that can be checked in the app. */
 function parseVisible(body: string): Invalid | Visible {
   const m = /^(yes|no):[ \t]*(\S.*)$/i.exec(body);

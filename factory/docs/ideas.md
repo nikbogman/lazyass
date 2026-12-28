@@ -30,7 +30,6 @@ From `factory/`, run `bun install` once, then `bun test test/cli.test.ts` and `b
 
 ## Several features at once
 
-- **Overlap warnings.** The Planner already lists the files it expects to touch. If they overlap with a running feature, suggest running one after the other.
 - **Updating from main.** When `main` moves, update a feature only if there is a conflict, both changed the same file, or `main` changed something it depends on. Then run the checks again, and one more review if the feature's own code changed.
 - **Starting from an unfinished feature.** A feature that builds on another one starts from its branch instead of `main`.
 

@@ -88,6 +88,8 @@ At most 3 features run at a time, across all projects. Another one is `queued`: 
 
 `--level` sets a minimum for one feature: an agent that needs a higher level keeps it, so `standard` never weakens one. It wins over the project's `level`, also when it is lower. With neither, each agent has its usual level. It can't be changed once the feature has started.
 
+When two unfinished features of one project touch the same files, `lazyass status` marks both, and `lazyass status <name>` names the other one and the shared files. Better run them one after the other: pause one until the other is merged. It is only a warning, so nothing stops by itself.
+
 `lazyass status <name>` also shows what the agents used: their number, their own working time without waiting, and the cost at API prices. With a Claude subscription you pay nothing extra.
 
 A finished feature keeps its worktree until you run `lazyass clean`. It asks `gh` which pull requests are merged, and removes those features' worktrees and local branches. Their status and log stay. It leaves a feature alone, and says why, if it has commits or files that are not in the merged pull request, or a copied file (such as `.env`) that differs from the project's own. Other git-ignored files, such as `node_modules` or notes you put there, are removed without a warning.
