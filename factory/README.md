@@ -79,6 +79,7 @@ lazyass steer sort-by-rating --wait use stars instead   # a change, an answer or
 lazyass pause sort-by-rating                            # after this task; --now stops at once
 lazyass resume sort-by-rating                           # also after a crash, reboot or failed handover; may queue
 lazyass cancel sort-by-rating
+lazyass update sort-by-rating                          # merge a moved main into a finished feature; may queue
 lazyass clean                                          # remove the worktrees of merged features
 lazyass map                                            # how far the feature map is behind the code
 lazyass map check home.md                              # compare the map with the running app
@@ -93,6 +94,8 @@ At most 3 features run at a time, across all projects. Another one is `queued`: 
 `--level` sets a minimum for one feature: an agent that needs a higher level keeps it, so `standard` never weakens one. It wins over the project's `level`, also when it is lower. With neither, each agent has its usual level. It can't be changed once the feature has started.
 
 When two unfinished features of one project touch the same files, `lazyass status` marks both, and `lazyass status <name>` names the other one and the shared files. Better run them one after the other: pause one until the other is merged. It is only a warning, so nothing stops by itself.
+
+Nothing watches `main` after a feature is finished. If its pull request is still open and `main` has moved, `lazyass update <name>` merges it in when that matters, pushes without force and brings the text up to date. Otherwise it changes nothing and says why. [More about updating](docs/spec.md#updating-from-main).
 
 `lazyass status <name>` also shows what the agents used: their number, their own working time without waiting, and the cost at API prices. With a Claude subscription you pay nothing extra.
 

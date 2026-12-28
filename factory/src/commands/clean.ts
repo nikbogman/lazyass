@@ -3,32 +3,11 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { branchOf, git, gitTry, untracked, zlist } from "../git.ts";
-import { exec } from "../process.ts";
+import { branchOf, git, gitTry, uncommitted } from "../git.ts";
+import { pullRequest } from "../run/pull-request.ts";
 import { home, isWhole, load, lock, messageOf, type State, update, worktreeDir } from "../state.ts";
 import { revive } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";
-
-async function pullRequest(cwd: string, url: string): Promise<{ state: string; head: string }> {
-  const gh = Bun.which("gh");
-  if (!gh) throw new Error("gh is not on PATH");
-  const r = await exec([gh, "pr", "view", url, "--json", "state,headRefOid"], {
-    cwd,
-    timeoutMs: 180_000,
-  });
-  if (r.code !== 0) throw new Error(`gh pr view failed: ${r.err.trim() || r.out.trim()}`);
-  let pr: unknown;
-  try {
-    pr = JSON.parse(r.out);
-  } catch {
-    // refused below
-  }
-  if (pr && typeof pr === "object" && "state" in pr && "headRefOid" in pr) {
-    const { state, headRefOid: head } = pr;
-    if (typeof state === "string" && typeof head === "string" && /^[0-9a-f]{40,64}$/.test(head)) return { state, head };
-  }
-  throw new Error("gh pr view gave no state and head commit");
-}
 
 /** Whether a copied file is no longer the same as the project's own. */
 function edited(copy: string, original: string): boolean {
@@ -43,11 +22,7 @@ async function unsaved(s: State, merged: string): Promise<string | undefined> {
     (await gitTry(s.project, ["rev-parse", "-q", "--verify", `refs/heads/${branchOf(s.name)}`])).out.trim(),
   ];
   if (isWhole(s.name)) {
-    const own = new Set([...s.copied, ...s.setupFiles]);
-    const files = [
-      ...zlist(await git(wt, ["diff", "-z", "--name-only", "--no-renames", "HEAD"])),
-      ...(await untracked(wt)).filter((p) => !own.has(p) && !p.startsWith(".lazyass/")),
-    ];
+    const files = await uncommitted(s);
     for (const p of s.copied) if (edited(join(wt, p), join(s.project, p))) files.push(p);
     if (files.length)
       return `uncommitted files in ${wt}: ${files.slice(0, 3).join(", ")}${files.length > 3 ? ", ..." : ""}`;

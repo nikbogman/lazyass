@@ -1,6 +1,6 @@
 // A run brings its work up to date with main before the pull request, when main moved in a way that matters.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { PLAN, REPORT } from "./fake.ts";
@@ -324,6 +324,213 @@ if (existsSync(dir + "/slow")) {
     expect(await out(w, "resume", "feat")).toBe("[feat] resumed.");
     expect(await wait(w)).toStartWith("[feat] done");
     finished(w);
+  });
+});
+
+/** What GitHub says about the pull request. */
+const pr = (w: World, state: string) =>
+  write(w.scenario, { "pr.json": JSON.stringify({ state, headRefOid: onBranch(w, "rev-parse") }) });
+const update = (w: World) => out(w, "update", "feat");
+const stateText = (w: World) => readFileSync(join(w.home, "features", "feat", "state.json"), "utf8");
+const edits = (w: World) => w.gh().filter((c) => c.args[1] === "edit");
+const readied = (w: World) => w.gh().filter((c) => c.args[1] === "ready");
+const isAncestor = (w: World, commit: string) =>
+  sh(w.origin, "git", "merge-base", "--is-ancestor", commit, "lazyass/feat");
+const cleaned = async (w: World) => {
+  pr(w, "MERGED");
+  expect(await out(w, "clean")).toStartWith("[feat] cleaned: the pull request is merged.");
+  expect(existsSync(w.worktree())).toBe(false);
+};
+
+/** A feature that changed `notes.txt` and is finished, its pull request open. */
+async function finishedWithNotes(more: object[] = [], files: Record<string, string> = {}) {
+  const first = commit({ "feature.txt": "done", "notes.txt": ours });
+  const w = world({ files: { "notes.txt": NOTES, ...files }, scenario: { build: [first, ...more] } });
+  expect(await w.feature()).toStartWith("[feat] done");
+  pr(w, "OPEN");
+  return w;
+}
+
+describe.concurrent("lazyass update", () => {
+  test("updates a finished feature, again and again, and clean removes it", async () => {
+    const w = await finishedWithNotes();
+    for (const [i, text] of [theirs, NOTES.replace("seven", "7")].entries()) {
+      const old = onBranch(w, "rev-parse");
+      commitToMain(w.project, { "notes.txt": text });
+      pr(w, "OPEN");
+      expect(await update(w)).toBe("[feat] updating from main.");
+      expect(await wait(w)).toStartWith("[feat] done");
+      isAncestor(w, old);
+      isAncestor(w, mainSha(w));
+      expect(merges(w)).toHaveLength(i + 1);
+      expect(edits(w)).toHaveLength(i + 1);
+      expect(edits(w)[i]!.body).toContain("## Updated from main");
+      expect(edits(w)[i]!.body).toContain(mainSha(w).slice(0, 7));
+      expect(edits(w)[i]!.body).not.toContain("move main");
+    }
+    expect(agents(w)).toEqual(["dispatcher", "builder"]);
+    await cleaned(w);
+  });
+
+  test("a conflict gets a Builder and a review", async () => {
+    const w = world({ scenario: { dispatch: ["feature"], build: [done, commit({ "part.txt": "x" }), done] } });
+    expect(await w.feature()).toStartWith("[feat] done");
+    commitToMain(w.project, { "feature.txt": "from main" });
+    pr(w, "OPEN");
+    await update(w);
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(agents(w).slice(4)).toEqual(["reviewer", "builder", "reviewer"]);
+    expect(show(w, "feature.txt")).toBe("done");
+    noMarkers(w);
+  });
+
+  test("waits in the queue when all places are taken", async () => {
+    const w = await finishedWithNotes();
+    commitToMain(w.project, { "notes.txt": theirs });
+    const others = ["a", "b", "c"].map((name) => w.own(name, { build: [{ ...done, gate: "g" }] }));
+    for (const other of others) await other.start();
+    for (const other of others) await other.atGate();
+    expect(await update(w)).toStartWith("[feat] queued: ");
+    for (const other of others) other.go();
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(merges(w)).toHaveLength(1);
+  });
+
+  test("says why it does nothing, and changes nothing", async () => {
+    const w = await finishedWithNotes();
+    const remote = () => onBranch(w, "rev-parse");
+    const refuses = async (why: string) => {
+      const before = [stateText(w), remote()];
+      const r = await w.cli(["update", "feat"]);
+      expect(r).toMatchObject({ code: 0, out: `[feat] ${why}` });
+      expect([stateText(w), remote()]).toEqual(before);
+    };
+    await refuses("main has not moved.");
+    commitToMain(w.project, { "other.txt": "new" });
+    await refuses("nothing in it matters to this feature.");
+    commitToMain(w.project, { "notes.txt": theirs });
+    pr(w, "MERGED");
+    await refuses("its pull request is merged.");
+    pr(w, "CLOSED");
+    await refuses("its pull request is closed.");
+    pr(w, "OPEN");
+
+    const file = join(w.home, "features", "feat", "state.json");
+    const finished = stateText(w);
+    const asState = async (patch: object, why: string) => {
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(finished), ...patch }));
+      await refuses(why);
+      writeFileSync(file, finished);
+    };
+    const looks = "a run looks at main itself before its pull request.";
+    await asState({ status: "running" }, `is running: ${looks}`);
+    await asState({ status: "queued", queuedAt: 1 }, `is queued: ${looks}`);
+    await asState({ status: "paused" }, `is paused: ${looks}`);
+    await asState({ status: "waiting", question: "why?" }, `is waiting: ${looks}`);
+    await asState({ status: "cancelled" }, "is cancelled: only a finished feature can be updated.");
+    const stuck = { status: "stuck", reason: "Checks still fail", blocked: "Checks still fail" };
+    await asState(stuck, "is stuck: only a finished feature can be updated.");
+    await asState(
+      { status: "stuck", reason: "Handover failed: no network" },
+      "its handover failed. Fix the problem, then: lazyass resume feat",
+    );
+
+    const git = join(w.worktree(), ".git");
+    renameSync(git, `${git}-away`);
+    await refuses("its worktree is gone.");
+    renameSync(`${git}-away`, git);
+
+    const wt = realpathSync.native(w.worktree());
+    write(w.worktree(), { "mine.txt": "my notes" });
+    expect(await update(w)).toContain("uncommitted files in ");
+    expect(await update(w)).toContain("mine.txt");
+    rmSync(join(wt, "mine.txt"));
+    sh(wt, "git", "checkout", "-q", "--detach");
+    expect(await update(w)).toContain("its worktree does not have lazyass/feat checked out");
+    sh(wt, "git", "checkout", "-q", "lazyass/feat");
+
+    const head = remote();
+    const id = ["-c", "user.name=other", "-c", "user.email=other@example.invalid"];
+    const added = sh(w.origin, "git", ...id, "commit-tree", `${head}^{tree}`, "-p", head, "-m", "elsewhere");
+    sh(w.origin, "git", "update-ref", "refs/heads/lazyass/feat", added);
+    await refuses("lazyass/feat on GitHub has commits that the local branch lacks.");
+    expect(edits(w)).toEqual([]);
+  });
+
+  test("a failed update leaves the pull request alone, and a second one works", async () => {
+    const w = await finishedWithNotes([{}, {}, {}, commit({ "fixed.txt": "x" })]);
+    const old = onBranch(w, "rev-parse");
+    commitToMain(w.project, { "notes.txt": theirs, "check.ts": NEEDS_FIXED });
+    await update(w);
+    expect(await wait(w)).toStartWith("[feat] stuck: The update from main failed and was undone: Checks still fail");
+    expect(onBranch(w, "rev-parse")).toBe(old);
+    expect(sh(w.worktree(), "git", "rev-parse", "HEAD")).toBe(old);
+    expect(w.gh().filter((c) => c.args[1] === "create")).toHaveLength(1);
+    expect(edits(w)).toEqual([]);
+    expect(w.state()).toMatchObject({ updateFailed: true });
+
+    expect(await update(w)).toBe("[feat] updating from main.");
+    expect(await wait(w)).toStartWith("[feat] done");
+    isAncestor(w, old);
+    expect(edits(w)).toHaveLength(1);
+    expect(w.state().updateFailed).toBeUndefined();
+    expect(w.state().blocked).toBeUndefined();
+  });
+
+  test("clean removes a feature whose update failed", async () => {
+    const w = await finishedWithNotes([{}, {}, {}]);
+    commitToMain(w.project, { "notes.txt": theirs, "check.ts": NEEDS_FIXED });
+    await update(w);
+    expect(await wait(w)).toStartWith("[feat] stuck: ");
+    await cleaned(w);
+  });
+
+  test("takes the draft of a run whose own update failed out of draft", async () => {
+    const first = held({ "feature.txt": "done", "notes.txt": ours });
+    const w = world({ ...withNotes, scenario: { build: [first, {}, {}, {}, commit({ "fixed.txt": "x" })] } });
+    await moveMain(w, { "notes.txt": theirs, "check.ts": NEEDS_FIXED });
+    expect(await wait(w)).toStartWith("[feat] stuck: The update from main failed");
+    pr(w, "OPEN");
+    expect(await update(w)).toBe("[feat] updating from main.");
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(merges(w)).toHaveLength(1);
+    expect(readied(w)).toHaveLength(1);
+    expect(edits(w)[0]!.body).not.toContain("## Stuck");
+  });
+
+  test("nothing is pushed when the pull request is merged while a Builder resolves", async () => {
+    const w = world({ scenario: { build: [done, { ...done, gate: "r" }] } });
+    expect(await w.feature()).toStartWith("[feat] done");
+    const old = onBranch(w, "rev-parse");
+    commitToMain(w.project, { "feature.txt": "from main" });
+    pr(w, "OPEN");
+    await update(w);
+    await w.atGate("r");
+    pr(w, "MERGED");
+    w.go("r");
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(onBranch(w, "rev-parse")).toBe(old);
+    expect(sh(w.worktree(), "git", "rev-parse", "HEAD")).toBe(old);
+    expect(edits(w)).toEqual([]);
+    expect(w.state().updating).toBeUndefined();
+  });
+
+  test("a merge commit that changes an off-limits file gets nothing pushed", async () => {
+    const w = await finishedWithNotes([], { "secrets/key.txt": "one" });
+    const old = onBranch(w, "rev-parse");
+    commitToMain(w.project, { "older.txt": "x" });
+    const wt = w.worktree();
+    sh(wt, "git", "merge", "--no-commit", "origin/main");
+    write(wt, { "secrets/key.txt": "altered" });
+    sh(wt, "git", "add", "-f", "secrets/key.txt");
+    sh(wt, "git", "commit", "-q", "-m", "merge an older main");
+    commitToMain(w.project, { "notes.txt": theirs });
+    await update(w);
+    const status = await wait(w);
+    expect(status).toStartWith("[feat] stuck: The update from main failed");
+    expect(status).toContain("secrets/key.txt");
+    expect(onBranch(w, "rev-parse")).toBe(old);
+    expect(edits(w)).toEqual([]);
   });
 });
 

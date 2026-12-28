@@ -27,6 +27,7 @@ import { cleanupReviewing } from "../recipes/cleanup.ts";
 import { featureReviewing, type Reviewing, reviewLoop } from "../recipes/feature.ts";
 import { featureDir, log, messageOf, save, type State, update, worktreeDir } from "../state.ts";
 import { Halt, Redirect, undoUpdate } from "./end.ts";
+import { pullRequest } from "./pull-request.ts";
 import { prepare } from "./setup.ts";
 import { between, finish } from "./steer.ts";
 
@@ -70,12 +71,34 @@ async function fetchMain(s: State) {
   }
 }
 
+/** Whether a push still goes to the open pull request. If `gh` can't tell, the handover will say what is wrong. */
+async function stillOpen(s: State) {
+  try {
+    return (await pullRequest(s.project, s.prUrl!)).state === "OPEN";
+  } catch (e) {
+    console.error(e);
+    return true;
+  }
+}
+
+/** `lazyass update` has nothing to do after all: the feature ends as it was, and nothing is published. */
+async function endAsBefore(s: State): Promise<never> {
+  const prUrl = s.prUrl!;
+  await finish(s, () => (s.blocked ? { status: "stuck", reason: s.blocked } : { status: "done", prUrl }));
+  throw new Halt();
+}
+
 /** Looks at main once and, if it matters, merges it into the branch. */
 async function merge(s: State) {
   await between(s);
+  // It may have waited in the queue since the command looked.
+  if (s.onlyUpdate && !(await stillOpen(s))) await endAsBefore(s);
   const main = await fetchMain(s);
   const reasons = await reasonsToUpdate(s, main.baseSha);
-  if (!reasons?.length) return;
+  if (!reasons?.length) {
+    if (s.onlyUpdate) await endAsBefore(s);
+    return;
+  }
   log(s.name, { update: reasons, main: main.baseSha });
 
   const wt = worktreeDir(s.name);
@@ -217,6 +240,12 @@ async function complete(s: State) {
 
   const bad = await forbidden(s);
   if (bad.size) throw new Error(`Forbidden files on the branch: ${describe(bad)}. Nothing was pushed.`);
+  // A Builder may have taken long. A push after a merge or a close would open a second pull request.
+  if (s.onlyUpdate && !(await stillOpen(s))) {
+    update(s, { phase: "update" }); // killed after the undo, this looks again and doesn't build
+    await undoUpdate(s);
+    await endAsBefore(s);
+  }
   // What a Builder changed, compared with what git merged by itself.
   const builder = await hasChanges(s, (await mergeTree(worktreeDir(s.name), u.before, u.main)).tree);
   for (const file of ["pr.md", "pr.md.title"]) rmSync(join(featureDir(s.name), file), { force: true });

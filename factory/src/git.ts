@@ -269,6 +269,16 @@ export async function discardNoise(s: State) {
     if (!own.has(p)) rmSync(join(wt, p), { force: true, recursive: true, maxRetries: 10, retryDelay: 100 });
 }
 
+/** Files in the worktree that no commit has: changed, or new and neither copied, made by setup nor feature state. */
+export async function uncommitted(s: State): Promise<string[]> {
+  const wt = worktreeDir(s.name);
+  const own = new Set([...s.copied, ...s.setupFiles]);
+  return [
+    ...zlist(await git(wt, ["diff", "-z", "--name-only", "--no-renames", "HEAD"])),
+    ...(await untracked(wt)).filter((p) => !own.has(p) && !p.startsWith(".lazyass/")),
+  ];
+}
+
 /** A killed git process leaves this behind. Only call while holding the feature lock. */
 export async function clearIndexLock(wt: string) {
   rmSync(resolve(wt, (await git(wt, ["rev-parse", "--git-path", "index.lock"])).trim()), { force: true });

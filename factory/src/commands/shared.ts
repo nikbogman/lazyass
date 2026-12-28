@@ -14,6 +14,7 @@ lazyass steer <name> [--wait] <words | ->
 lazyass pause <name> [--now]
 lazyass resume <name>
 lazyass cancel <name>
+lazyass update <name>
 lazyass clean
 lazyass map [--project <name|path>]
 lazyass map check [--project <name|path>] [file.md ...]

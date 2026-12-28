@@ -9,6 +9,7 @@ import { USAGE } from "./commands/shared.ts";
 import { start } from "./commands/start.ts";
 import { status } from "./commands/status.ts";
 import { steer } from "./commands/steer.ts";
+import { updateFeature } from "./commands/update.ts";
 import { messageOf } from "./state.ts";
 
 const commands: Record<string, (args: string[]) => unknown> = {
@@ -18,6 +19,7 @@ const commands: Record<string, (args: string[]) => unknown> = {
   pause,
   resume,
   cancel,
+  update: updateFeature,
   clean,
   run,
   map,
