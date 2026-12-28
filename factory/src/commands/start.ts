@@ -87,7 +87,8 @@ export async function start(args: string[]) {
   const duplicate = () => new Error(`[${name}] already exists. Pick another --name.`);
   mkdirSync(featureDir(name), { recursive: true });
   // The lock and then the saved state claim the name. The folder alone doesn't: a start that failed leaves it.
-  const held = lock(name, 1000);
+  // Windows may free the lock of a killed start only later, when it is busy.
+  const held = lock(name, 5000);
   if (!held) throw duplicate();
   const wt = worktreeDir(name);
   let got: "running" | "queued";

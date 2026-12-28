@@ -210,7 +210,9 @@ export function world(o: { scenario?: object; config?: object; files?: Record<st
     async feature(words = "add the feature", extra: string[] = []) {
       const started = await cli(["start", "--name", "feat", ...extra, words]);
       if (started.code !== 0) throw new Error(started.err);
-      return (await cli(["status", "feat", "--wait"])).out;
+      const ended = await cli(["status", "feat", "--wait"]);
+      if (ended.code !== 0) throw new Error(`status failed: ${ended.err}`);
+      return ended.out;
     },
   };
 }
