@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { exec, killTree } from "../src/process.ts";
-import { cleanup, running, sh, until, world } from "./helpers.ts";
+import { cleanup, REPO, running, sh, until, world } from "./helpers.ts";
 
 const hangs = { write: { "wip.txt": "half done", ".env": "KEY=1" }, hang: true };
 
@@ -81,6 +81,60 @@ describe.concurrent("lifecycle", () => {
     expect(w.calls().map((c) => c.agent)).toEqual(["dispatcher", "builder", "builder"]);
     expect(w.files(w.origin, "lazyass/feat")).toContain("wip.txt");
     expect(w.files(w.origin, "lazyass/feat")).not.toContain(".env");
+  });
+
+  /** Starts a feature and stops at a git setting whose value is a shell command. */
+  async function starting(w: ReturnType<typeof world>, key: string, then: string) {
+    const [at, go] = ["at-git", "go-git"].map((f) => join(w.scenario, f).replaceAll("\\", "/"));
+    sh(w.project, "git", "config", key, `touch '${at}'; while [ ! -e '${go}' ]; do sleep 0.1; done; ${then}`);
+    const cmd = [process.execPath, join(REPO, "factory", "src", "cli.ts"), "start", "--name", "feat", "first"];
+    const p = Bun.spawn(cmd, { cwd: w.project, env: w.env, stdout: "pipe", stderr: "pipe", windowsHide: true });
+    await w.atGate("git");
+    return p;
+  }
+
+  test("two starts for one name: the second is refused while the first is in its fetch", async () => {
+    const w = world();
+    const first = await starting(w, "remote.origin.uploadpack", "git-upload-pack");
+    expect((await w.cli(["status"])).out).toBe("No features yet.");
+    expect((await w.cli(["start", "--name", "feat", "second"])).err).toBe(
+      "[feat] already exists. Pick another --name.",
+    );
+    w.go("git");
+    expect(await first.exited).toBe(0);
+    expect(w.state().request).toBe("first");
+    expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith("[feat] done");
+  });
+
+  test.each([
+    ["fetch", "remote.origin.uploadpack", "git-upload-pack"],
+    ["checkout of the worktree", "filter.slow.smudge", "cat"],
+  ])("a start killed in its %s leaves the name free", async (_, key, then) => {
+    const w = world();
+    writeFileSync(join(w.project, ".git", "info", "attributes"), "check.ts filter=slow\n");
+    await killTree((await starting(w, key, then)).pid);
+    w.go("git");
+    const again = await w.cli(["start", "--name", "feat", "second"]);
+    expect([again.err, again.code]).toEqual(["", 0]);
+    expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith("[feat] done");
+    expect(w.state().request).toBe("second");
+    expect(sh(w.project, "git", "worktree", "list").split("\n")).toHaveLength(2);
+  });
+
+  test("a start killed just after it saved keeps its worktree", async () => {
+    const w = world();
+    await w.feature();
+    writeFileSync(join(w.home, "features", "feat", "starting"), w.project);
+    expect((await w.cli(["start", "--name", "feat", "again"])).err).toContain("[feat] already exists");
+    expect(existsSync(join(w.worktree(), "feature.txt"))).toBe(true);
+  });
+
+  test("a start that finds an older branch of that name leaves it alone, every time", async () => {
+    const w = world();
+    sh(w.project, "git", "branch", "lazyass/feat");
+    for (let i = 0; i < 2; i++)
+      expect((await w.cli(["start", "--name", "feat", "x"])).err).toContain("[feat] already exists");
+    sh(w.project, "git", "rev-parse", "lazyass/feat");
   });
 
   test("cancel closes an open pull request", async () => {
