@@ -72,9 +72,10 @@ function split(text: string): Invalid | { head: string; parts: { title: string; 
   const parts: { title: string; lines: string[] }[] = [];
   let fence = "";
   for (const line of text.split("\n")) {
-    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    const [, mark, rest] = /^\s*(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
     if (mark && !fence) fence = mark;
-    else if (mark?.startsWith(fence)) fence = "";
+    // With text after it, such as "```ts", it is part of the block.
+    else if (mark?.startsWith(fence) && !rest?.trim()) fence = "";
     if (!fence && line.startsWith("## ")) parts.push({ title: line.slice(3).trim(), lines: [] });
     else (parts.at(-1)?.lines ?? head).push(line);
   }
