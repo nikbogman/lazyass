@@ -8,14 +8,14 @@ I ask for something from any Claude session ("tell lazyass to ..."). It is built
 
 ### Agents
 
-| Agent | Job |
-|---|---|
-| **Dispatcher** | The one I talk to. Turns my request into a short spec, picks the recipe, and answers when I ask or change something |
-| **Planner** | Reads the code and splits the spec into tasks |
-| **Explorer** | Finds the cause of a bug |
-| **Builder** | Writes the code, one task at a time. The only one that changes it |
-| **Reviewer** | Compares the result with the spec, without having seen the work being done |
-| **Verifier** | Opens the running app and tries the change, if it can be seen there |
+| | Agent | Job |
+|---|---|---|
+| <img src="docs/agents/dispatcher.svg" width="40" alt=""> | **Dispatcher** | The one I talk to. Turns my request into a short spec, picks the recipe, and answers when I ask or change something |
+| <img src="docs/agents/planner.svg" width="40" alt=""> | **Planner** | Reads the code and splits the spec into tasks |
+| <img src="docs/agents/explorer.svg" width="40" alt=""> | **Explorer** | Finds the cause of a bug |
+| <img src="docs/agents/builder.svg" width="40" alt=""> | **Builder** | Writes the code, one task at a time. The only one that changes it |
+| <img src="docs/agents/reviewer.svg" width="40" alt=""> | **Reviewer** | Compares the result with the spec, without having seen the work being done |
+| <img src="docs/agents/verifier.svg" width="40" alt=""> | **Verifier** | Opens the running app and tries the change, if it can be seen there |
 
 Their instructions are in [agents/](agents).
 
@@ -31,29 +31,35 @@ Each way the result is a pull request. If lazyass gets stuck after writing code,
 
 ## Setup
 
-Needs Bun 1.5 or newer (1.3.8 sometimes hangs while starting on Windows), git, `gh` (logged in) and the `claude` CLI.
+You need Bun 1.5+, git, `gh` and `claude`, with the last two logged in.
 
 ```sh
-bun link          # puts `lazyass` on PATH
-lazyass install   # adds the skill to Claude Code
+git clone https://github.com/nikbogman/lazyass.git
+cd lazyass
+bun link
+lazyass install
 ```
 
 ## Connect a project
 
-Add `lazyass.json` to its root:
+Add a `lazyass.json` to its root. Only `check` is required.
 
 ```json
 {
+  "check": ["bun test"],
   "setup": ["bun install"],
   "copy": [".env"],
-  "check": ["bun test"],
+  "offLimits": ["backups/**"],
   "preview": "bun dev",
-  "deploy": "bun run deploy",
-  "offLimits": ["backups/**"]
+  "deploy": "bun run deploy"
 }
 ```
 
-Only `check` is required. `copy` brings git-ignored files into the worktree; agents can't read them and they are never committed. `preview` and `deploy` are only quoted in the pull request. A pattern without `/` matches at any depth.
+- **check**: tests the code
+- **setup**: prepares a fresh copy of the project
+- **copy**: git-ignored files the project needs; agents can't read them
+- **offLimits**: files agents must leave alone
+- **preview**, **deploy**: shown in the pull request, never run
 
 ## Use
 
@@ -117,5 +123,7 @@ checked: 2026-12-27
 ## Safety
 
 Agents get an allowlist, and nothing is pushed if a commit touches off-limits, git-ignored or copied files. This prevents accidents; it is not a sandbox, because `setup` and `check` run code the Builder wrote.
+
+Copied files are never committed. In `copy` and `offLimits`, a pattern without `/` matches at any depth.
 
 The request, your later messages, chat context and feature state stay on your machine. Only code commits are pushed. The pull request text quotes the spec's goal and assumptions, the task titles or the cause of a bug, the review findings, the Builders' notes and what the Verifier tried.
