@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 
 import { leave, mailLock } from "../run/mail.ts";
 import { alive } from "../state.ts";
-import { existing, handoverFailed, queuedText, restart, userWords } from "./shared.ts";
+import { existing, handoverFailed, queuedText, restart, reviveApart, userWords } from "./shared.ts";
 
 export async function steer(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { wait: { type: "boolean" } } });
@@ -41,6 +41,7 @@ export async function steer(args: string[]) {
   for (;;) {
     const s = existing(name);
     const live = s.status === "running" && alive(s);
+    if (s.status === "queued" && !alive(s)) await reviveApart(name);
     const done = existing(name); // read after probing: the run may have just ended
     const message = done.messages?.find((m) => m.id === id);
     if (message) return console.log(`[${name}] ${message.reply}`);

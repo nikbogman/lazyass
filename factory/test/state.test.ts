@@ -58,6 +58,24 @@ describe.concurrent("old state files", () => {
     expect(w.calls()[3].prompt).toContain("Task 2 of 2");
   });
 
+  test("a paused one can be resumed into the queue", async () => {
+    const task1 = { write: { "feature.txt": "done" }, commit: true };
+    const w = world({ scenario: { dispatch: ["feature"], build: [{ ...task1, gate: "a" }] } });
+    await w.cli(["start", "--name", "feat", REQUEST]);
+    await w.atGate("a");
+    await out(w, "pause", "feat");
+    w.go("a");
+    await out(w, "status", "feat", "--wait");
+    swap(w, OLD.paused);
+    const others = ["a", "b", "c"].map((name) => w.own(name, { build: [{ ...task1, gate: "g" }] }));
+    for (const f of others) await f.start();
+    for (const f of others) await f.atGate();
+    expect(await out(w, "resume", "feat")).toStartWith("[feat] queued: ");
+    for (const f of others) f.go();
+    expect(await out(w, "status", "feat", "--wait")).toStartWith("[feat] done");
+    expect(w.calls()[3].prompt).toContain("Task 2 of 2");
+  });
+
   test("a waiting one takes the answer, and what belonged to waiting is gone afterwards", async () => {
     const w = world({ scenario: { dispatch: ["question"] } });
     await w.feature(REQUEST);
@@ -83,7 +101,9 @@ describe.concurrent("old state files", () => {
 test("a damaged state file is named", async () => {
   const w = world();
   const { reason: _, ...noReason } = OLD.stuck;
-  const damaged = ["", '{"name": "feat"', "[]", "{}", noReason, { ...OLD.done, phase: "x" }, { ...OLD.done, plan: {} }];
+  const noQueuedAt = { ...OLD.paused, status: "queued" };
+  const wrong = [noReason, noQueuedAt, { ...OLD.done, phase: "x" }, { ...OLD.done, plan: {} }];
+  const damaged = ["", '{"name": "feat"', "[]", "{}", ...wrong];
   for (const state of damaged) {
     put(w, "feat", state);
     const r = await w.cli(["status", "feat"]);

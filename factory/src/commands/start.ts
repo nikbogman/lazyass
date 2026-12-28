@@ -7,7 +7,7 @@ import { baseOf, branchOf, git, gitTry, loadConfig } from "../git.ts";
 import { exec } from "../process.ts";
 import { takePlace } from "../run/queue.ts";
 import { featureDir, LEVELS, lock, RECIPES, worktreeDir } from "../state.ts";
-import { checkName, launch, projectRoot, queuedText, USAGE, userWords } from "./shared.ts";
+import { checkName, launch, projectRoot, queuedText, revive, USAGE, userWords } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";
 
 /** Why the finished work could not become a pull request. */
@@ -81,6 +81,7 @@ export async function start(args: string[]) {
 
   const problem = await cannotPublish(project);
   if (problem) throw new Error(`[${name}] not started: ${problem}`);
+  revive();
 
   const duplicate = () => new Error(`[${name}] already exists. Pick another --name.`);
   mkdirSync(featureDir(name), { recursive: true });

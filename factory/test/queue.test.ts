@@ -1,7 +1,9 @@
 // Three features run at a time; the others wait in a queue.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
+import { killTree } from "../src/process.ts";
 import { cleanup, until, world } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
@@ -33,7 +35,113 @@ const isQueued = async (f: Feature) => {
   expect(f.calls()).toEqual([]);
 };
 
+/** A first Builder that only stands at gate "x", to be paused there; the next one does the work. */
+const interrupted = (then: object = done) => ({ build: [{ gate: "x" }, then] });
+
+async function paused(f: Feature) {
+  await f.start();
+  await f.atGate("x");
+  expect(await f.run("pause", f.name, "--now")).toStartWith(`[${f.name}] paused.`);
+}
+
+/** As after a reboot: queued, and no process waits for it. */
+function lose(w: World, f: Feature, queuedAt = Date.now()) {
+  const state = { ...w.state(f.name), status: "queued", queuedAt, spawnedAt: 0, pid: undefined };
+  writeFileSync(join(w.home, "features", f.name, "state.json"), JSON.stringify(state));
+}
+
 describe.concurrent("queue", () => {
+  test("a killed run frees its place, and resume then queues it", async () => {
+    const w = world();
+    const [a] = await full(w);
+    const [d, e] = [w.own("d", gated), w.own("e", gated)];
+    await queue(d, e);
+
+    await killTree(w.state("a").pid);
+    await d.atGate(); // without any command
+    await isQueued(e);
+    expect(await a.status()).toStartWith("[a] dead");
+    expect(await a.run("resume", "a")).toBe(`[a] queued: ${QUEUED}`);
+    expect(w.state("a").queuedAt).toBeGreaterThan(w.state("e").queuedAt);
+  });
+
+  test("a queued feature that lost its process is passed, and the next command brings it back", async () => {
+    const w = world();
+    const d = w.own("d", interrupted());
+    await paused(d);
+    const [a, b] = await full(w);
+    const f = w.own("f", gated);
+    await queue(f);
+    lose(w, d, 1); // ahead of `f`
+
+    a.go();
+    await f.atGate();
+    expect(w.state("d").status).toBe("queued");
+    expect(await d.run("status")).toContain(`[d] queued: ${QUEUED}`);
+    expect(w.state("d").queuedAt).toBe(1);
+    expect(w.state("d").pid).toBeUndefined();
+    b.go();
+    await until(() => w.state("d").status === "done", 150_000);
+  });
+
+  test("status --wait and steer --wait bring a lost feature back", async () => {
+    const w = world();
+    const d = w.own("d", interrupted());
+    const e = w.own("e", { ...interrupted(), reply: ["answer: Soon."] });
+    await paused(d);
+    await paused(e);
+    const running = await full(w);
+    // One at a time: what a command brings back runs with that command's environment, here the feature's agents.
+    lose(w, d);
+    const ended = d.run("status", "d", "--wait");
+    await until(() => w.state("d").spawnedAt > 0, 150_000);
+    lose(w, e);
+    const reply = e.run("steer", "e", "--wait", "how long?");
+    await until(() => w.state("e").spawnedAt > 0, 150_000);
+    for (const r of running) r.go();
+    expect(await ended).toStartWith("[d] done");
+    expect(await reply).toEndWith("\n[e] Soon.");
+  });
+
+  test("features started and resumed at the same moment never run more than three at a time", async () => {
+    const w = world();
+    const again = interrupted({ ...done, gate: "g" });
+    const [a, b] = [w.own("a", again), w.own("b", again)];
+    await paused(a);
+    await paused(b);
+    const all = [a, b, w.own("c", gated), w.own("d", gated), w.own("e", gated)];
+    const said = await Promise.all(all.map((f, i) => (i < 2 ? f.run("resume", f.name) : f.start())));
+    expect(said.filter((o) => o.includes("queued"))).toHaveLength(2);
+
+    const open = new Set<Feature>();
+    const atGates = () => all.filter((f) => !open.has(f) && f.isAtGate());
+    for (let left = all.length; left > 0; left--) {
+      const places = Math.min(3, left);
+      await until(() => atGates().length >= places, 150_000);
+      await Bun.sleep(1000); // time for one too many to show up
+      expect(atGates()).toHaveLength(places);
+      expect(all.filter((f) => w.state(f.name).status === "running").length).toBeLessThanOrEqual(3);
+      const next = atGates()[0]!;
+      next.go();
+      open.add(next);
+    }
+    for (const f of all) expect(await f.run("status", f.name, "--wait")).toStartWith(`[${f.name}] done`);
+  });
+
+  test("resume several times at the same moment queues a feature once", async () => {
+    const w = world();
+    const d = w.own("d", interrupted());
+    await paused(d);
+    const running = await full(w);
+
+    const said = await Promise.all([1, 2, 3, 4].map(() => d.run("resume", "d")));
+    const already = `[d] is already queued: ${QUEUED}`;
+    expect(said.sort()).toEqual([already, already, already, `[d] queued: ${QUEUED}`]);
+    for (const r of running) r.go();
+    expect(await d.run("status", "d", "--wait")).toStartWith("[d] done");
+    expect(d.calls().map((c) => c.agent)).toEqual(["dispatcher", "builder", "builder"]);
+  });
+
   test("a fourth feature waits, and starts when one is done", async () => {
     const w = world();
     const [a] = await full(w);

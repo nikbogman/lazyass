@@ -5,11 +5,12 @@ import { branchOf, clearIndexLock, commitAll, discardNoise } from "../git.ts";
 import { exec } from "../process.ts";
 import { pauseFile } from "../run/mail.ts";
 import { isWhole, leftNoise, update, worktreeDir } from "../state.ts";
-import { existing, takeLock } from "./shared.ts";
+import { existing, revive, takeLock } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";
 
 export async function cancel(args: string[]) {
   const name = existing(args[0]).name;
+  revive(name);
   const held = await takeLock(name);
   try {
     const s = existing(name);

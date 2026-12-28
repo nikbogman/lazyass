@@ -181,6 +181,7 @@ export function world(o: { scenario?: object; config?: object; files?: Record<st
       start: () => run("start", "--name", name, "add the feature"),
       status: () => run("status", name),
       calls: () => jsonl(join(dir, "calls.jsonl")),
+      isAtGate: (gate = "g") => existsSync(join(dir, `at-${gate}`)),
       atGate: (gate = "g") => until(() => existsSync(join(dir, `at-${gate}`)), 150_000),
       go: (gate = "g") => writeFileSync(join(dir, `go-${gate}`), ""),
     };

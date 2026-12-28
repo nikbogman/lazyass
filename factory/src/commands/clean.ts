@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { branchOf, git, gitTry, untracked, zlist } from "../git.ts";
 import { exec } from "../process.ts";
 import { home, isWhole, load, lock, messageOf, type State, update, worktreeDir } from "../state.ts";
+import { revive } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";
 
 async function pullRequest(cwd: string, url: string): Promise<{ state: string; head: string }> {
@@ -127,6 +128,7 @@ async function cleanOne(name: string): Promise<{ line?: string; freed?: number }
 
 export async function clean(args: string[]) {
   parseArgs({ args, options: {} }); // refuses a name: this goes over all features
+  revive();
   const dir = join(home(), "features");
   let said = false;
   let total: number | undefined;

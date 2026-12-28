@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { branchOf } from "../git.ts";
 import { messageText, pauseFile, pending } from "../run/mail.ts";
 import { alive, hasScreenshots, home, load, logPath, screenshotDir, type State, step, worktreeDir } from "../state.ts";
-import { existing, queuedText } from "./shared.ts";
+import { existing, queuedText, revive, reviveApart } from "./shared.ts";
 import { usage } from "./usage.ts";
 
 export function summary(s: State): string {
@@ -47,9 +47,11 @@ const details = (s: State) =>
 export async function status(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { wait: { type: "boolean" } } });
   const [name] = positionals;
+  if (!values.wait) revive();
   if (name) {
     let s = existing(name);
     while (values.wait && (s.status === "queued" || (s.status === "running" && alive(s)))) {
+      if (s.status === "queued" && !alive(s)) await reviveApart(name);
       await Bun.sleep(500);
       s = existing(name);
     }

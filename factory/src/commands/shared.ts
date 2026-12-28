@@ -1,12 +1,12 @@
 // What several commands share.
-import { closeSync, existsSync, openSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { gitTry } from "../git.ts";
 import { REPO, ROOT } from "../paths.ts";
 import { killTree } from "../process.ts";
 import { PLACES, takePlace } from "../run/queue.ts";
-import { featureDir, LEVELS, load, lock, RECIPES, type State } from "../state.ts";
+import { alive, featureDir, home, LEVELS, load, lock, RECIPES, type State, update } from "../state.ts";
 
 export const USAGE = `lazyass start [--name <short-name>] [--project <name|path>] [--context <text>] [--recipe ${RECIPES.join("|")}] [--level ${LEVELS.join("|")}] <request words | ->
 lazyass status [name] [--wait]
@@ -65,6 +65,48 @@ export function launch(name: string) {
     windowsHide: true,
   }).unref();
   closeSync(out);
+}
+
+/** Whether a queued feature has lost its waiting process, say in a reboot, so that nothing would start it. */
+const isLost = (s: State | undefined): s is State => s?.status === "queued" && !alive(s);
+
+/** Marks a lost feature as starting, under its lock. Then those behind it don't pass it, and nobody else launches it. */
+function reclaim(name: string): boolean {
+  if (!isLost(load(name))) return false;
+  const held = lock(name, 100);
+  if (!held) return false; // another command or process is at it
+  try {
+    const s = load(name);
+    if (!isLost(s)) return false;
+    update(s, { spawnedAt: Date.now() });
+    return true;
+  } finally {
+    held.close();
+  }
+}
+
+/** Launches the process again for every queued feature that lost it, except `skip`. It keeps its position. */
+export function revive(skip?: string) {
+  const dir = join(home(), "features");
+  const lost = (existsSync(dir) ? readdirSync(dir) : []).filter((name) => {
+    try {
+      return name !== skip && reclaim(name);
+    } catch {
+      return false; // damaged: `status` says so
+    }
+  });
+  lost.forEach(launch); // only now that all of them are marked
+}
+
+/**
+ * `revive` for a command that waits: it may be killed with its children, so it must not be the parent of a run.
+ * A short `lazyass status` in between does the launching.
+ */
+export async function reviveApart(name: string) {
+  await Bun.spawn([process.execPath, join(ROOT, "src", "cli.ts"), "status", name], {
+    stdio: ["ignore", "ignore", "ignore"],
+    windowsHide: true,
+  }).exited;
 }
 
 /** Stops the run, if there is one, and returns the feature's lock. */

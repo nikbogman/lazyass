@@ -4,11 +4,12 @@ import { parseArgs } from "node:util";
 
 import { mailLock, pauseFile } from "../run/mail.ts";
 import { alive, update } from "../state.ts";
-import { existing, handoverFailed, queuedText, restart, takeLock } from "./shared.ts";
+import { existing, handoverFailed, queuedText, restart, revive, takeLock } from "./shared.ts";
 
 export async function pause(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { now: { type: "boolean" } } });
   const { name } = existing(positionals[0]);
+  revive(name);
   const mail = mailLock(name);
   let atOnce: boolean;
   try {
@@ -48,6 +49,7 @@ export async function pause(args: string[]) {
 
 export function resume(args: string[]) {
   const { name } = existing(args[0]);
+  revive();
   const mail = mailLock(name);
   try {
     const s = existing(name);
