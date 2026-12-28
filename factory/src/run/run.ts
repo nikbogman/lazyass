@@ -1,46 +1,20 @@
 // `lazyass run`: takes a feature from where it is to its end.
-import { cpSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { rmSync } from "node:fs";
 
 import { AGENTS, chosenRecipe, markdown, produce, stateFile } from "../agents/agents.ts";
 import { blocks, contextPart, offLimitsPart, requestPart, said } from "../agents/prompt.ts";
-import { clearIndexLock, commitAll, discardNoise, git, untracked, zlist } from "../git.ts";
+import { clearIndexLock, commitAll, discardNoise } from "../git.ts";
 import { bugfix } from "../recipes/bugfix.ts";
-import { buildUntilGreen, commands } from "../recipes/build.ts";
+import { buildUntilGreen } from "../recipes/build.ts";
 import { cleanup } from "../recipes/cleanup.ts";
 import { feature, plan } from "../recipes/feature.ts";
-import { isWhole, leftNoise, load, lock, messageOf, RECIPES, save, type State, update, worktreeDir } from "../state.ts";
-import { block, steered, stuck } from "./end.ts";
+import { isWhole, leftNoise, load, lock, messageOf, RECIPES, type State, update, worktreeDir } from "../state.ts";
+import { block, steered } from "./end.ts";
 import { handover } from "./handover.ts";
 import { pauseFile, pending } from "./mail.ts";
 import { enter, seemsFree } from "./queue.ts";
+import { setUp } from "./setup.ts";
 import { ask, between } from "./steer.ts";
-
-async function copyFiles(s: State) {
-  const wt = worktreeDir(s.name);
-  const tracked = new Set(zlist(await git(wt, ["ls-files", "-z"])));
-  const root = realpathSync(s.project);
-  const copied = new Set(s.copied);
-  for (const pattern of s.config.copy) {
-    const found = [...new Bun.Glob(pattern).scanSync({ cwd: s.project, dot: true, onlyFiles: false })];
-    for (const match of found) {
-      const isDir = lstatSync(join(s.project, match)).isDirectory();
-      const files = isDir
-        ? [...new Bun.Glob("**").scanSync({ cwd: join(s.project, match), dot: true })].map((f) => join(match, f))
-        : [match];
-      for (const file of files) {
-        const path = file.split(sep).join("/");
-        if (tracked.has(path)) continue; // the worktree has the committed version already
-        const real = realpathSync(join(s.project, file));
-        if (relative(root, real).startsWith("..")) throw new Error(`copy: ${path} points outside the project.`);
-        mkdirSync(dirname(join(wt, file)), { recursive: true });
-        cpSync(real, join(wt, file));
-        copied.add(path);
-      }
-    }
-  }
-  s.copied = [...copied];
-}
 
 /** Writes the spec and picks the recipe. */
 async function dispatch(s: State) {
@@ -64,22 +38,6 @@ async function dispatch(s: State) {
   }
   if ("stop" in out) block(s, `${out.stop}\nTo go on, start a new feature with your answer in --context.`);
   update(s, { spec: out.spec, recipe: out.recipe, why: out.why });
-}
-
-/** Brings the worktree up: copied files and `setup`. */
-async function setUp(s: State) {
-  const wt = worktreeDir(s.name);
-  update(s, { phase: "setup" });
-  await copyFiles(s);
-  save(s);
-  const broken = await commands(s, s.config.setup);
-  if (broken) {
-    s.green = false;
-    await stuck(s, `Setup failed. ${broken}`);
-  }
-  await git(wt, ["reset", "--quiet", "--hard", "HEAD"]); // e.g. a lockfile rewritten by the install
-  const copied = new Set(s.copied);
-  s.setupFiles = [...new Set([...s.setupFiles, ...(await untracked(wt)).filter((p) => !copied.has(p))])];
 }
 
 async function quick(s: State) {

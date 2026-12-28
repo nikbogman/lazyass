@@ -56,18 +56,25 @@ export async function runBuilder(s: State, o: { job?: string; level?: Level; ret
 
 /**
  * Fresh Builders on one job until the checks pass.
+ * `beforeChecks` returns what failed, or nothing: a failed attempt, without running the checks.
  * The caller saves, together with what it moves on to.
  */
 export async function buildUntilGreen(
   s: State,
-  o: { attempts: number; job?: string; level?: Level; mustChange?: boolean },
+  o: {
+    attempts: number;
+    job?: string;
+    level?: Level;
+    mustChange?: boolean;
+    beforeChecks?: () => Promise<string | undefined>;
+  },
 ) {
   while (s.attempts < o.attempts) {
     if (!s.attempts) await between(s); // a task's retries belong to the task
     update(s, { phase: "build", green: false });
     const retry = s.lastFailure && `## The last attempt failed these checks\n${s.lastFailure}`;
     await runBuilder(s, { ...o, retry });
-    const failure = await runChecks(s);
+    const failure = (await o.beforeChecks?.()) ?? (await runChecks(s));
     s.attempts++;
     s.lastFailure = failure;
     if (!failure) {

@@ -1,7 +1,7 @@
 // The feature recipe up to the last task: recipe choice, plan, one Builder per task.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 
-import { parsePlan } from "../src/agents/parse.ts";
+import { parsePlan, planPaths } from "../src/agents/parse.ts";
 import { PLAN } from "./fake.ts";
 import { cleanup, sh, world } from "./helpers.ts";
 
@@ -27,10 +27,23 @@ test("the plan format", () => {
   ])
     expect(parsePlan(PLAN.replace("Write part.txt.", block))).toMatchObject({ tasks: { length: 2 } });
   expect(parsePlan("Spec problem: the list has no ratings.")).toEqual({ problem: "the list has no ratings." });
+  const depends = (body: string) => PLAN.replace("## Depends on\nNone", `## Depends on\n${body}`);
+  expect(parsePlan(depends("- `src/a list.ts`: called\n- lib/"))).toMatchObject({ tasks: { length: 2 } });
+  expect(planPaths(depends("- `src/a list.ts`: called\n- .\\lib\\x.ts, imported"))).toEqual({
+    files: ["feature.txt", "part.txt"],
+    depends: ["src/a list.ts", "lib/x.ts"],
+  });
+  for (const none of ["None", "- None"]) expect(planPaths(depends(none)).depends).toEqual([]);
+  // A plan saved by an earlier version has no such section.
+  expect(planPaths(PLAN.replace("## Depends on\nNone\n\n", "")).depends).toEqual([]);
   const bad = [
     "",
     "Here is the plan.\n" + PLAN,
     PLAN.replace("## Files\n- feature.txt\n- part.txt\n", ""),
+    PLAN.replace("## Depends on\nNone\n\n", ""),
+    depends(""),
+    depends("the helpers"),
+    PLAN.replace("## Depends on\nNone\n\n", "") + "\n## Depends on\nNone\n",
     PLAN.replace("- feature.txt\n- part.txt", "the feature file"),
     PLAN.split("## Task 1")[0]!,
     PLAN.replace("Task 2:", "Task 3:"),

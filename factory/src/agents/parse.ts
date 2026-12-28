@@ -112,20 +112,20 @@ function split(text: string): Invalid | { head: string; parts: { title: string; 
 }
 
 /**
- * The paths a saved plan lists under `## Files`, one per list line. Read from its text each time,
- * so that plans saved by earlier versions have them too.
+ * The paths a saved plan lists under `## Files` and `## Depends on`, one per list line. Read from its
+ * text each time, so that plans saved by earlier versions have them too: without the second section.
  */
-export function planPaths(plan: string): { files: string[] } {
+export function planPaths(plan: string): { files: string[]; depends: string[] } {
   const doc = split(plan.replace(/\r\n/g, "\n"));
   const listed = (title: string) => {
     const body = "error" in doc ? "" : (doc.parts.find((p) => p.title === title)?.body ?? "");
     return body.split("\n").flatMap((line) => {
       const [, quoted, word] = /^\s*(?:[-*]|\d+\.)\s+(?:`([^`]+)`|(\S+))/.exec(line) ?? [];
       const path = (quoted ?? word?.replace(/[:,]+$/, "") ?? "").replaceAll("\\", "/").replace(/^(\.\/)+/, "");
-      return path ? [path] : [];
+      return path && !/^none\.?$/i.test(path) ? [path] : [];
     });
   };
-  return { files: listed("Files") };
+  return { files: listed("Files"), depends: listed("Depends on") };
 }
 
 /** The `## Visible` line, asked only of projects that can be checked in the app. */
@@ -147,10 +147,14 @@ export function parsePlan(plan: string, visible = false): Invalid | { problem: s
   const [files, ...rest] = doc.parts;
   if (files?.title !== "Files" || !/^\s*([-*]|\d+\.) \S/m.test(files.body))
     return { error: "It must start with ## Files and a list of files." };
+  const depends = rest.shift();
+  if (depends?.title !== "Depends on") return { error: "After ## Files comes ## Depends on." };
+  if (!/^\s*([-*]|\d+\.) \S/m.test(depends.body) && !/^none\.?$/i.test(depends.body))
+    return { error: '## Depends on must be a list of files, or "None".' };
   let seen: Visible | undefined;
   if (visible) {
     const part = rest.shift();
-    if (part?.title !== "Visible") return { error: "After ## Files comes ## Visible." };
+    if (part?.title !== "Visible") return { error: "After ## Depends on comes ## Visible." };
     const parsed = parseVisible(part.body);
     if ("error" in parsed) return parsed;
     seen = parsed;

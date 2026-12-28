@@ -168,22 +168,36 @@ async function ignored(cwd: string, paths: string[]): Promise<string[]> {
 }
 
 /**
+ * What the commits on the branch touched. A merge that brought in the base (a parent the base already has)
+ * counts only for how it differs from that parent: what the base itself did is not the branch's work, but
+ * what the merge changed, or set back to an older version, is. Any other merge counts against every parent.
+ */
+async function touched(s: State, wt: string): Promise<string[]> {
+  const range = `${s.baseSha}..refs/heads/${branchOf(s.name)}`;
+  const names = ["-z", "--name-only", "--no-renames"];
+  const paths = zlist(await git(wt, ["log", "--format=", ...names, "--no-merges", range]));
+  const merges = (await git(wt, ["rev-list", "--merges", "--parents", range])).split("\n").filter(Boolean);
+  for (const line of merges) {
+    const [merge = "", ...parents] = line.trim().split(" ");
+    let main: string | undefined;
+    for (const parent of parents) {
+      const r = await gitTry(wt, ["merge-base", "--is-ancestor", parent, s.baseSha]);
+      if (r.code > 1) throw new Error(`git merge-base failed: ${r.err}`);
+      if (r.code === 0) main = parent;
+    }
+    for (const parent of main ? [main] : parents)
+      paths.push(...zlist(await git(wt, ["diff-tree", "-r", ...names, parent, merge])));
+  }
+  return paths;
+}
+
+/**
  * Paths that must never reach GitHub: anything a commit on the branch touched (not just the final diff),
  * plus uncommitted work. Returns them with the reason.
  */
 export async function forbidden(s: State): Promise<Map<string, string>> {
   const wt = worktreeDir(s.name);
-  const committed = zlist(
-    await git(wt, [
-      "log",
-      "-z",
-      "--format=",
-      "--name-only",
-      "--no-renames",
-      "-m",
-      `${s.baseSha}..refs/heads/${branchOf(s.name)}`,
-    ]),
-  );
+  const committed = await touched(s, wt);
   const own = new Set([...s.copied, ...s.setupFiles]);
   const pending = [
     ...zlist(await git(wt, ["diff", "-z", "--name-only", "--no-renames", "HEAD"])),

@@ -12,6 +12,9 @@ Write `.lazyass/plan.md`, the only file you may write, in exactly this form:
 ## Files
 - <a file you expect to be touched>
 
+## Depends on
+- <an existing file the work relies on but doesn't change>
+
 ## Task 1: <short title>
 <what to do, and how to tell it is done>
 
@@ -19,6 +22,8 @@ Write `.lazyass/plan.md`, the only file you may write, in exactly this form:
 <what to do, and how to tell it is done>
 ```
 
+- `## Depends on` lists what the work calls, imports or copies the behaviour of, or is the single line `None`. If `main` changes one of these files, the feature is brought up to date.
+- In both lists: one path per line, the path first, in backticks if it has spaces.
 - As few tasks as sensible, numbered 1, 2, 3 in order. The check commands must pass after each one.
 - A fresh Builder does each one and sees only the spec, the plan, the progress notes and the code. Say what else they need to know.
 - No other `##` headings, unless you are asked for one below.
