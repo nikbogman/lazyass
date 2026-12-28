@@ -119,6 +119,26 @@ export const AGENTS = {
 /** What a Builder must not change in `.lazyass/`: what the other agents hand back, and the script's own files. */
 const NOT_THE_BUILDERS = [...Object.values(AGENTS).map((a) => a.file), ".gitignore", "request.md", "diff.patch"];
 
+/**
+ * The quick check takes paths the Builder chooses, so its arguments are refused for off-limits and copied files and
+ * for paths outside the worktree. In these rules `*` matches any text, spaces and "/" included, and deny wins over
+ * allow. They only see the command's text: a folder that holds such a file gets through.
+ */
+function quickCheckDenies(s: State): string[] {
+  const command = s.config.quickCheck;
+  if (!command) return [];
+  // One short rule per pattern, because the Windows command line has a length limit. It refuses a bit too much, such
+  // as `src/backups.ts` for `backups/**`, to err on the safe side. A "\" in place of a "/" is caught too.
+  const files = offLimits(s).map((p) => {
+    const text = p.replace(/(?:\[[^\]]*\]|[*?/()])+/g, "*").replace(/^\*|\*$/g, "");
+    return text ? `*${text}*` : "*";
+  });
+  // Up and out, home and variables, and absolute paths, the last two for `C:/x` and `C:\x`. None may end in ":*",
+  // which would make the rule a prefix.
+  const outside = ["*..*", "*~*", "*$*", "/*", "* /*", '*"/*', "*'/*", "*=/*", "*:/*", "*:**"];
+  return [...files, ...outside].map((args) => `Bash(${command} ${args})`);
+}
+
 export const builderPermissions = (s: State): Permissions => ({
   tools: ["Read", "Edit", "Write", "Glob", "Grep", "Bash"],
   allow: [
@@ -126,6 +146,7 @@ export const builderPermissions = (s: State): Permissions => ({
     "Edit(./**)",
     ...BUILDER_GIT.map((c) => `Bash(${c})`),
     ...s.config.check.map((c) => `Bash(${c})`),
+    ...(s.config.quickCheck ? [`Bash(${s.config.quickCheck}:*)`] : []),
   ],
   deny: [
     ...NEVER,
@@ -136,6 +157,7 @@ export const builderPermissions = (s: State): Permissions => ({
     "Edit(./.git/**)",
     ...NOT_THE_BUILDERS.map((f) => `Edit(./.lazyass/${f})`),
     ...secretRules(s),
+    ...quickCheckDenies(s),
   ],
 });
 

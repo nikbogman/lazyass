@@ -56,6 +56,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 ## The loop
 
 - A fresh Builder does each task. After it, the project's checks run. A task gets 3 attempts.
+- With `quickCheck`, the Builder runs that on the files it works on, and the full checks at most once, before it finishes. lazyass never runs it, so it changes nothing about the checks or the attempts.
 - Then the review. Blocking findings go to a Builder; notes go in the pull request.
 - **Done:** the checks pass, a fresh Reviewer finds nothing blocking, and the Verifier, if it runs, finds nothing broken.
 - **Stuck:** 3 attempts are used up, 5 rounds are used up, or the same finding is blocking in a third review. Committed work becomes a draft pull request, so it isn't lost.
@@ -125,6 +126,7 @@ Config, the start script, the browser's protection and the upkeep of the map are
 ## Permissions
 
 - **An allowlist.** Agents can use only the tools and commands named for them; everything else is refused without asking. The Builder can edit its worktree, run the `check` commands, and use `git status`, `log`, `diff`, `add` and `commit`. No other agent has a shell.
+- **The quick check.** With `quickCheck`, the Builder may also run that command with arguments of its own. It is refused for off-limits files, copied files and paths outside the worktree, as far as rules on the text of a command can tell: a folder that contains such a file gets through, and a path that only resembles one may be refused too.
 - **Never pushing, merging or deploying.** The program pushes the feature's own branch and opens the pull request. Merging and deploying are the user's.
 - **Secrets.** Agents can't read or edit off-limits files, copied files or `lazyass.toml`. Before a push, every commit on the branch is checked for those, for git-ignored files and for feature state. One match and nothing is pushed.
 - **A pull request may be public.** The program never puts the output of checks or the user's words in one, and agents are told not to quote them. The first may contain secrets, the second are private.
@@ -137,6 +139,7 @@ This prevents accidents. It is not a sandbox: `setup` and `check` run code the B
 `lazyass.toml` in the project; the keys are in the [README](../README.md#connect-a-project).
 
 - It is read once, at `start`, so an agent can't widen its own permissions. An edit, also of `level`, affects only new features.
+- `quickCheck` is optional: one command for the [Builder](#the-loop). Like the rest it is read once, at `start`.
 - `level` (`standard`, `strong` or `max`) is the [minimum level](#agents) for every agent of the project's features, and for the Mapper in `lazyass map check`.
 - Unknown keys are refused, so a typo in `offLimits` can't go unnoticed.
 - `deploy` is only shown in the pull request.

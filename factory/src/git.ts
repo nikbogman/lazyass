@@ -36,7 +36,7 @@ export function loadConfig(root: string): Config {
     Array.isArray(v) && v.every((x) => typeof x === "string" && x.trim() !== "");
   const parsed = parse();
   const raw = isTable(parsed) ? parsed : {};
-  const known = ["setup", "copy", "check", "preview", "deploy", "offLimits", "level", "verify"];
+  const known = ["setup", "copy", "check", "quickCheck", "preview", "deploy", "offLimits", "level", "verify"];
   for (const key of Object.keys(raw)) if (!known.includes(key)) bad(`unknown key "${key}"`);
   const list = (key: string): string[] => {
     const v = raw[key] ?? [];
@@ -45,6 +45,10 @@ export function loadConfig(root: string): Config {
   const text = (key: string): string | undefined => {
     const v = raw[key];
     return v === undefined || typeof v === "string" ? v : bad(`"${key}" must be a string`);
+  };
+  const quickCheck = (v: unknown): string | undefined => {
+    if (v === undefined) return;
+    return typeof v === "string" && v.trim() ? v.trim() : bad(`"quickCheck" must be a non-empty string`);
   };
   const level = (v: unknown): Config["level"] =>
     v === undefined || isLevel(v) ? v : bad(`"level" must be one of: ${LEVELS.join(", ")}`);
@@ -88,6 +92,7 @@ export function loadConfig(root: string): Config {
     setup: list("setup"),
     copy: globs("copy"),
     check: list("check"),
+    quickCheck: quickCheck(raw.quickCheck),
     preview: text("preview"),
     deploy: text("deploy"),
     offLimits: globs("offLimits"),

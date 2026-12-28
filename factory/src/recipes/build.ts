@@ -1,6 +1,6 @@
 // The step every recipe shares: a Builder, then the checks.
 import { builderPermissions, describe, read, runAgent, tail } from "../agents/agents.ts";
-import { blocks, checksPart, mapNote, offLimitsPart, specPart } from "../agents/prompt.ts";
+import { blocks, checksPart, mapNote, offLimitsPart, quickCheckPart, specPart } from "../agents/prompt.ts";
 import { commitAll, discardNoise, forbidden, hasChanges } from "../git.ts";
 import { exec } from "../process.ts";
 import { block, stuck } from "../run/end.ts";
@@ -44,7 +44,13 @@ export async function runBuilder(s: State, o: Building & { retry?: string }): Pr
     specPart(s),
     o.job,
     `## Progress so far\n${read(s, "progress.md") || "Nothing yet."}`,
-    checksPart(s, " (the only ones you may run besides git)"),
+    checksPart(
+      s,
+      s.config.quickCheck
+        ? " (besides git and the quick check below, the only ones you may run)"
+        : " (the only ones you may run besides git)",
+    ),
+    quickCheckPart(s),
     offLimitsPart(s),
     mapNote(s),
     o.retry,

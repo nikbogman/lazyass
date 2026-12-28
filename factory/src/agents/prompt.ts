@@ -19,6 +19,14 @@ export const specPart = (s: State) => `## Spec\n${s.spec}`;
 
 export const checksPart = (s: State, note = "") => `## Check commands${note}\n${s.config.check.join("\n")}`;
 
+/** For the Builder only. */
+export const quickCheckPart = (s: State) =>
+  s.config.quickCheck &&
+  `## Quick check\n${s.config.quickCheck}\n\n` +
+    "While you work, run it with the paths of only the files you work on added at the end, relative to the current folder and with `/`. It is the one command that takes arguments of your own.\n" +
+    "Run the check commands above at most once, before you finish. lazyass runs them again after you.\n" +
+    "If it is refused for a file, leave that file out.";
+
 export const offLimitsPart = (s: State, paths = offLimits(s)) => `## Off limits\n${paths.join("\n")}`;
 
 /** Asked of the Planner and the Explorer, only for a project that can be checked. */
