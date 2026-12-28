@@ -60,12 +60,14 @@ Only `check` is required.
 - **copy**: git-ignored files the project needs; agents can't read them
 - **offLimits**: files agents must leave alone
 - **preview**, **deploy**: shown in the pull request, never run
+- **level**: `standard`, `strong` or `max`; the lowest [level](docs/spec.md#agents) any agent runs at here. A choice for projects that want stronger models, so it isn't in the example. Write it above any table such as `[verify]`
 
 ## Commands
 
 ```sh
 lazyass start --name sort-by-rating --project my-app add sorting by rating
 lazyass start --recipe feature add a settings page   # choose the recipe yourself
+lazyass start --level max rewrite the importer       # the strongest model for this one
 lazyass status
 lazyass status sort-by-rating --wait
 lazyass steer sort-by-rating --wait use stars instead   # a change, an answer or a question
@@ -80,6 +82,8 @@ lazyass map check home.md                              # compare the map with th
 A message is read between two steps. If lazyass has a question, the status is `waiting for an answer` and `steer` answers it. At a Claude usage limit it waits and continues by itself.
 
 `--project` is a path or the name of a folder next to lazyass. `-` as the request reads it from stdin.
+
+`--level` sets a minimum for one feature: an agent that needs a higher level keeps it, so `standard` never weakens one. It wins over the project's `level`, also when it is lower. With neither, each agent has its usual level. It can't be changed once the feature has started.
 
 `lazyass status <name>` also shows what the agents used: their number, their own working time without waiting, and the cost at API prices. With a Claude subscription you pay nothing extra.
 
