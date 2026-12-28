@@ -5,9 +5,9 @@ import { dirname, join, resolve } from "node:path";
 import { gitTry } from "../git.ts";
 import { REPO, ROOT } from "../paths.ts";
 import { killTree } from "../process.ts";
-import { featureDir, load, lock, RECIPES, type State, update } from "../state.ts";
+import { featureDir, LEVELS, load, lock, RECIPES, type State, update } from "../state.ts";
 
-export const USAGE = `lazyass start [--name <short-name>] [--project <name|path>] [--context <text>] [--recipe ${RECIPES.join("|")}] <request words | ->
+export const USAGE = `lazyass start [--name <short-name>] [--project <name|path>] [--context <text>] [--recipe ${RECIPES.join("|")}] [--level ${LEVELS.join("|")}] <request words | ->
 lazyass status [name] [--wait]
 lazyass steer <name> [--wait] <words | ->
 lazyass pause <name> [--now]

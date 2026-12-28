@@ -162,7 +162,7 @@ export async function mapCheck(folder: string, only: string[]) {
         const prompt = blocks(task, rejected && `## Your last report was rejected\n${rejected}`);
         const r = await callAgent(
           "mapper",
-          { prompt, cwd: project, permissions: allowed, mcp },
+          { prompt, cwd: project, permissions: allowed, mcp, min: config.level },
           (call) => logTo(join(dir, "log.jsonl"), call),
           waitHere,
         );
