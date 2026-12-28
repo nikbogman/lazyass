@@ -28,6 +28,7 @@ const details = (s: State) =>
     s.status === "stuck" && s.reason,
     ...pending(s).map((id) => `Message not handled yet: ${messageText(s.name, id)}`),
     s.why && `Recipe: ${s.why}`,
+    s.config.level && `Level: ${s.config.level}`,
     s.prUrl && `Pull request: ${s.prUrl}`,
     s.status === "done" &&
       s.mapDrift &&

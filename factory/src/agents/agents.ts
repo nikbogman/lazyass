@@ -3,11 +3,10 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { denyRules, forbidden, offLimits } from "../git.ts";
-import { oneOf } from "../guards.ts";
 import { ROOT } from "../paths.ts";
 import { block, stuck, waitForLimit } from "../run/end.ts";
-import { hasScreenshots, log, type State, step, update, worktreeDir } from "../state.ts";
-import { adapter, type Level, LEVELS, type Mcp, type Permissions, type Response } from "./adapter.ts";
+import { hasScreenshots, isLevel, type Level, LEVELS, log, type State, step, update, worktreeDir } from "../state.ts";
+import { adapter, type Mcp, type Permissions, type Response } from "./adapter.ts";
 import {
   checkSpec,
   type Invalid,
@@ -126,17 +125,18 @@ type Job = {
   prompt: string;
   cwd: string;
   permissions: Permissions;
+  /** What this job needs, instead of the level in the agent's file. */
   level?: Level;
+  /** The chosen level. The agent runs at this or what the job needs, whichever is higher. */
+  min?: Level;
   checklist?: string;
   mcp?: Mcp;
 };
 
-const isLevel = oneOf(LEVELS);
-
 /** Runs an agent, and writes each call down. A usage limit is no failed attempt: wait, then the same call again. */
 export async function callAgent(
   agent: Name | "mapper",
-  { level, checklist, ...job }: Job,
+  { level, min, checklist, ...job }: Job,
   record: (call: object) => void,
   wait: (until: number) => Promise<void>,
 ): Promise<Response> {
@@ -144,11 +144,12 @@ export async function callAgent(
   if (!isLevel(meta.level) || !meta.effort) throw new Error(`agents/${agent}.md needs a level and an effort.`);
   // The Reviewer's file ends with its checklists. It is shown only the one for this job.
   const [own, ...lists] = body.split(/^(?=## Checklist: )/m);
+  const needed = level ?? meta.level;
   const request = {
     ...job,
     agent,
     instructions: own + (checklist ? lists.find((l) => l.startsWith(`## Checklist: ${checklist}\n`))! : ""),
-    level: level ?? meta.level,
+    level: min && LEVELS.indexOf(min) > LEVELS.indexOf(needed) ? min : needed,
     effort: meta.effort,
   };
   const run = await adapter();
@@ -173,10 +174,10 @@ export async function callAgent(
 }
 
 /** An agent of a feature, in its worktree. */
-export const runAgent = (s: State, agent: Name, job: Omit<Job, "cwd">) =>
+export const runAgent = (s: State, agent: Name, job: Omit<Job, "cwd" | "min">) =>
   callAgent(
     agent,
-    { ...job, cwd: worktreeDir(s.name) },
+    { ...job, cwd: worktreeDir(s.name), min: s.config.level },
     (call) => log(s.name, { step: step(s), ...call }),
     (until) => waitForLimit(s, until),
   );

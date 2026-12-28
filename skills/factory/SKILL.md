@@ -8,7 +8,7 @@ You are only the messenger. Don't write a spec, don't plan, don't edit the proje
 **Start**
 
 ```sh
-lazyass start --name <short-name> [--project <name or path>] [--context "<text>"] [--recipe quick|bugfix|feature] - <<'EOF'
+lazyass start --name <short-name> [--project <name or path>] [--context "<text>"] [--recipe quick|bugfix|feature] [--level standard|strong|max] - <<'EOF'
 <the user's words, exactly as written>
 EOF
 ```
@@ -17,6 +17,7 @@ EOF
 - Name: two or three words, `a-z`, `0-9`, `-`.
 - Project: leave out if the current folder is in it. If you can't tell which project is meant, ask.
 - Recipe: leave out; lazyass picks one. Pass it only if the user asks for more care (`feature`: planned and reviewed; `bugfix`: for something broken, with the cause found, a test and a review) or less (`quick`: no review).
+- Level: leave out unless the user asks for it. "The strongest model" is `max`, "a stronger model" is `strong`. Still pass the user's words unchanged. It is a minimum, so `standard` never weakens an agent; it only overrides a project's higher `level`. For a whole project, use the `factory-setup` skill instead. It can't be changed after the start; tell the user that if they ask.
 - Context: only what the request needs from this chat, such as "what we just discussed". Keep it apart from the user's words. It can shape the pull request, so no secrets or personal data.
 
 Show what lazyass prints, word for word. Then run `lazyass status <name> --wait` in the background, and when it returns, show that word for word too.

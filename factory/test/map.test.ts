@@ -4,7 +4,7 @@ import { cpSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { MAP_REPORT } from "./fake.ts";
-import { cleanup, CONFIG, REPO, running, sh, until, world, write } from "./helpers.ts";
+import { cleanup, CONFIG, REPO, running, sh, toml, until, world, write } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
 afterAll(cleanup);
@@ -127,6 +127,13 @@ describe.concurrent("the map", () => {
     expect(readFileSync(join(w.project, "docs/features/list.md"), "utf8")).toBe(feature("ui/a.tsx"));
     expect(readFileSync(join(stateDir(w), "log.jsonl"), "utf8")).toContain('"model":"fake"');
     expect(existsSync(join(stateDir(w), "browser"))).toBe(false);
+  });
+
+  test("check runs the Mapper at the project's level", async () => {
+    const w = make({}, { "lazyass.toml": toml({ ...CONFIG, level: "max", verify: VERIFY }) });
+    expect((await w.cli(["map", "check"])).code).toBe(0);
+    expect(w.calls().map((c) => [c.agent, c.level])).toEqual([["mapper", "max"]]);
+    await appStopped(w);
   });
 
   test("check refuses a second one, a file that isn't in the map, and a bad report twice", async () => {

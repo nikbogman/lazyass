@@ -45,10 +45,6 @@ The last two are ideas from [pstack](https://github.com/cursor/plugins/tree/main
 - **The Designer** is a new agent for the last two. It makes the mockups and proposals, at level `strong`, or `max` for architecture.
 - **Moving up.** A `quick` that turns out bigger than expected continues as a `feature` by itself. Now only a message from the user changes the recipe.
 
-## Control
-
-- **Choosing a level** per project or per request, to spend more where it matters.
-
 ## Other vendors
 
 Another vendor needs one more adapter. It has to enforce the same [permissions](spec.md#permissions), or the factory must not use it.

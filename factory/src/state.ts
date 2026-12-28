@@ -17,6 +17,10 @@ import { type Check, isFlag, isNumber, isTable, isText, listOf, maybe, oneOf, sh
 
 export const RECIPES = ["quick", "bugfix", "feature"] as const;
 export type Recipe = (typeof RECIPES)[number];
+/** How capable a model an agent needs. Ordered from weak to strong: `callAgent` relies on it. */
+export const LEVELS = ["standard", "strong", "max"] as const;
+export type Level = (typeof LEVELS)[number];
+export const isLevel = oneOf(LEVELS);
 const PHASES = [
   "dispatch",
   "plan",
@@ -39,6 +43,8 @@ export type Config = {
   preview?: string;
   deploy?: string;
   offLimits: string[];
+  /** The lowest level any agent runs at. `start --level` wins over `lazyass.toml`. */
+  level?: Level;
   /** How the Verifier checks a change in the app. */
   verify?: { map: string; start: string; hosts: string[] };
 };
@@ -155,6 +161,7 @@ const isCommon = shape<Common>({
     preview: maybe(isText),
     deploy: maybe(isText),
     offLimits: isTexts,
+    level: maybe(isLevel),
     verify: maybe(shape({ map: isText, start: isText, hosts: isTexts })),
   }),
   request: isText,

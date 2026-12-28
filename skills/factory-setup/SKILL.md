@@ -1,6 +1,6 @@
 ---
 name: factory-setup
-description: Connects a project to lazyass by writing and trying its lazyass.toml. Use for "connect this project to lazyass" or "to the factory", "set up lazyass here", "make a lazyass config", when lazyass says there is no lazyass.toml or that it is wrong, or to change an existing one.
+description: Connects a project to lazyass by writing and trying its lazyass.toml. Use for "connect this project to lazyass" or "to the factory", "set up lazyass here", "make a lazyass config", when lazyass says there is no lazyass.toml or that it is wrong, to change an existing one, or to set a project's model level, as in "always use the strongest model here".
 ---
 
 lazyass builds each request in a fresh git worktree. `lazyass.toml`, in the project's root, says how to prepare and test that copy, and what to leave alone.
@@ -40,6 +40,7 @@ deploy = "bun run deploy"
 - `copy`: as little as possible. Dependencies and build output come from `setup`.
 - `offLimits`: deployment and CI config, database migrations, backups, generated files.
 - Patterns: inside the project, with `/`. One without `/` matches at any depth. No `!` or `{}`.
+- `level`: write it only if the user asks for a level for the project, above any table such as `[verify]`, as in `level = "max"`. It is `standard`, `strong` or `max` ("the strongest model" is `max`, "a stronger model" is `strong`), and a minimum: an agent that needs a higher level keeps it, so `standard` never weakens one. Without it, each agent has its usual level. `lazyass start --level` wins over it, also when lower. It is read at `start`, so an edit affects only new features; a started feature's level can't be changed. It also applies to the Mapper in `lazyass map check`.
 - No other keys exist, except the `[verify]` table that the `factory-map` skill adds. Keep that table last: every line under it belongs to it.
 - The file is committed, so no secrets in it.
 

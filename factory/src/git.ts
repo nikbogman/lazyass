@@ -4,7 +4,7 @@ import { delimiter, join, resolve } from "node:path";
 
 import { isTable } from "./guards.ts";
 import { exec } from "./process.ts";
-import { type Config, home, messageOf, type State, worktreeDir } from "./state.ts";
+import { type Config, home, isLevel, LEVELS, messageOf, type State, worktreeDir } from "./state.ts";
 
 const EXAMPLE = `check = ["bun test"]
 setup = ["bun install"]
@@ -36,7 +36,7 @@ export function loadConfig(root: string): Config {
     Array.isArray(v) && v.every((x) => typeof x === "string" && x.trim() !== "");
   const parsed = parse();
   const raw = isTable(parsed) ? parsed : {};
-  const known = ["setup", "copy", "check", "preview", "deploy", "offLimits", "verify"];
+  const known = ["setup", "copy", "check", "preview", "deploy", "offLimits", "level", "verify"];
   for (const key of Object.keys(raw)) if (!known.includes(key)) bad(`unknown key "${key}"`);
   const list = (key: string): string[] => {
     const v = raw[key] ?? [];
@@ -46,6 +46,8 @@ export function loadConfig(root: string): Config {
     const v = raw[key];
     return v === undefined || typeof v === "string" ? v : bad(`"${key}" must be a string`);
   };
+  const level = (v: unknown): Config["level"] =>
+    v === undefined || isLevel(v) ? v : bad(`"level" must be one of: ${LEVELS.join(", ")}`);
   const inside = (g: string, what: string) => {
     const p = g
       .replaceAll("\\", "/")
@@ -89,6 +91,7 @@ export function loadConfig(root: string): Config {
     preview: text("preview"),
     deploy: text("deploy"),
     offLimits: globs("offLimits"),
+    level: level(raw.level),
     verify: verify(raw.verify),
   };
   if (!config.check.length) bad(`"check" needs at least one command`);

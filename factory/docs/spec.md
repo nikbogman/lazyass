@@ -23,7 +23,8 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 | **Verifier** | Tries the change in the running app | Findings, screenshots | standard | medium |
 | **Mapper** | Compares the feature map with the app, for `lazyass map check` | A report | standard | medium |
 
-- **Agent files name a level, never a model**, so that changing vendor or model doesn't touch them. For Claude, `standard` is Sonnet, `strong` is Opus and `max` is Fable. No agent uses `max`.
+- **Agent files name a level, never a model**, so that changing vendor or model doesn't touch them. For Claude, `standard` is Sonnet, `strong` is Opus and `max` is Fable. No agent file names `max`; it is used only when chosen.
+- **A level can be chosen,** with `start --level` for one feature or `level` in `lazyass.toml` for a project. The table has the usual levels. The chosen one is a minimum: an agent that needs a higher one keeps it, so `standard` never weakens an agent. `--level` wins over the project's `level`, also when it is lower. With neither, each agent has its usual level. The level of a feature that has started can't be changed.
 - **Only the Builder changes code.** The others may write only their own file; the Mapper writes none.
 - **The Dispatcher runs separately from the session you type in.** That session only passes messages, word for word, so the intent isn't lost in a retelling.
 - **The Reviewer and the Verifier can't read the Builders' progress notes.** They judge the result, not what was said about it.
@@ -76,7 +77,7 @@ Config, the start script, the browser's protection and the upkeep of the map are
 | Command | Does |
 |---|---|
 | `start` | Checks that a pull request will be possible (`origin`, `gh` logged in), creates the branch and worktree and starts the run |
-| `status` | One line per feature, or details of one, with the number, time and cost at API prices of its agent runs. `--wait` returns when the run ends |
+| `status` | One line per feature, or details of one, with its chosen level, if any, and the number, time and cost at API prices of its agent runs. `--wait` returns when the run ends |
 | `steer` | Passes a message to a feature. The Dispatcher decides whether it is a question, an answer or a change |
 | `pause` | Stops after the current task or step. `--now` stops at once |
 | `resume` | Continues a feature that is paused, whose run was killed, or whose handover failed |
@@ -106,7 +107,8 @@ This prevents accidents. It is not a sandbox: `setup` and `check` run code the B
 
 `lazyass.toml` in the project; the keys are in the [README](../README.md#connect-a-project).
 
-- It is read once, at `start`, so an agent can't widen its own permissions.
+- It is read once, at `start`, so an agent can't widen its own permissions. An edit, also of `level`, affects only new features.
+- `level` (`standard`, `strong` or `max`) is the [minimum level](#agents) for every agent of the project's features, and for the Mapper in `lazyass map check`.
 - Unknown keys are refused, so a typo in `offLimits` can't go unnoticed.
 - `deploy` is only shown in the pull request.
 - Knowledge about the project belongs in its `AGENTS.md`, which the Planner, Explorer and Builder read first.

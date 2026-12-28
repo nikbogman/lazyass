@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 
 import { baseOf, branchOf, git, gitTry, loadConfig } from "../git.ts";
 import { exec } from "../process.ts";
-import { featureDir, lock, RECIPES, save, worktreeDir } from "../state.ts";
+import { featureDir, LEVELS, lock, RECIPES, save, worktreeDir } from "../state.ts";
 import { checkName, launch, projectRoot, USAGE, userWords } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";
 
@@ -58,10 +58,13 @@ export async function start(args: string[]) {
       project: { type: "string" },
       context: { type: "string" },
       recipe: { type: "string" },
+      level: { type: "string" },
     },
   });
   const forced = RECIPES.find((r) => r === values.recipe);
   if (values.recipe !== undefined && !forced) throw new Error(`No recipe "${values.recipe}": ${RECIPES.join(", ")}.`);
+  const level = LEVELS.find((l) => l === values.level);
+  if (values.level !== undefined && !level) throw new Error(`No level "${values.level}": ${LEVELS.join(", ")}.`);
   const request = await userWords(positionals);
   if (!request) throw new Error(`What should be done?\n${USAGE}`);
   const project = await projectRoot(values.project);
@@ -105,7 +108,7 @@ export async function start(args: string[]) {
     save({
       name,
       project,
-      config,
+      config: { ...config, level: level ?? config.level },
       request,
       context,
       base,
