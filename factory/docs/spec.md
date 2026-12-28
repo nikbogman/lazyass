@@ -18,7 +18,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 | **Dispatcher** | Writes the spec, picks the recipe, handles later messages | Spec, replies | strong | high |
 | **Planner** | Checks the spec against the code and splits it into tasks | Plan | strong | high |
 | **Explorer** | Finds the cause of a bug, or lists what a cleanup can remove | Cause, or the list | standard | medium |
-| **Builder** | Does one task or fix, runs the checks, commits | Code, progress | standard, `strong` for retries and review fixes | medium |
+| **Builder** | Does one task or fix, runs the checks, commits | Code, progress; on `quick`, a report that the work is [too big](#recipes) | standard, `strong` for retries and review fixes | medium |
 | **Reviewer** | Compares the diff with the spec, using a checklist | Findings | strong | high |
 | **Verifier** | Tries the change in the running app | Findings, screenshots | standard | medium |
 | **Mapper** | Compares the feature map with the app, for `lazyass map check` | A report | standard | medium |
@@ -40,6 +40,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 
 - The Dispatcher picks the recipe and gives a reason. `--recipe` overrides it.
 - Work too big for `feature` is refused, with the reason.
+- **Moving up:** a `quick` that turns out too big continues as a `feature`. Its Builder decides, because it is the first to see the code: if the work needs a plan, several separate tasks or a review, it reports that with a short reason and stops. The run goes on by itself, in the same worktree, branch and place in the queue. The goal, scope and "done when" points stay. Work already done is committed and kept, and the Planner is told about it. Attempts start again, and from then on everything that holds for a `feature` holds, the review and the Verifier included. Failed checks alone don't move it up. Only `quick` does this, and never with `--recipe quick`, because the user asked for less.
 - **bugfix:** the checks must pass before the test is written and fail with it. Otherwise the test proves nothing. The Explorer can say that no automated test is reasonable; the pull request then gives the reason.
 - **cleanup:** only removes unused code, files and dependencies, and needless duplicates. The checks must pass on the untouched code, or unchanged behaviour couldn't be shown. Missing tests are written and committed before anything is removed. What the Explorer is unsure about stays, and the pull request reports it.
 

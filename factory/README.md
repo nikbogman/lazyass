@@ -34,7 +34,7 @@ Their instructions are in [agents/](agents).
 
 The Dispatcher picks one:
 
-- **quick**: a Builder makes the change and the project's checks run. For small things.
+- **quick**: a Builder makes the change and the project's checks run. For small things. If the work turns out bigger, it continues as a `feature`, unless you gave `--recipe quick`.
 - **bugfix**: an Explorer finds the cause, a Builder writes a failing test and then the fix, and a Reviewer checks that behaviour. For something that worked, or should work, and doesn't.
 - **cleanup**: an Explorer lists what to remove, a Builder adds missing tests and then removes it, and a Reviewer checks that behaviour didn't change. For what is unused.
 - **feature**: a Planner splits the work into tasks, a fresh Builder does each, then a Reviewer and a Builder go back and forth until nothing blocking is left.
