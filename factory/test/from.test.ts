@@ -3,6 +3,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { PLAN } from "./fake.ts";
 import { cleanup, commitToMain, sh, world, write } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
@@ -139,10 +140,15 @@ const ONE = NOTES.replace("one", "ONE");
 const URL = "https://github.example/pr/";
 
 /** The other is finished, with pull request 1. The new feature's own one is number 2. */
-async function finished(build: object = theirs, mineBuild: object[] = [mine], files?: Record<string, string>) {
+async function finished(
+  build: object = theirs,
+  mineBuild: object[] = [mine],
+  files?: Record<string, string>,
+  agents: object = {},
+) {
   const w = world({ files });
   const other = w.own("other", { build: [build] });
-  const feat = w.own("new", { build: mineBuild });
+  const feat = w.own("new", { ...agents, build: mineBuild });
   await other.start();
   expect(await other.run("status", "other", "--wait")).toStartWith("[other] done");
   const scenario = join(w.root, "scenario-new");
@@ -329,6 +335,62 @@ describe.concurrent("the handover of a feature that builds on another", () => {
     expect(status).toStartWith("[new] stuck: Forbidden files on the branch: ");
     expect(status).toContain("secrets/key.txt");
     expect(f.pushed()).toBe("");
+  });
+});
+
+describe.concurrent("an update from the other's branch is called by its name", () => {
+  const changed = notes(NOTES.replace("one", "Uno"));
+  const own = { ...commit({ "notes.txt": ONE, "mine.txt": "x" }), gate: "g" };
+  const conflicting = { "notes.txt": NOTES.replace("one", "Uno") };
+  /** A Builder that resolves the conflict and breaks the checks, and two more that repair nothing. */
+  const unrepaired = [commit({ "notes.txt": ONE, "feature.txt": "bad" }), {}, {}];
+
+  test("in the Builder's job, the Reviewer's heading and the status", async () => {
+    const resolve = { ...commit({ "notes.txt": ONE }), gate: "r" };
+    const build = [commit({ "mine.txt": "x" }), own, resolve];
+    const f = await finished(notes(NOTES), build, { "notes.txt": NOTES }, { dispatch: ["feature"] });
+    expect(await f.feat.run(...from("other"))).toStartWith("[new] started");
+    await f.feat.atGate();
+    commitToOther(f.w, conflicting);
+    f.feat.go();
+    await f.feat.atGate("r");
+    expect(await f.feat.status()).toContain("updating from lazyass/other");
+    f.feat.go("r");
+    expect(await f.wait()).toStartWith("[new] done");
+    const calls = f.feat.calls();
+    const builder = calls.findLast((c) => c.agent === "builder").prompt;
+    expect(builder).toContain("resolve the conflicts with lazyass/other");
+    expect(builder).not.toContain("conflicts with main");
+    const reviewer = calls.findLast((c) => c.agent === "reviewer").prompt;
+    expect(reviewer).toContain("## lazyass/other was just merged");
+    expect(reviewer).not.toContain("## Main was just merged");
+  });
+
+  test("in the reason of an update that failed", async () => {
+    const f = await finished(notes(NOTES), [own, ...unrepaired], { "notes.txt": NOTES });
+    const status = await meanwhile(f, () => commitToOther(f.w, conflicting));
+    expect(status).toStartWith("[new] stuck: The update from lazyass/other failed and was undone");
+  });
+
+  test("but main once the other is merged, also after the undo put its branch back", async () => {
+    const f = await finished(notes(NOTES), [own, ...unrepaired], { "notes.txt": NOTES });
+    const status = await meanwhile(f, () => {
+      commitToMain(f.w.project, { "feature.txt": "done", ...conflicting }, "squashed");
+      f.answer("MERGED");
+    });
+    expect(status).toStartWith("[new] stuck: The update from main failed and was undone");
+    expect(f.w.state("new").base).toBe("lazyass/other");
+  });
+
+  test("in the log of why it was updated", async () => {
+    const plan = PLAN.replace("## Depends on\nNone", "## Depends on\n- notes.txt");
+    const build = [commit({ "mine.txt": "x" }), { ...commit({ "part.txt": "x" }), gate: "g" }];
+    const agents = { dispatch: ["feature"], plan: [plan] };
+    const f = await finished(changed, build, { "notes.txt": NOTES }, agents);
+    const status = await meanwhile(f, () => commitToOther(f.w, { "notes.txt": NOTES }));
+    expect(status).toStartWith("[new] done");
+    const reasons = f.w.log("new").flatMap((entry) => entry.update ?? []);
+    expect(reasons).toEqual(["lazyass/other changed what the plan depends on: notes.txt"]);
   });
 });
 
