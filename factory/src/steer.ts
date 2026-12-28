@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { produce, stateFile, writerOf } from "./agents.ts";
 import { block } from "./handover.ts";
 import { parseReply } from "./parse.ts";
+import { blocks, contextPart, requestPart } from "./prompt.ts";
 import { featureDir, lock, save, type State } from "./state.ts";
 
 /** The run ends here: paused, waiting or blocked. The state is saved. */
@@ -45,12 +46,6 @@ export function pending(s: State): string[] {
 
 export const messageText = (name: string, id: string) => readFileSync(join(mailDir(name), id), "utf8");
 
-/** For every agent that is shown the request. */
-export const said = (s: State) =>
-  s.messages?.length
-    ? `## The user's later messages (their exact words, oldest first; where they differ from the request, the later one wins)\n${s.messages.map((m, i) => `### Message ${i + 1}\n${m.words}`).join("\n\n")}`
-    : undefined;
-
 function pauseIfAsked(s: State) {
   const mail = mailLock(s.name);
   try {
@@ -72,10 +67,10 @@ async function handle(s: State, id: string) {
   // Once a bug's cause is known there may be a test and a fix, which only a plan can take in a new direction.
   const forced = s.recipe === "feature" || s.cause ? "feature" : s.forced;
   const tasks = s.plan?.tasks.map((t, i) => `${i + 1}. ${t} (${i < s.task ? "done" : "not done"})`).join("\n");
-  const prompt = [
+  const prompt = blocks(
     "## A message from the user\nHandle it as your instructions for messages say, and write `.lazyass/reply.md`.",
-    `## Request (the user's exact words)\n${s.request}`,
-    s.context && `## Context from the chat (not the user's words)\n${s.context}`,
+    requestPart(s),
+    contextPart(s),
     s.messages?.length &&
       `## Earlier messages and your replies\n${s.messages.map((m, i) => `### Message ${i + 1}\n${m.words}\n### Reply ${i + 1}\n${m.reply}`).join("\n\n")}`,
     s.spec ? `## Current spec\n${s.spec}` : "## Current spec\nNone yet.",
@@ -84,9 +79,7 @@ async function handle(s: State, id: string) {
     s.question && `## Your open question to the user\n${s.question}`,
     forced && `## Chosen recipe\nA changed spec uses \`${forced}\`.`,
     `## The new message (the user's exact words)\n${words}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  );
 
   s.rejected = undefined;
   handling = true;

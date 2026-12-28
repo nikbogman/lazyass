@@ -20,6 +20,9 @@ setup = ["bun install"]
 copy = [".env"]
 offLimits = ["backups/**"]`;
 
+/** What agents may not read or change. */
+export const offLimits = (s: Pick<State, "config">) => ["lazyass.toml", ...s.config.offLimits, ...s.config.copy];
+
 export const branchOf = (name: string) => `lazyass/${name}`;
 
 export function loadConfig(root: string): Config {

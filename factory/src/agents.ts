@@ -3,9 +3,10 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { adapter, type Level, type Mcp, type Permissions } from "./adapter.ts";
-import { denyRules, forbidden } from "./git.ts";
+import { denyRules, forbidden, offLimits } from "./git.ts";
 import { block, stuck } from "./handover.ts";
 import type { Invalid } from "./parse.ts";
+import { blocks } from "./prompt.ts";
 import { log, save, type State, step, worktreeDir } from "./state.ts";
 import { waitForLimit } from "./steer.ts";
 
@@ -28,7 +29,6 @@ export const read = (s: State, file: string) => {
   return existsSync(path) ? readFileSync(path, "utf8") : "";
 };
 
-export const offLimits = (s: Pick<State, "config">) => ["lazyass.toml", ...s.config.offLimits, ...s.config.copy];
 export const secretRules = (s: Pick<State, "config">) => denyRules(offLimits(s));
 export const NEVER = ["Bash(git push:*)"];
 
@@ -165,15 +165,7 @@ export async function produce<T extends object>(
     rmSync(stateFile(s, file), { recursive: true, force: true });
     mkdirSync(dirname(stateFile(s, file)), { recursive: true });
     const again = s.rejected && `## Your last ${file} was rejected\n${s.rejected}`;
-    const r = await runAgent(
-      s,
-      agent,
-      undefined,
-      [prompt, again].filter(Boolean).join("\n\n"),
-      permissions,
-      checklist,
-      mcp,
-    );
+    const r = await runAgent(s, agent, undefined, blocks(prompt, again), permissions, checklist, mcp);
     const bad = await forbidden(s);
     if (bad.size) block(s, `The ${who} touched forbidden files: ${describe(bad)}. Nothing was pushed.`);
     if (!r.ok) {

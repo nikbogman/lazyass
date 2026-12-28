@@ -2,14 +2,26 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { markdown, offLimits, plannerPermissions, produce, reviewerPermissions, stateFile } from "./agents.ts";
+import { markdown, plannerPermissions, produce, reviewerPermissions, stateFile } from "./agents.ts";
 import { buildUntilGreen } from "./build.ts";
 import { branchOf, git, hasChanges } from "./git.ts";
-import { block, lastNotes, listFindings, stuck } from "./handover.ts";
+import { block, lastNotes, stuck } from "./handover.ts";
 import { parseFindings, parsePlan } from "./parse.ts";
+import {
+  blocks,
+  checksPart,
+  contextPart,
+  listFindings,
+  mapNote,
+  offLimitsPart,
+  requestPart,
+  said,
+  specPart,
+  visibleAsk,
+} from "./prompt.ts";
 import { save, type State, worktreeDir } from "./state.ts";
-import { between, said } from "./steer.ts";
-import { appHelp, mapNote, verify, visibleAsk } from "./verify.ts";
+import { between } from "./steer.ts";
+import { appHelp, verify } from "./verify.ts";
 
 const revision = (s: State) =>
   `## The plan so far\n${s.plan!.text}\n\n## Revise it\nThe spec has changed. ` +
@@ -36,21 +48,19 @@ export async function plan(s: State) {
   await between(s);
   s.phase = "plan";
   save(s);
-  const prompt = [
-    `## Request (the user's exact words)\n${s.request}`,
-    s.context && `## Context from the chat (not the user's words)\n${s.context}`,
+  const prompt = blocks(
+    requestPart(s),
+    contextPart(s),
     said(s),
-    `## Spec\n${s.spec}`,
+    specPart(s),
     s.replan && s.plan && revision(s),
     // A bug whose direction changed after the cause was found. Its failing test may be committed, without the fix.
     s.cause &&
       `## Work done before the change of direction\nThis started as a bug fix. Any commits so far are on the branch, and the checks may fail now.\n\n${s.cause.text}`,
-    `## Check commands\n${s.config.check.join("\n")}`,
-    `## Off limits\n${offLimits(s).join("\n")}`,
+    checksPart(s),
+    offLimitsPart(s),
     visibleAsk(s, "between ## Files and ## Task 1"),
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  );
   const out = await produce(
     s,
     "planner",
@@ -103,19 +113,17 @@ async function review(s: State, o: Reviewing) {
     ).values(),
   ];
   const notes = lastNotes(s);
-  const prompt = [
-    `## Request (the user's exact words)\n${s.request}`,
+  const prompt = blocks(
+    requestPart(s),
     said(s),
-    `## Spec\n${s.spec}`,
+    specPart(s),
     o.forReviewer(),
     mapNote(s, true),
     `## Checks\nThese pass on this code:\n${s.config.check.join("\n")}`,
     "## The change\n`.lazyass/diff.patch` is the whole diff of this feature. Read it, then the code around it.",
     blocking.length && `## Blocking findings of earlier rounds\n${listFindings(blocking)}`,
     notes.length && `## Notes of the last round\n${listFindings(notes)}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  );
   const out = await produce(s, "reviewer", "findings.md", parseFindings, prompt, reviewerPermissions(s), {
     checklist: o.checklist,
   });
@@ -166,7 +174,7 @@ export async function reviewLoop(s: State, o: Reviewing) {
     if (counted.length >= rounds) return stuck(s, `Still blocking after ${rounds} review rounds: ${names(blocking)}`);
     const repeated = blocking.filter((f) => counted.filter((r) => r.some((x) => x.id === f.id)).length >= 3);
     if (repeated.length) return stuck(s, `The same finding was blocking in 3 reviews: ${names(repeated)}`);
-    const job = [o.forBuilder, listFindings(blocking), appHelp(s, blocking)].filter(Boolean).join("\n\n");
+    const job = blocks(o.forBuilder, listFindings(blocking), appHelp(s, blocking));
     await buildUntilGreen(s, { attempts, job, level: "strong" });
     s.fixed++;
     s.phase = "review";

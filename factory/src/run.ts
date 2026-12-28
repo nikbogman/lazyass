@@ -9,8 +9,9 @@ import { feature, plan } from "./feature.ts";
 import { clearIndexLock, commitAll, discardNoise, git, untracked } from "./git.ts";
 import { block, handover, stuck } from "./handover.ts";
 import { checkSpec } from "./parse.ts";
+import { blocks, contextPart, offLimitsPart, requestPart, said } from "./prompt.ts";
 import { load, lock, RECIPES, save, type State, worktreeDir } from "./state.ts";
-import { ask, between, pauseFile, pending, said, steered } from "./steer.ts";
+import { ask, between, pauseFile, pending, steered } from "./steer.ts";
 
 function copyFiles(s: State) {
   const wt = worktreeDir(s.name);
@@ -46,17 +47,15 @@ async function dispatch(s: State) {
   save(s);
   // A spec the Planner sent back stays a feature.
   const forced = s.specProblem ? "feature" : s.forced;
-  const prompt = [
+  const prompt = blocks(
     `## Recipes\n${RECIPES.map((r) => markdown(`recipes/${r}.md`).body).join("\n\n")}`,
     forced && `## Chosen recipe\nUse \`${forced}\`. It was chosen for this request.`,
-    `## Request (the user's exact words)\n${s.request}`,
-    s.context && `## Context from the chat (not the user's words)\n${s.context}`,
+    requestPart(s),
+    contextPart(s),
     said(s),
-    `## Off limits\n${["lazyass.toml", ...s.config.offLimits].join("\n")}`,
+    offLimitsPart(s, ["lazyass.toml", ...s.config.offLimits]),
     s.specProblem && `## Correct your last spec\nThe Planner read the code and says: ${s.specProblem}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  );
   let spec = "";
   const out = await produce(
     s,

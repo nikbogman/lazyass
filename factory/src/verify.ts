@@ -8,8 +8,9 @@ import { produce, ROOT, tail, writerOf } from "./agents.ts";
 import { findBrowser, type Options, TOOLS } from "./browser.ts";
 import { branchOf, discardNoise } from "./git.ts";
 import { parseVerified } from "./parse.ts";
+import { blocks, requestPart, said, specPart } from "./prompt.ts";
 import { featureDir, type Finding, log, save, type State, worktreeDir } from "./state.ts";
-import { between, said } from "./steer.ts";
+import { between } from "./steer.ts";
 
 const START_TIMEOUT = 3 * 60_000;
 /** The finding for an app that did not start. The Verifier numbers from V1. */
@@ -35,29 +36,14 @@ export const verifierPermissions = (s: State) => {
   return { ...p, deny: [...p.deny, "Read(./.lazyass/progress.md)"] };
 };
 
-/** Asked of the Planner and the Explorer, only for a project that can be checked. */
-export const visibleAsk = (s: State, where: string) =>
-  s.config.verify &&
-  `## Can the change be seen in the app?\nThe running app of this project can be checked in a browser. Add one more section, ${where}:\n\n## Visible\nyes: <what to look at, and where>\n\nor, when nothing a user can see changes:\n\n## Visible\nno: <why>\n\nIt is one line, and it may appear in the pull request: don't quote the user.`;
-
-/** For Builders and the Reviewer of a project with a map. */
-export const mapNote = (s: State, forReviewer = false) =>
-  s.config.verify &&
-  `## Feature map\n\`${s.config.verify.map}/\` describes the app's screens, one file per feature. ` +
-    (forReviewer
-      ? "A change to a screen needs its map file updated to match. A missing or wrong update is blocking."
-      : "If you change a screen, update its map file in the same work. Never describe broken behaviour as if it were meant.");
-
 /** More for the Builder that fixes what was found in the app. */
 export function appHelp(s: State, blocking: Finding[]): string | undefined {
   if (!blocking.some((f) => f.id.startsWith("V"))) return;
-  return [
+  return blocks(
     "## Found in the running app\nThe V findings come from trying the app. For an (app) finding, fix the code; don't change the map to match what is broken. For a (map) finding, correct the map file.",
     blocking.some((f) => f.id === NO_START) &&
       `The app did not start with \`${s.config.verify!.start}\`. It said (don't copy this into your notes):\n${s.appFailure}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  );
 }
 
 export const browserMcp = (o: Options): Mcp => ({
@@ -163,18 +149,16 @@ export async function verify(s: State) {
             .map((f) => [f.id, f]),
         ).values(),
       ];
-      const prompt = [
-        `## Request (the user's exact words)\n${s.request}`,
+      const prompt = blocks(
+        requestPart(s),
         said(s),
-        `## Spec\n${s.spec}`,
+        specPart(s),
         `## Feature map\n\`${config.map}/\`, starting at \`${config.map}/README.md\`.`,
         `## What to look at\n${visible.why}`,
         "## The change\n`.lazyass/diff.patch` is the whole diff, to know what this change touches.",
         earlier.length &&
           `## Findings of earlier checks\n${earlier.map((f) => `${f.id} ${f.title}\n${f.body}`).join("\n\n")}`,
-      ]
-        .filter(Boolean)
-        .join("\n\n");
+      );
       const out = await produce(
         s,
         "verifier",

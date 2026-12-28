@@ -1,11 +1,11 @@
 // The step every recipe shares: a Builder, then the checks.
 import type { Level } from "./adapter.ts";
-import { builderPermissions, describe, offLimits, read, runAgent, tail } from "./agents.ts";
+import { builderPermissions, describe, read, runAgent, tail } from "./agents.ts";
 import { commitAll, discardNoise, forbidden, hasChanges } from "./git.ts";
 import { block, stuck } from "./handover.ts";
+import { blocks, checksPart, mapNote, offLimitsPart, specPart } from "./prompt.ts";
 import { exec, log, save, type State, step, worktreeDir } from "./state.ts";
 import { between } from "./steer.ts";
-import { mapNote } from "./verify.ts";
 
 const CHECK_TIMEOUT = 15 * 60_000;
 
@@ -20,17 +20,15 @@ export async function commands(s: State, list: string[]): Promise<string | undef
 
 /** One fresh Builder, its work committed. */
 export async function runBuilder(s: State, o: { job?: string; level?: Level; retry?: string; mustChange?: boolean }) {
-  const prompt = [
-    `## Spec\n${s.spec}`,
+  const prompt = blocks(
+    specPart(s),
     o.job,
     `## Progress so far\n${read(s, "progress.md") || "Nothing yet."}`,
-    `## Check commands (the only ones you may run besides git)\n${s.config.check.join("\n")}`,
-    `## Off limits\n${offLimits(s).join("\n")}`,
+    checksPart(s, " (the only ones you may run besides git)"),
+    offLimitsPart(s),
     mapNote(s),
     o.retry,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  );
   const r = await runAgent(s, "builder", s.attempts ? "strong" : o.level, prompt, builderPermissions(s));
   const bad = await forbidden(s);
   if (bad.size) block(s, `The Builder touched forbidden files: ${describe(bad)}. Nothing was pushed.`);

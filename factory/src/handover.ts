@@ -7,7 +7,8 @@ import { bugSections } from "./bugfix.ts";
 import { branchOf, forbidden, git, hasChanges } from "./git.ts";
 import { screensBehind } from "./map.ts";
 import { checkSpec } from "./parse.ts";
-import { exec, featureDir, type Finding, save, type State, worktreeDir } from "./state.ts";
+import { blocks, listFindings } from "./prompt.ts";
+import { exec, featureDir, save, type State, worktreeDir } from "./state.ts";
 import { between, finish, Halt, Redirect } from "./steer.ts";
 import { appSection } from "./verify.ts";
 
@@ -30,9 +31,6 @@ export async function stuck(s: State, reason: string): Promise<never> {
 /** What the last review said. Each review repeats the earlier notes that still hold. */
 export const lastNotes = (s: State) => (s.reviews.at(-1) ?? []).filter((f) => !f.blocking);
 
-export const listFindings = (findings: Finding[]) =>
-  findings.map((f) => `### ${f.id}: ${f.title}\n${f.body}`).join("\n\n");
-
 function writePullRequest(s: State) {
   const file = join(featureDir(s.name), "pr.md");
   if (existsSync(file)) return file;
@@ -48,7 +46,7 @@ function writePullRequest(s: State) {
   const current = s.reviews.length > (s.roundsFrom ?? 0);
   const remaining = s.blocked && current ? s.reviews.at(-1)!.filter((f) => f.blocking) : [];
   const notes = current ? lastNotes(s) : [];
-  const body = [
+  const body = blocks(
     s.blocked && `## Stuck\n${s.blocked.split("\n")[0]}`, // never the check output: it may print secrets
     `## Goal\n${sections["Goal"] ?? "-"}`,
     ...bugSections(s),
@@ -62,9 +60,7 @@ function writePullRequest(s: State) {
     notes.length && `## Notes from review\n${listFindings(notes)}`,
     s.config.preview && `## Preview\n\`${s.config.preview}\``,
     s.config.deploy && `## Deploy\n\`${s.config.deploy}\` (lazyass never runs this)`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  );
   const line = (sections["Goal"] ?? `lazyass: ${s.name}`).split("\n")[0]!.replace(/^[-*\s]+/, "");
   const title = line.length <= 72 ? line : line.slice(0, 72).replace(/\s+\S*$/, "") + "...";
   writeFileSync(file + ".title", title);
