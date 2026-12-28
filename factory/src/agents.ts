@@ -147,10 +147,7 @@ export const describe = (bad: Map<string, string>) =>
     .map(([path, why]) => `${path} (${why})`)
     .join(", ");
 
-/**
- * Runs an agent that hands back one file in `.lazyass/`, with one retry if the file is refused.
- * Returns nothing when the feature has ended.
- */
+/** Runs an agent that hands back one file in `.lazyass/`, with one retry if the file is refused. */
 export async function produce<T extends object>(
   s: State,
   agent: Exclude<Agent, "builder">,
@@ -160,7 +157,7 @@ export async function produce<T extends object>(
   permissions: Permissions,
   /** `failed`: what to hand back instead of being stuck, when the agent fails or its file is refused twice. */
   { checklist, mcp, failed }: { checklist?: string; mcp?: Mcp; failed?: (why: string) => T } = {},
-): Promise<T | undefined> {
+): Promise<T> {
   const who = agent[0]!.toUpperCase() + agent.slice(1);
   // A spec written just before the run was killed is kept. No Builder has run yet, so none can have planted it.
   let out = file === "spec.md" && existsSync(stateFile(s, file)) ? parse(read(s, file)) : undefined;
@@ -178,9 +175,9 @@ export async function produce<T extends object>(
       mcp,
     );
     const bad = await forbidden(s);
-    if (bad.size) return void block(s, `The ${who} touched forbidden files: ${describe(bad)}. Nothing was pushed.`);
+    if (bad.size) block(s, `The ${who} touched forbidden files: ${describe(bad)}. Nothing was pushed.`);
     if (!r.ok) {
-      if (!failed) return void (await stuck(s, `The ${who} failed: ${tail(r.text, 1000)}`));
+      if (!failed) return stuck(s, `The ${who} failed: ${tail(r.text, 1000)}`);
       out = failed(`the ${who} failed`); // its words are in the log only: they may hold anything
       break;
     }
@@ -190,7 +187,7 @@ export async function produce<T extends object>(
         out = failed(`the ${who}'s report was rejected twice`);
         break;
       }
-      if (s.rejected) return void (await stuck(s, `The ${who}'s ${file} was rejected twice. ${out.error}`));
+      if (s.rejected) return stuck(s, `The ${who}'s ${file} was rejected twice. ${out.error}`);
       s.rejected = out.error;
       save(s);
     }

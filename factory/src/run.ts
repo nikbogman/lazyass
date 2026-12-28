@@ -40,8 +40,8 @@ function copyFiles(s: State) {
   s.copied = [...copied];
 }
 
-/** Writes the spec and picks the recipe. False: the feature has ended. */
-async function dispatch(s: State): Promise<boolean> {
+/** Writes the spec and picks the recipe. */
+async function dispatch(s: State) {
   s.phase = "dispatch";
   save(s);
   // A spec the Planner sent back stays a feature.
@@ -66,19 +66,17 @@ async function dispatch(s: State): Promise<boolean> {
     prompt,
     dispatcherPermissions(s),
   );
-  if (!out) return false;
   if ("stop" in out && /^question:/i.test(out.stop)) {
     rmSync(stateFile(s, "spec.md"), { force: true }); // or the next Dispatcher step would keep it
     return ask(s, out.stop.replace(/^question:\s*/i, ""));
   }
-  if ("stop" in out) return block(s, `${out.stop}\nTo go on, start a new feature with your answer in --context.`);
+  if ("stop" in out) block(s, `${out.stop}\nTo go on, start a new feature with your answer in --context.`);
   Object.assign(s, { spec, recipe: out.recipe, why: out.why });
   save(s);
-  return true;
 }
 
-/** Brings the worktree up: copied files and `setup`. False: the feature has ended. */
-async function setUp(s: State): Promise<boolean> {
+/** Brings the worktree up: copied files and `setup`. */
+async function setUp(s: State) {
   const wt = worktreeDir(s.name);
   s.phase = "setup";
   save(s);
@@ -88,20 +86,15 @@ async function setUp(s: State): Promise<boolean> {
   if (broken) {
     s.green = false;
     await stuck(s, `Setup failed. ${broken}`);
-    return false;
   }
   await git(wt, ["reset", "--quiet", "--hard", "HEAD"]); // e.g. a lockfile rewritten by the install
   const copied = new Set(s.copied);
   s.setupFiles = [...new Set([...s.setupFiles, ...(await untracked(wt)).filter((p) => !copied.has(p))])];
-  return true;
 }
 
 async function quick(s: State) {
   const attempts = Number(markdown("recipes/quick.md").meta.attempts);
-  if (!(await buildUntilGreen(s, { attempts, mustChange: true }))) return;
-  s.phase = "handover";
-  save(s);
-  await handover(s);
+  await buildUntilGreen(s, { attempts, mustChange: true });
 }
 
 async function recipe(s: State) {
@@ -114,11 +107,14 @@ async function recipe(s: State) {
 
   // Twice round if the Planner sends the spec back.
   while (!s.spec || (s.recipe === "feature" && (!s.plan || s.replan))) {
-    if (!s.spec && !(await dispatch(s))) return;
-    if (s.recipe === "feature" && !(await plan(s))) return;
+    if (!s.spec) await dispatch(s);
+    if (s.recipe === "feature") await plan(s);
   }
-  if (!(await setUp(s))) return;
+  await setUp(s);
   await (s.recipe === "feature" ? feature(s) : s.recipe === "bugfix" ? bugfix(s) : quick(s));
+  s.phase = "handover";
+  save(s);
+  await handover(s);
 }
 
 export async function run(name: string) {

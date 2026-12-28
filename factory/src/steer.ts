@@ -13,7 +13,7 @@ import { featureDir, lock, save, type State } from "./state.ts";
 
 /** The run ends here: paused, waiting or blocked. The state is saved. */
 export class Halt extends Error {}
-/** The direction changed: take the recipe from the top. */
+/** Take the recipe from the top: the direction changed, or only the handover is left. */
 export class Redirect extends Error {}
 
 export function mailLock(name: string) {
@@ -64,7 +64,7 @@ function pauseIfAsked(s: State) {
   throw new Halt();
 }
 
-// Set while the Dispatcher reads a message: if that ends the feature, don't start on messages again.
+// Set while the Dispatcher reads a message, and left set if that ends the feature: don't start on messages again.
 let handling = false;
 
 async function handle(s: State, id: string) {
@@ -99,16 +99,11 @@ async function handle(s: State, id: string) {
     writerOf(s, "reply.md"),
   );
   handling = false;
-  if (!out) throw new Halt();
-
   const reply = "answer" in out ? out.answer : "question" in out ? out.question : out.ack;
   (s.messages ??= []).push({ id, words, reply });
   if ("question" in out) s.question = out.question;
   if ("answer" in out || "question" in out) return save(s);
-  if ("stop" in out) {
-    block(s, `${out.stop}\nTo go on, start a new feature.`);
-    throw new Halt();
-  }
+  if ("stop" in out) block(s, `${out.stop}\nTo go on, start a new feature.`);
   // A change of direction: what is left is built again, with fresh attempts and review rounds.
   const { recipe } = out;
   Object.assign(s, {

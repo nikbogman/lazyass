@@ -8,23 +8,23 @@ import { branchOf, forbidden, git, hasChanges } from "./git.ts";
 import { screensBehind } from "./map.ts";
 import { checkSpec } from "./parse.ts";
 import { exec, featureDir, type Finding, save, type State, worktreeDir } from "./state.ts";
-import { between, finish } from "./steer.ts";
+import { between, finish, Halt, Redirect } from "./steer.ts";
 import { appSection } from "./verify.ts";
 
-/** Stuck with nothing pushed. */
-export function block(s: State, reason: string): false {
+/** Ends the feature: stuck with nothing pushed. */
+export function block(s: State, reason: string): never {
   Object.assign(s, { status: "stuck", phase: "blocked", reason });
   save(s);
-  return false;
+  throw new Halt();
 }
 
-/** Stuck; keeps any work as a draft pull request. */
-export async function stuck(s: State, reason: string) {
-  if (!(await hasChanges(s))) return void block(s, reason);
+/** Ends the feature: stuck, with any work kept as a draft pull request. */
+export async function stuck(s: State, reason: string): Promise<never> {
+  if (!(await hasChanges(s))) block(s, reason);
   s.blocked = reason;
   s.phase = "handover";
   save(s);
-  await handover(s);
+  throw new Redirect();
 }
 
 /** What the last review said. Each review repeats the earlier notes that still hold. */
@@ -118,8 +118,7 @@ export async function handover(s: State) {
     s.prUrl = await publish(s);
     save(s); // a cancel from here on closes it
   } catch (e: any) {
-    if (e instanceof Forbidden)
-      return void block(s, `Forbidden files on the branch: ${e.message}. Nothing was pushed.`);
+    if (e instanceof Forbidden) block(s, `Forbidden files on the branch: ${e.message}. Nothing was pushed.`);
     s.status = "stuck";
     s.reason = [
       s.blocked,

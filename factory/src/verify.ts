@@ -115,17 +115,16 @@ export async function startApp(
   }
 }
 
-/** Adds what blocks to the last review. False: the feature has ended. */
-export async function verify(s: State): Promise<boolean> {
+/** Adds what blocks to the last review. */
+export async function verify(s: State) {
   const config = s.config.verify;
   const visible = visibility(s);
-  if (!config || !visible?.yes || (s.app?.passed && s.app.sha === head(s))) return true;
+  if (!config || !visible?.yes || (s.app?.passed && s.app.sha === head(s))) return;
   await between(s);
   const sha = head(s);
   const skip = (notChecked: string) => {
     s.app = { sha, passed: true, notChecked };
     save(s);
-    return true;
   };
   if (!existsSync(join(worktreeDir(s.name), config.map, "README.md")))
     return skip(`there is no feature map (${config.map}/README.md)`);
@@ -194,7 +193,6 @@ export async function verify(s: State): Promise<boolean> {
           failed: (why) => ({ notChecked: why }),
         },
       );
-      if (!out) return false;
       if ("notChecked" in out) skip(out.notChecked);
       else {
         const { findings, tried, broken, untested } = out;
@@ -209,7 +207,6 @@ export async function verify(s: State): Promise<boolean> {
   }
   s.phase = "review";
   save(s);
-  return true;
 }
 
 /** For the pull request. Never the app's output, and no paths. */
