@@ -1,7 +1,7 @@
 // `lazyass map`.
 import { parseArgs } from "node:util";
 
-import { mapCheck, mapStatus } from "../app/map.ts";
+import { mapCheck, mapStatus } from "../app-checks/map.ts";
 import { projectRoot, USAGE } from "./shared.ts";
 
 export async function map(args: string[]) {

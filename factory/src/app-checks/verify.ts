@@ -32,7 +32,7 @@ export function appHelp(s: State, blocking: Finding[]): string | undefined {
 
 export const browserMcp = (o: Options): Mcp => ({
   name: "browser",
-  command: [process.execPath, join(ROOT, "src", "app", "browser.ts"), JSON.stringify(o)],
+  command: [process.execPath, join(ROOT, "src", "app-checks", "browser.ts"), JSON.stringify(o)],
   tools: TOOLS.map((t) => t.name),
 });
 
@@ -52,7 +52,7 @@ export async function startApp(
 ): Promise<{ stop: () => Promise<unknown> } & ({ url: string } | { failure: string })> {
   rmSync(file, { force: true });
   // Detached, so that it outlives us for the moment it needs to stop the app.
-  const holder = Bun.spawn([process.execPath, join(ROOT, "src", "app", "app.ts"), file, command], {
+  const holder = Bun.spawn([process.execPath, join(ROOT, "src", "app-checks", "keep-app.ts"), file, command], {
     cwd,
     detached: true,
     stdio: ["pipe", "ignore", "ignore"],

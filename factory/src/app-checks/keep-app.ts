@@ -1,4 +1,4 @@
-// Holds the app of `verify.start` while it is checked: `bun app.ts <log> <command>`.
+// Holds the app of `verify.start` while it is checked: `bun keep-app.ts <log> <command>`.
 // It stops the app's whole process tree when its stdin closes: when lazyass says so, or dies in any way.
 import { openSync } from "node:fs";
 

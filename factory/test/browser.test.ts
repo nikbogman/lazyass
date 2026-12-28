@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { findBrowser, resolverRules } from "../src/app/browser.ts";
+import { findBrowser, resolverRules } from "../src/app-checks/browser.ts";
 import { killTree } from "../src/process.ts";
 import { REPO, until } from "./helpers.ts";
 
@@ -104,7 +104,7 @@ function start(name: string, browser?: string) {
   const p = Bun.spawn(
     [
       process.execPath,
-      join(REPO, "factory", "src", "app", "browser.ts"),
+      join(REPO, "factory", "src", "app-checks", "browser.ts"),
       JSON.stringify({ url: app.url.href, hosts: [], ...dirs }),
     ],
     {

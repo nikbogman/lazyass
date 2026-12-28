@@ -15,7 +15,7 @@ import {
   specPart,
   visibleAsk,
 } from "../agents/prompt.ts";
-import { appHelp, verify } from "../app/verify.ts";
+import { appHelp, verify } from "../app-checks/verify.ts";
 import { branchOf, git, hasChanges } from "../git.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";

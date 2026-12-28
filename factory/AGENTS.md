@@ -22,7 +22,7 @@ The `lazyass` command, TypeScript on Bun. What it does and why is in [docs/spec.
 
 - `guards.ts`, `paths.ts`, `process.ts`, `state.ts`, `git.ts`: checking data from outside, where the repo is, running programs, saved state, git and the rules on what may be pushed
 - `agents/`: the adapter, what each agent hands back and may do, prompts, parsers
-- `app/`: the browser, the project's running app, the Verifier's step, the feature map
+- `app-checks/`: the browser, starting and stopping the project's app, the Verifier's step, the feature map
 - `recipes/`: the steps of a build, bugfix and feature
 - `run/`: one run from start to pull request, its messages, and how it ends. `end.ts`, `mail.ts` and `steer.ts` are lower down: agents and recipes use them to stop, wait and read messages
 - `commands/`: one file per command; `cli.ts` picks one
