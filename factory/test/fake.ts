@@ -102,9 +102,10 @@ export default async function fake(r: Request): Promise<Response> {
     const visible = r.prompt.includes("## Visible")
       ? `## Visible\n${scenario.visible === false ? "no: only an internal change" : "yes: the list"}\n\n`
       : "";
+    const listing = r.permissions.allow.includes("Edit(./.lazyass/removals.md)");
     const [key, file, fallback] = {
       planner: ["plan", "plan.md", PLAN.replace("## Task 1", `${visible}## Task 1`)],
-      explorer: ["cause", "cause.md", `${CAUSE}\n${visible}`],
+      explorer: listing ? ["removals", "removals.md", REMOVALS] : ["cause", "cause.md", `${CAUSE}\n${visible}`],
       reviewer: ["review", "findings.md", "No findings\n"],
     }[r.agent] as [string, string, string];
     const answer: Answer = scenario[key]?.[before] === undefined ? fallback : scenario[key][before];
@@ -154,9 +155,11 @@ export default async function fake(r: Request): Promise<Response> {
           ? "feature: it has two parts"
           : kind === "bugfix"
             ? "bugfix: it used to work"
-            : "quick";
+            : kind === "cleanup"
+              ? "cleanup: it is unused"
+              : "quick";
     const rest =
-      kind === "ok" || kind === "feature" || kind === "bugfix"
+      kind === "ok" || kind === "feature" || kind === "bugfix" || kind === "cleanup"
         ? "## Goal\nAdd the feature\n\n## Out of scope\nNothing else\n\n## Assumptions\nNone\n\n## Done when\n- [ ] feature.txt says done\n"
         : "";
     mkdirSync(join(r.cwd, ".lazyass"), { recursive: true });

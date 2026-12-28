@@ -15,7 +15,7 @@ import { join, resolve } from "node:path";
 
 import { type Check, isFlag, isNumber, isTable, isText, listOf, maybe, oneOf, shape } from "./guards.ts";
 
-export const RECIPES = ["quick", "bugfix", "feature"] as const;
+export const RECIPES = ["quick", "bugfix", "cleanup", "feature"] as const;
 export type Recipe = (typeof RECIPES)[number];
 /** How capable a model an agent needs. Ordered from weak to strong: `callAgent` relies on it. */
 export const LEVELS = ["standard", "strong", "max"] as const;
@@ -25,6 +25,7 @@ const PHASES = [
   "dispatch",
   "plan",
   "cause",
+  "removals",
   "setup",
   "build",
   "check",
@@ -100,6 +101,9 @@ type Common = {
   cause?: Cause;
   checkedBase?: boolean;
   test?: FailingTest;
+  // cleanup: what the Explorer listed, with the commit the branch was at then, and the tests added before removing.
+  removals?: Removals & { sha: string };
+  addedTests?: { sha: string; files: string[] };
   /** Tasks done, and reviews whose findings are fixed. */
   task: number;
   fixed: number;
@@ -182,6 +186,16 @@ const isCommon = shape<Common>({
   cause: maybe(shape<Cause>({ text: isText, summary: isText, noTest: maybe(isText), visible: isVisible })),
   checkedBase: maybe(isFlag),
   test: maybe(shape<FailingTest>({ sha: isText, files: isTexts, output: isText })),
+  removals: maybe(
+    shape<Removals & { sha: string }>({
+      sha: isText,
+      text: isText,
+      remove: isText,
+      unsure: isText,
+      noTests: maybe(isText),
+    }),
+  ),
+  addedTests: maybe(shape({ sha: isText, files: isTexts })),
   task: isNumber,
   fixed: isNumber,
   rejected: maybe(isText),
@@ -277,7 +291,19 @@ export function step(s: State): string {
   if (s.phase === "cause") return "finding the cause";
   if (s.phase === "app") return "starting the app";
   if (s.phase === "verify") return "checking in the app";
-  if (s.phase !== "build" && s.phase !== "check") return s.phase;
+  // A cleanup paused after the list was made is still in the phase of the step before.
+  const listed = s.recipe === "cleanup" && s.phase === "removals";
+  if (s.phase === "removals" && !s.removals) return "listing what to remove";
+  if (s.phase !== "build" && s.phase !== "check" && !listed) return s.phase;
+  if (s.recipe === "cleanup") {
+    if (!s.removals) return s.checkedBase ? "listing what to remove" : "checking the untouched code";
+    const job = s.reviews.length
+      ? `fixing, round ${s.reviews.length}`
+      : s.addedTests || s.removals.noTests
+        ? "removing"
+        : "writing missing tests";
+    return job + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
+  }
   if (s.recipe === "bugfix") {
     const fix = s.reviews.length
       ? `fixing, round ${s.reviews.length}`

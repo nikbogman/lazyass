@@ -11,7 +11,7 @@ Look at the project, then write `.lazyass/spec.md`, the only file you may write:
 <the user's exact words, copied unchanged>
 
 ## Recipe
-<quick, bugfix or feature>: <short reason>
+<quick, bugfix, cleanup or feature>: <short reason>
 
 ## Goal
 <one line>
