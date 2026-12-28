@@ -92,7 +92,7 @@ Nothing watches `main` after the run has ended. `lazyass update <name>` updates 
 - **Only its own work** is in the Reviewer's diff and in the commit list of the pull request.
 - **Before the handover,** the run looks at the other's branch on GitHub instead of `main`, while the other's pull request is open. Once that is merged, also by squash or rebase, it looks at the branch it was merged into: usually `main`. The rules for [when an update matters](#updating-from-main) are the same. After a merge by squash or rebase, the branch is always updated.
 - **The pull request** goes to that same branch. While it is the other's branch, the text names that feature and its pull request, and says to merge that one first. The other's branch is never pushed for it.
-- **Failed handover:** if the other has no pull request yet, or a closed one, the feature is stuck with the reason and nothing is pushed. `resume` looks again.
+- **Failed handover:** if the other has no pull request yet, or a closed one, the feature is stuck with the reason and nothing is pushed. `resume` looks again. If the feature's own open pull request can't be changed on GitHub, the handover fails too, after the push, and `resume` tries it again.
 - **Stuck work** is not updated. Its draft goes to the other's branch, or to `main` once the other is merged, and then says that the diff may also show the other's work.
 - **Commits that are not on GitHub yet** are all checked for [forbidden files](#permissions), also those that came from the other.
 - **`lazyass update`** uses the same branch. Once the other is merged, it points the open pull request at the new one and brings the text up to date, also if nothing has to be merged.

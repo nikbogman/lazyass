@@ -353,6 +353,31 @@ describe.concurrent("lazyass update of a feature that builds on another", () => 
     expect(f.shown()).toEqual(["mine.txt"]);
   });
 
+  // A real merge only moves the pull request, after a squash merge the branch is updated too.
+  test.each(["real", "squash"])("tries again on resume if the pull request can't be moved: %s merge", async (kind) => {
+    const f = await handedOver();
+    if (kind === "squash") commitToMain(f.w.project, { "feature.txt": "done", "theirs.txt": "x" }, "squashed");
+    else {
+      sh(f.w.project, "git", "merge", "-q", "--no-ff", "-m", "merge the other", "lazyass/other");
+      sh(f.w.project, "git", "push", "-q", "origin", "main");
+    }
+    f.answer("MERGED");
+    write(f.scenario, { "gh-edit-fails": "" });
+    expect(await f.lazyassUpdate()).toBe("[new] updating from main.");
+    const status = await f.wait();
+    expect(status).toStartWith("[new] stuck: Handover failed: gh pr edit failed: gh: can't change the base");
+    expect(status).toContain("lazyass resume new");
+    expect(await f.lazyassUpdate()).toContain("its handover failed");
+
+    rmSync(join(f.scenario, "gh-edit-fails"));
+    await f.feat.run("resume", "new");
+    expect(await f.wait()).toStartWith("[new] done");
+    expect(f.edits()).toHaveLength(2);
+    expect(f.editedBase()).toBe("main");
+    expect(f.edited().body).not.toContain("## Builds on");
+    expect(f.shown()).toEqual(["mine.txt"]);
+  });
+
   test("goes to main after a squash merge, and keeps only its own work when main moves on", async () => {
     const f = await handedOver(notes(ONE), [commit({ "notes.txt": ONE.replace("ONE", "Once"), "mine.txt": "x" })], {
       "notes.txt": NOTES,

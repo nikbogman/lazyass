@@ -31,6 +31,10 @@ if (making && existsSync(join(dir, "gh-create-fails"))) {
   console.error("gh: server error");
   process.exit(1);
 }
+if (args[1] === "edit" && existsSync(join(dir, "gh-edit-fails"))) {
+  console.error("gh: can't change the base");
+  process.exit(1);
+}
 // The test holds the handover open here.
 if (args[1] === "create" && existsSync(join(dir, "gh-gate"))) {
   writeFileSync(join(dir, "at-gh"), "");

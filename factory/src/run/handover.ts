@@ -131,7 +131,9 @@ async function publish(s: State): Promise<string> {
     // Published before: bring the text up to date, and out of draft once nothing is stuck.
     const title = readFileSync(bodyFile + ".title", "utf8");
     const base = s.from ? ["--base", target] : [];
-    await run(["pr", "edit", url, "--title", title, "--body-file", bodyFile, ...base]);
+    const edit = await run(["pr", "edit", url, "--title", title, "--body-file", bodyFile, ...base]);
+    // Only this moves an open pull request to a new base. The state has that base already, so no later look would.
+    if (s.from && edit.code !== 0) throw new Error(`gh pr edit failed: ${edit.err.trim() || edit.out.trim()}`);
     if (!s.blocked) await run(["pr", "ready", url]);
   }
   return url;
