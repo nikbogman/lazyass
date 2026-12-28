@@ -38,6 +38,11 @@ if (args[1] === "view" && existsSync(join(dir, "view-gate"))) {
   writeFileSync(join(dir, "at-view"), "");
   while (existsSync(join(dir, "view-gate"))) await Bun.sleep(50);
 }
-const pr = join(dir, "pr.json"); // what `gh pr view --json state,headRefOid` answers
+// What `gh pr view --json state,headRefOid` answers: pr-<n>.json for the url asked about, else pr.json.
+const own = join(dir, `pr-${args[2]?.split("/").at(-1)}.json`);
+const pr = existsSync(own) ? own : join(dir, "pr.json");
+// "gh-number": the number of this feature's pull request.
+const number = join(dir, "gh-number");
+const url = `https://github.example/pr/${existsSync(number) ? readFileSync(number, "utf8").trim() : 1}`;
 if (args.includes("state,headRefOid")) console.log(readFileSync(pr, "utf8"));
-else if (args[1] === "create" || args[1] === "view") console.log("https://github.example/pr/1");
+else if (args[1] === "create" || args[1] === "view") console.log(url);

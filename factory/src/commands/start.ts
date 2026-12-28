@@ -5,8 +5,9 @@ import { parseArgs } from "node:util";
 
 import { baseOf, branchOf, git, gitTry, loadConfig } from "../git.ts";
 import { exec } from "../process.ts";
+import { startingPoint } from "../run/base.ts";
 import { places, takePlace } from "../run/queue.ts";
-import { featureDir, LEVELS, lock, RECIPES, worktreeDir } from "../state.ts";
+import { featureDir, LEVELS, lock, messageOf, RECIPES, worktreeDir } from "../state.ts";
 import { checkName, launch, projectRoot, queuedText, revive, USAGE, userWords } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";
 
@@ -60,6 +61,7 @@ export async function start(args: string[]) {
       context: { type: "string" },
       recipe: { type: "string" },
       level: { type: "string" },
+      from: { type: "string" },
     },
   });
   const forced = RECIPES.find((r) => r === values.recipe);
@@ -83,6 +85,13 @@ export async function start(args: string[]) {
   const problem = await cannotPublish(project);
   if (problem) throw new Error(`[${name}] not started: ${problem}`);
   revive();
+  // Before anything is made, so that a refusal leaves nothing behind.
+  const from = values.from === undefined ? undefined : checkName(values.from);
+  const fromSha =
+    from &&
+    (await startingPoint(from, project).catch((e) => {
+      throw new Error(`[${name}] not started: ${messageOf(e)}`, { cause: e });
+    }));
 
   const duplicate = () => new Error(`[${name}] already exists. Pick another --name.`);
   mkdirSync(featureDir(name), { recursive: true });
@@ -95,7 +104,9 @@ export async function start(args: string[]) {
   try {
     if (isSaved(name)) throw duplicate();
     await undo(name);
-    const { base, baseSha } = await baseOf(project);
+    const main = await baseOf(project); // fetches, with `--from` too
+    const base = from ? branchOf(from) : main.base;
+    const baseSha = fromSha || main.baseSha;
     for (const ref of [`refs/heads/${branchOf(name)}`, `refs/remotes/origin/${branchOf(name)}`])
       if ((await gitTry(project, ["rev-parse", "--verify", "-q", ref])).code === 0) throw duplicate();
     if (existsSync(wt))
@@ -118,6 +129,7 @@ export async function start(args: string[]) {
       context,
       base,
       baseSha,
+      from,
       status: "running",
       phase: "dispatch",
       forced,

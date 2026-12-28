@@ -8,7 +8,7 @@ import { killTree } from "../process.ts";
 import { places, takePlace } from "../run/queue.ts";
 import { alive, featureDir, home, LEVELS, load, lock, messageOf, RECIPES, type State, update } from "../state.ts";
 
-export const USAGE = `lazyass start [--name <short-name>] [--project <name|path>] [--context <text>] [--recipe ${RECIPES.join("|")}] [--level ${LEVELS.join("|")}] <request words | ->
+export const USAGE = `lazyass start [--name <short-name>] [--project <name|path>] [--context <text>] [--recipe ${RECIPES.join("|")}] [--level ${LEVELS.join("|")}] [--from <name>] <request words | ->
 lazyass status [name] [--wait]
 lazyass steer <name> [--wait] <words | ->
 lazyass pause <name> [--now]

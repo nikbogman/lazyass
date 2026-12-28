@@ -111,6 +111,8 @@ type Common = {
   context: string;
   base: string;
   baseSha: string;
+  /** `--from`: the name of the feature this one builds on. */
+  from?: string;
   phase: (typeof PHASES)[number];
   /** `--recipe` */
   forced?: Recipe;
@@ -235,6 +237,7 @@ const isCommon = shape<Common>({
   context: isText,
   base: isText,
   baseSha: isText,
+  from: maybe(isText),
   phase: oneOf(PHASES),
   forced: maybe(isRecipe),
   recipe: maybe(isRecipe),
