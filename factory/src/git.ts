@@ -6,7 +6,7 @@ import { isTable } from "./guards.ts";
 import { exec } from "./process.ts";
 import { type Config, messageOf, type State, worktreeDir } from "./state.ts";
 
-export const EXAMPLE = `check = ["bun test"]
+const EXAMPLE = `check = ["bun test"]
 setup = ["bun install"]
 copy = [".env"]
 offLimits = ["backups/**"]`;

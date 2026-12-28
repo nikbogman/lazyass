@@ -26,7 +26,7 @@ export type Response = {
   denials: unknown[];
   resetsAt?: number;
 };
-export type Adapter = (r: Request) => Promise<Response>;
+type Adapter = (r: Request) => Promise<Response>;
 
 const MODELS: Record<Level, string> = { standard: "sonnet", strong: "opus", max: "fable" };
 

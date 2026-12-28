@@ -2,7 +2,7 @@
 import { type Cause, type Finding, type Plan, type Recipe, RECIPES, type State, type Visible } from "../state.ts";
 
 export type Invalid = { error: string };
-export type Spec = { stop: string } | { spec: string; sections: Record<string, string>; recipe: Recipe; why: string };
+type Spec = { stop: string } | { spec: string; sections: Record<string, string>; recipe: Recipe; why: string };
 
 export function checkSpec(spec: string, request: string, forced?: Recipe): Invalid | Spec {
   const text = spec.replace(/\r\n/g, "\n");
@@ -40,7 +40,7 @@ export function checkSpec(spec: string, request: string, forced?: Recipe): Inval
   return { spec, sections, recipe, why };
 }
 
-export type Reply =
+type Reply =
   | { answer: string }
   | { question: string }
   | { ack: string; spec: string; stop: string }
@@ -169,7 +169,7 @@ export function parseCause(cause: string, visible = false): Invalid | { notFound
   return noTest ? { text, summary, noTest, visible: seen } : { error: '## Test must say why: "no test: <why>".' };
 }
 
-export type Verified =
+type Verified =
   { notChecked: string } | { findings: Finding[]; tried: string; broken: string; untested: string };
 
 /** The Verifier's report: `.lazyass/verified.md`. */

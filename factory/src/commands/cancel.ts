@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { branchOf, clearIndexLock, commitAll, discardNoise, gitTry } from "../git.ts";
 import { exec } from "../process.ts";
 import { pauseFile } from "../run/mail.ts";
-import { featureDir, update, worktreeDir } from "../state.ts";
+import { featureDir, leftNoise, update, worktreeDir } from "../state.ts";
 import { existing, takeLock } from "./shared.ts";
 
 export async function cancel(args: string[]) {
@@ -18,7 +18,7 @@ export async function cancel(args: string[]) {
     if (existsSync(join(wt, ".git"))) {
       await clearIndexLock(wt);
       // If this throws, the worktree stays: nothing is lost.
-      if (["setup", "check", "app", "verify"].includes(s.phase)) await discardNoise(s);
+      if (leftNoise(s)) await discardNoise(s);
       else await commitAll(s, "Unfinished work, saved by cancel");
     }
     const kept = join(wt, ".lazyass");

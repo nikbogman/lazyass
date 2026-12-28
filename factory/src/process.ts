@@ -33,7 +33,7 @@ const children = new Set<number>();
 /** Stops what `exec` is running now. */
 export const killChildren = () => Promise.all([...children].map(killTree));
 
-export type Result = { code: number; out: string; err: string };
+type Result = { code: number; out: string; err: string };
 
 /** What Bun.spawn needs to run a shell command line. */
 export const shell = (line: string) =>

@@ -55,7 +55,7 @@ export async function plan(s: State) {
 }
 
 /** How a recipe reviews: its limits, its checklist, and what the Reviewer and the fixing Builder are told. */
-export type Reviewing = {
+type Reviewing = {
   attempts: number;
   rounds: number;
   checklist: string;

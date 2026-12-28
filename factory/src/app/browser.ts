@@ -164,7 +164,7 @@ const clean = (s: string | number | boolean | null | undefined) =>
 // Bun.connect takes an open pipe too, but its overloads leave that out.
 const connect = (pipe: Bun.FdSocketOptions) => Bun.connect(pipe as any);
 
-export function server(o: Options) {
+function server(o: Options) {
   const origin = new URL(o.url).origin;
   const screens = new Map<string, Screen>();
   const waiting = new Map<number, { done: (v: any) => void; fail: (e: Error) => void }>();

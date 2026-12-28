@@ -256,6 +256,9 @@ export function update(s: State, patch: Partial<Common> | (Status & Partial<Comm
   save(s);
 }
 
+/** In these phases the project's own commands ran. What they left uncommitted is no work, so it is dropped. */
+export const leftNoise = (s: State) => ["setup", "check", "app", "verify"].includes(s.phase);
+
 /** What a running feature is doing. */
 export function step(s: State): string {
   if (s.phase === "plan") return "planning";
@@ -296,7 +299,7 @@ export function lockFile(path: string, waitMs: number): Database | undefined {
   }
 }
 
-export function isLocked(name: string): boolean {
+function isLocked(name: string): boolean {
   const db = new Database(join(featureDir(name), "lock.db"));
   try {
     db.query("SELECT count(*) FROM sqlite_master").get(); // a shared lock, so readers don't block each other

@@ -8,7 +8,7 @@ import { clearIndexLock, commitAll, discardNoise, git, untracked, zlist } from "
 import { bugfix } from "../recipes/bugfix.ts";
 import { buildUntilGreen, commands } from "../recipes/build.ts";
 import { feature, plan } from "../recipes/feature.ts";
-import { load, lock, messageOf, RECIPES, save, type State, update, worktreeDir } from "../state.ts";
+import { leftNoise, load, lock, messageOf, RECIPES, save, type State, update, worktreeDir } from "../state.ts";
 import { block, steered, stuck } from "./end.ts";
 import { handover } from "./handover.ts";
 import { pauseFile, pending } from "./mail.ts";
@@ -88,7 +88,7 @@ async function recipe(s: State) {
   if (s.question) await between(s); // the answer comes first
   if (s.phase === "handover") return handover(s);
   // Resuming: keep a killed Builder's work, drop a killed setup's or check's leftovers.
-  if (["setup", "check", "app", "verify"].includes(s.phase)) await discardNoise(s);
+  if (leftNoise(s)) await discardNoise(s);
   else if (s.phase === "build") await commitAll(s, "Unfinished work from an interrupted run");
 
   // Twice round if the Planner sends the spec back.
