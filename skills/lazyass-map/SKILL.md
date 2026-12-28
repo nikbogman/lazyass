@@ -1,5 +1,5 @@
 ---
-name: feature-map
+name: lazyass-map
 description: Makes or checks a project's feature map, which lazyass uses to try changes in the running app. Use for "make a feature map", "set up app checks for this project", "is the feature map still right", or when lazyass says a project has no feature map or that screens changed since it was checked.
 ---
 
@@ -69,7 +69,7 @@ What it is for, in a sentence or two.
 
 ### 4. Connect it
 
-Add to the end of `lazyass.toml` (no such file: use the `connect-project` skill first). `hosts` are the other sites the pages load from, as few as possible:
+Add to the end of `lazyass.toml` (no such file: use the `lazyass-setup` skill first). `hosts` are the other sites the pages load from, as few as possible:
 
 ```toml
 # How lazyass tries changes in the running app.

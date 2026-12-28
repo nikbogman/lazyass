@@ -42,7 +42,7 @@ lazyass install
 
 ## Connect a project
 
-In a Claude session in the project, say "connect this project to lazyass". The `connect-project` skill works out the settings, tries them in a fresh copy and writes `lazyass.toml` to the project's root:
+In a Claude session in the project, say "connect this project to lazyass". The `lazyass-setup` skill works out the settings, tries them in a fresh copy and writes `lazyass.toml` to the project's root:
 
 ```toml
 check = ["bun test"]

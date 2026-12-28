@@ -1,5 +1,5 @@
 ---
-name: connect-project
+name: lazyass-setup
 description: Connects a project to lazyass by writing and trying its lazyass.toml. Use for "connect this project to lazyass", "set up lazyass here", "make a lazyass config", when lazyass says there is no lazyass.toml or that it is wrong, or to change an existing one.
 ---
 
@@ -40,7 +40,7 @@ deploy = "bun run deploy"
 - `copy`: as little as possible. Dependencies and build output come from `setup`.
 - `offLimits`: deployment and CI config, database migrations, backups, generated files.
 - Patterns: inside the project, with `/`. One without `/` matches at any depth. No `!` or `{}`.
-- No other keys exist, except the `[verify]` table that the `feature-map` skill adds. Keep that table last: every line under it belongs to it.
+- No other keys exist, except the `[verify]` table that the `lazyass-map` skill adds. Keep that table last: every line under it belongs to it.
 - The file is committed, so no secrets in it.
 
 ## 3. Check the file
@@ -61,4 +61,4 @@ Remove each worktree with `git worktree remove --force`, also after a failure. D
 Show the file, how long setup and the checks took, and anything that failed. Then offer:
 
 - A pull request with the file. If the project isn't the user's own, ask first whether the file may be in it. It also works uncommitted: add `lazyass.toml` to `.git/info/exclude`.
-- If it has a user interface, a feature map, with the `feature-map` skill, so that lazyass can try changes in the running app.
+- If it has a user interface, a feature map, with the `lazyass-map` skill, so that lazyass can try changes in the running app.

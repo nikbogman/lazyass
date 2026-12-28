@@ -67,7 +67,7 @@ describe.concurrent("the map", () => {
     const w = world();
     for (const args of [["map"], ["map", "check"]]) {
       const r = await w.cli(args);
-      expect([r.code, r.err.includes("feature-map skill")]).toEqual([1, true]);
+      expect([r.code, r.err.includes("lazyass-map skill")]).toEqual([1, true]);
     }
   });
 
