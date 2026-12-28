@@ -21,7 +21,7 @@ It uses `grilling`, `domain-modeling` and `writing-for-agents` from [Matt Pocock
 
 The other three need [the factory](../factory/README.md#setup). Its setup installs all four, so then skip the command above.
 
-## Plan together, build in Orca
+## lets-plan: plan together, build in Orca
 
 Orca runs each agent in its own git worktree and shows them side by side. Once per machine, install its skill, and once per project, add the project:
 
