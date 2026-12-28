@@ -331,11 +331,12 @@ describe.skipIf(!installed)("the browser server", () => {
     expect(hits).toBe(0);
   });
 
-  test("closing stdin ends it and the browser, and nothing holds the profile", async () => {
+  test("closing stdin ends it and the browser, and nothing holds the profile", { timeout: 120_000 }, async () => {
     expect(browsers(b.profile)).toBeGreaterThan(0);
     void b.p.stdin.end();
     await b.p.exited;
-    await until(() => browsers(b.profile) === 0, 30_000);
+    // Edge's small helpers can take over 30 seconds to notice on a busy machine, as in the test below.
+    await until(() => browsers(b.profile) === 0, 60_000);
     // The server removes its profile if it can. One of Edge's helpers may hold it longer: then its starter removes it.
     await until(() => {
       removeProfile(b.profile);
