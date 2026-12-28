@@ -215,8 +215,8 @@ export function parseRemovals(removals: string): Invalid | { nothing: string } |
     return {
       error: `Under ## Remove, "${bad.split("\n")[0]}" is not "- <place>: <what, and why it can go>. Tests: <...>".`,
     };
-  if (/^- \S/.test(missing)) return { text, remove, unsure };
-  const noTests = /^none:[ \t]*(\S.*)$/i.exec(missing)?.[1];
+  const noTests = /^(?:- )?none:[ \t]*(\S.*)$/i.exec(missing)?.[1];
+  if (!noTests && /^- (?!none[ \t]*(?::|$))\S/i.test(missing)) return { text, remove, unsure };
   return noTests
     ? { text, remove, unsure, noTests }
     : { error: '## Missing tests must be a list of "- " items, or one line "none: <why>".' };

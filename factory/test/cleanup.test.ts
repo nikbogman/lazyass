@@ -48,6 +48,7 @@ test("the removals format", () => {
     unsure: "None",
   });
   expect(parseRemovals(COVERED)).toMatchObject({ noTests: "check.ts covers it." });
+  expect(parseRemovals(COVERED.replace("none:", "- None:"))).toMatchObject({ noTests: "check.ts covers it." });
   const two = REMOVALS.replace("Tests: missing", "Tests: missing\n- src/a.ts:12: a second copy of b.\n  Tests: a.test");
   expect(parseRemovals(two)).toHaveProperty("remove");
   expect(parseRemovals("Nothing to remove: read src; all of it is used.")).toEqual({
@@ -69,6 +70,7 @@ test("the removals format", () => {
     REMOVALS.replace(" Tests: missing", ""),
     REMOVALS.replace("Tests: missing", "Tests:"),
     REMOVALS.replace("- Expect feature.txt to stay as it is.", "none:"),
+    REMOVALS.replace("- Expect feature.txt to stay as it is.", "- none"),
     REMOVALS.replace("- Expect feature.txt to stay as it is.", "Some tests."),
   ];
   for (const text of bad) expect([text, "error" in parseRemovals(text)]).toEqual([text, true]);
