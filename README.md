@@ -4,14 +4,10 @@ Coding agents such as Claude Code can write most of a change, but someone still 
 
 It has two parts:
 
-- **Skills** teach the agent you chat with a way of working, such as planning a big change before writing code.
-- **The factory** is a command-line program that runs agents without a chat. You give it a request, and later you get a pull request.
-
-You stay in the conversation with a skill. The factory works in the background, and you can do something else.
+- **Skills** for the agent you chat with, such as planning a big change before writing code.
+- **The factory**, a command-line program that runs agents in the background. You give it a request, and later you get a pull request.
 
 ## Skills
-
-A skill is a Markdown file with instructions for one kind of work. The agent loads it by itself when your message fits, so there is nothing to start.
 
 | Skill | What it adds to a chat |
 |---|---|
