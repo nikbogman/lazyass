@@ -1,13 +1,14 @@
 // The feature map outside a feature: how far it is behind the code, and checking it against the app.
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
-import { adapter, type Permissions } from "../agents/adapter.ts";
-import { markdown, NEVER, secretRules, tail } from "../agents/agents.ts";
+import type { Permissions } from "../agents/adapter.ts";
+import { callAgent, NEVER, secretRules, tail } from "../agents/agents.ts";
 import { parseMapReport } from "../agents/parse.ts";
+import { blocks } from "../agents/prompt.ts";
 import { type Config, git, loadConfig, zlist } from "../git.ts";
 import { killChildren } from "../process.ts";
-import { home, lockFile, type State, worktreeDir } from "../state.ts";
+import { home, lockFile, logTo, type State, worktreeDir } from "../state.ts";
 import { findBrowser } from "./browser.ts";
 import { browserMcp, removeProfile, startApp } from "./verify.ts";
 
@@ -106,6 +107,14 @@ async function permissions(project: string, config: Config): Promise<Permissions
   };
 }
 
+async function waitHere(until: number) {
+  // stdout is the report
+  console.error(
+    `Waiting for a Claude usage limit, until ${new Date(until).toLocaleString()}. It then continues by itself; Ctrl+C stops it.`,
+  );
+  while (Date.now() < until) await Bun.sleep(200); // by the clock: a laptop that slept carries on
+}
+
 /** Starts the app in the project folder itself and has the mapper compare the map with it. Writes nothing there. */
 export async function mapCheck(folder: string, only: string[]) {
   const project = realpathSync.native(folder); // "./**" rules don't match through a link or a short name
@@ -142,44 +151,23 @@ export async function mapCheck(folder: string, only: string[]) {
     try {
       if ("failure" in app)
         throw new Error(`The app did not start with "${start}". ${app.failure}\nThe whole log: ${appLog}`);
-      const { meta, body } = markdown("agents/mapper.md");
-      const run = await adapter();
-      const prompt = `## Feature map\n\`${map}/\`, starting at \`${map}/README.md\`.\n\n## Files to check\n${checked.map((f) => `- \`${map}/${f}\``).join("\n")}`;
-      let rejected = "";
-      for (let attempt = 1; ; attempt++) {
-        const began = Date.now();
-        const r = await run({
-          agent: "mapper",
-          instructions: body,
-          prompt: prompt + rejected,
-          cwd: project,
-          level: meta.level as "standard",
-          effort: meta.effort!,
-          permissions: allowed,
-          mcp: browserMcp({ url: app.url, hosts, shots, profile }),
-        });
-        appendFileSync(
-          join(dir, "log.jsonl"),
-          JSON.stringify({
-            time: new Date().toISOString(),
-            agent: "mapper",
-            model: r.model,
-            durationMs: Date.now() - began,
-            ok: r.ok,
-            usage: r.usage,
-            costUsd: r.costUsd,
-            denials: r.denials,
-            ...(r.ok ? {} : { error: r.text }),
-          }) + "\n",
+      const mcp = browserMcp({ url: app.url, hosts, shots, profile });
+      const task = `## Feature map\n\`${map}/\`, starting at \`${map}/README.md\`.\n\n## Files to check\n${checked.map((f) => `- \`${map}/${f}\``).join("\n")}`;
+      let rejected: string | undefined;
+      for (;;) {
+        const prompt = blocks(task, rejected && `## Your last report was rejected\n${rejected}`);
+        const r = await callAgent(
+          "mapper",
+          { prompt, cwd: project, permissions: allowed, mcp },
+          (call) => logTo(join(dir, "log.jsonl"), call),
+          waitHere,
         );
-        if (r.resetsAt)
-          throw new Error(`Claude usage limit. Try again after ${new Date(r.resetsAt).toLocaleString()}.`);
         if (!r.ok) throw new Error(`The mapper failed: ${tail(r.text, 1000)}`);
         const out = parseMapReport(r.text);
         if ("report" in out) return console.log(`${out.report}\n\nScreenshots: ${shots}`);
-        if (attempt === 2)
+        if (rejected)
           throw new Error(`The mapper's report was rejected twice. ${out.error}\nIt said:\n${tail(r.text)}`);
-        rejected = `\n\n## Your last report was rejected\n${out.error}`;
+        rejected = out.error;
       }
     } finally {
       await app.stop();

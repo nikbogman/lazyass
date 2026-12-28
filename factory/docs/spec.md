@@ -70,7 +70,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 - **Done:** the checks pass, a fresh Reviewer finds nothing blocking, and the Verifier, if it runs, finds nothing broken.
 - **Stuck:** 3 attempts are used up, 5 rounds are used up, or the same finding is blocking in a third review. Committed work becomes a draft pull request, so it isn't lost.
 - **Stuck without a pull request:** nothing was changed, no cause was found, the checks already failed before a bug fix, or an agent touched a forbidden file.
-- A Claude usage limit is not a failed attempt. The run waits and repeats the step after the reset.
+- A Claude usage limit is not a failed attempt. The run waits and repeats the step after the reset, and so does `map check`.
 - The limits are in `factory/recipes/*.md`. They are guesses: if most features reach them, the plans are the problem. The log has the model, usage, cost and duration of every agent run.
 
 ## The Verifier

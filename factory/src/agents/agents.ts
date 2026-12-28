@@ -6,7 +6,7 @@ import { denyRules, forbidden, offLimits } from "../git.ts";
 import { ROOT } from "../paths.ts";
 import { block, stuck, waitForLimit } from "../run/end.ts";
 import { hasScreenshots, log, type State, step, update, worktreeDir } from "../state.ts";
-import { adapter, type Level, type Mcp, type Permissions } from "./adapter.ts";
+import { adapter, type Level, type Mcp, type Permissions, type Response } from "./adapter.ts";
 import {
   checkSpec,
   type Invalid,
@@ -121,29 +121,38 @@ export const builderPermissions = (s: State): Permissions => ({
   ],
 });
 
-type Job = { prompt: string; permissions: Permissions; level?: Level; checklist?: string; mcp?: Mcp };
+type Job = {
+  prompt: string;
+  cwd: string;
+  permissions: Permissions;
+  level?: Level;
+  checklist?: string;
+  mcp?: Mcp;
+};
 
-export async function runAgent(s: State, agent: Name, { prompt, permissions, level, checklist, mcp }: Job) {
+/** Runs an agent, and writes each call down. A usage limit is no failed attempt: wait, then the same call again. */
+export async function callAgent(
+  agent: Name | "mapper",
+  { level, checklist, ...job }: Job,
+  record: (call: object) => void,
+  wait: (until: number) => Promise<void>,
+): Promise<Response> {
   const { meta, body } = markdown(`agents/${agent}.md`);
   // The Reviewer's file ends with its checklists. It is shown only the one for this job.
   const [own, ...lists] = body.split(/^(?=## Checklist: )/m);
   const request = {
+    ...job,
     agent,
     instructions: own + (checklist ? lists.find((l) => l.startsWith(`## Checklist: ${checklist}\n`))! : ""),
-    prompt,
-    cwd: worktreeDir(s.name),
     level: level ?? (meta.level as Level),
     effort: meta.effort!,
-    permissions,
-    mcp,
   };
   const run = await adapter();
   for (;;) {
     const began = Date.now();
     const r = await run(request);
-    log(s.name, {
+    record({
       agent,
-      step: step(s),
       level: request.level,
       effort: request.effort,
       model: r.model,
@@ -154,11 +163,19 @@ export async function runAgent(s: State, agent: Name, { prompt, permissions, lev
       denials: r.denials,
       ...(r.ok ? {} : { error: r.text }),
     });
-    // A usage limit is no failed attempt: wait, then the same step again.
     if (r.ok || !r.resetsAt) return r;
-    await waitForLimit(s, r.resetsAt);
+    await wait(r.resetsAt);
   }
 }
+
+/** An agent of a feature, in its worktree. */
+export const runAgent = (s: State, agent: Name, job: Omit<Job, "cwd">) =>
+  callAgent(
+    agent,
+    { ...job, cwd: worktreeDir(s.name) },
+    (call) => log(s.name, { step: step(s), ...call }),
+    (until) => waitForLimit(s, until),
+  );
 
 export const tail = (t: string, n = 6000) => (t.length > n ? "[...]\n" + t.slice(-n) : t);
 

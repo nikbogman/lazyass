@@ -147,18 +147,53 @@ describe.concurrent("the map", () => {
     await appStopped(w);
   });
 
-  test("check of an app that does not start, or at a usage limit", async () => {
-    const w = make({ map: [{ limit: 3_600_000 }] });
-    const limited = await w.cli(["map", "check"]);
-    expect([limited.code, limited.err]).toEqual([1, expect.stringContaining("Try again after")]);
+  test("check waits for a usage limit and goes on by itself", async () => {
+    // The limit in between is no attempt: the bad report gets its retry.
+    const w = make({ map: [{ limit: 500 }, "nonsense", { limit: 500 }, MAP_REPORT] });
+    const r = await w.cli(["map", "check"]);
+    expect([r.code, r.out.startsWith(MAP_REPORT.trim())]).toEqual([0, true]);
+    expect(r.err.match(/Waiting for a Claude usage limit, until .*\d/g)).toHaveLength(2);
+    const prompts = w.calls().map((c) => c.prompt);
+    expect(prompts).toHaveLength(4);
+    expect([prompts[1], prompts[3]]).toEqual([prompts[0], prompts[2]]);
     await appStopped(w);
+  });
 
+  test("Ctrl+C while check waits stops the app and removes the profile", async () => {
+    const w = make({ map: [{ limit: 3_600_000 }] });
+    // Windows can't send another process a Ctrl+C, so this one raises it itself.
+    write(w.scenario, {
+      "ctrl-c.ts": `import { existsSync } from "node:fs";
+setInterval(() => { if (existsSync(process.env.SCENARIO + "/go-c")) process.emit("SIGINT", "SIGINT"); }, 100);
+process.argv.splice(2, Infinity, "map", "check");
+await import(${JSON.stringify(join(REPO, "factory", "src", "cli.ts"))});
+`,
+    });
+    const check = Bun.spawn([process.execPath, join(w.scenario, "ctrl-c.ts")], {
+      cwd: w.project,
+      env: w.env,
+      stdio: ["ignore", "ignore", "pipe"],
+      windowsHide: true,
+    });
+    const err = check.stderr.getReader();
+    expect(new TextDecoder().decode((await err.read()).value)).toContain("Waiting for a Claude usage limit");
+    expect(running(Number(readFileSync(join(w.scenario, "app.pids"), "utf8")))).toBe(true);
+    const profile = join(stateDir(w), "browser");
+    write(profile, { Cookies: "c" });
+    w.go("c");
+    expect(await check.exited).toBe(130);
+    expect(existsSync(profile)).toBe(false);
+    await appStopped(w);
+  });
+
+  test("check of an app that does not start", async () => {
+    const w = make();
     write(w.project, { "broken-app": "" });
     const broken = await w.cli(["map", "check"]);
     expect(broken.code).toBe(1);
     for (const part of ["It ended before the app was ready.", "Error: no database", "app.log"])
       expect(broken.err).toContain(part);
-    expect(w.calls()).toHaveLength(1);
+    expect(w.calls()).toHaveLength(0);
   });
 
   test("install links every skill, and one refusal stops no other", async () => {

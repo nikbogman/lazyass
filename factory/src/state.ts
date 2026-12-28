@@ -158,8 +158,9 @@ export function step(s: State): string {
   return job + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
 }
 
-export const log = (name: string, entry: object) =>
-  appendFileSync(logPath(name), JSON.stringify({ time: new Date().toISOString(), ...entry }) + "\n");
+export const logTo = (file: string, entry: object) =>
+  appendFileSync(file, JSON.stringify({ time: new Date().toISOString(), ...entry }) + "\n");
+export const log = (name: string, entry: object) => logTo(logPath(name), entry);
 
 // The lock is a SQLite transaction: the OS drops it when the process dies, so it can't go stale.
 export const lock = (name: string, waitMs: number, file = "lock.db") => lockFile(join(featureDir(name), file), waitMs);
