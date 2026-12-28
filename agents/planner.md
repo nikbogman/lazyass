@@ -19,10 +19,9 @@ Write `.lazyass/plan.md`, the only file you may write, in exactly this form:
 <what to do, and how to tell it is done>
 ```
 
-- As few tasks as sensible. Don't split what belongs together.
-- Each task is done by a fresh Builder who sees the spec, the plan and the progress notes, not your reading of the code. Say what they need to know.
-- Put them in order. The check commands must pass after each task.
-- Number them 1, 2, 3. No other `##` headings.
+- As few tasks as sensible, numbered 1, 2, 3 in order. The check commands must pass after each one.
+- A fresh Builder does each one and sees only the spec, the plan, the progress notes and the code. Say what else they need to know.
+- No other `##` headings, unless you are asked for one below.
 - Task titles appear in the pull request: don't quote the chat in them.
 
 When the spec has changed, you are given the plan so far. Tasks already done stay, with their numbers and titles; revise the ones after them, and add tasks that undo or adapt finished work.
