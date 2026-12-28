@@ -17,7 +17,7 @@ export const REMOVALS =
   "## Remove\n- old.txt: nothing reads it. Tests: missing\n\n## Unsure\nNone\n\n## Missing tests\n- Expect feature.txt to stay as it is.\n";
 
 export const PLAN =
-  "## Files\n- feature.txt\n- part.txt\n\n## Task 1: Write the feature\nPut done in feature.txt.\n\n## Task 2: Add the second part\nWrite part.txt.\n";
+  "## Files\n- feature.txt\n- part.txt\n\n## Depends on\nNone\n\n## Task 1: Write the feature\nPut done in feature.txt.\n\n## Task 2: Add the second part\nWrite part.txt.\n";
 
 export const REPORT = "## Tried\n- Opened the list: it says done.\n\n## Already broken\nNone\n\n## Not tested\nNone\n";
 

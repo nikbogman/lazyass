@@ -107,6 +107,13 @@ export function matches(path: string, pattern: string): boolean {
     : parts.some((part) => glob.match(part));
 }
 
+/**
+ * Whether a path a plan lists covers a file: one ending in "/" covers what is below it, one with "*" is a pattern,
+ * and any other is that very file, unlike in `matches`, where "README.md" is one at any depth.
+ */
+export const covers = (entry: string, path: string) =>
+  entry === path || (entry.endsWith("/") && path.startsWith(entry)) || (entry.includes("*") && matches(path, entry));
+
 /** The same meaning as `matches`, written as permission rules for an agent. */
 export const denyRules = (patterns: string[]) =>
   patterns
@@ -160,23 +167,58 @@ async function ignored(cwd: string, paths: string[]): Promise<string[]> {
   return zlist(r.out);
 }
 
+/** Whether `commit` has all of `ancestor`. */
+export async function isAncestor(cwd: string, ancestor: string, commit: string): Promise<boolean> {
+  const r = await gitTry(cwd, ["merge-base", "--is-ancestor", ancestor, commit]);
+  if (r.code > 1) throw new Error(`git merge-base failed: ${r.err}`);
+  return r.code === 0;
+}
+
+/**
+ * The tree that merging two commits gives, without touching a worktree or an index, so no merge is ever
+ * left in progress. Conflicted files hold markers labelled with the two arguments. Needs git 2.38.
+ */
+export async function mergeTree(cwd: string, ours: string, theirs: string) {
+  const run = async (args: string[]) => {
+    const merge = ["-c", "merge.directoryRenames=false", "merge-tree", "--write-tree", "--name-only", ...args];
+    const r = await gitTry(cwd, [...merge, ours, theirs]);
+    if (r.code > 1) throw new Error(`git merge-tree failed (git 2.38 or later is needed): ${r.err.trim()}`);
+    return r;
+  };
+  const r = await run(["-z", "--no-messages"]);
+  const [tree = "", ...conflicted] = zlist(r.out).map((p) => p.trim());
+  // After the tree and the files comes an empty line, then what git says.
+  const messages = r.code === 1 ? (await run([])).out.replace(/\r\n/g, "\n").split("\n\n").slice(1).join("\n\n") : "";
+  return { tree, conflicted, messages: messages.trim() };
+}
+
+/**
+ * What the commits on the branch touched. A merge that brought in the base (a parent the base already has)
+ * counts only for how it differs from that parent: what the base itself did is not the branch's work, but
+ * what the merge changed, or set back to an older version, is. Any other merge counts against every parent.
+ */
+async function touched(s: State, wt: string): Promise<string[]> {
+  const range = `${s.baseSha}..refs/heads/${branchOf(s.name)}`;
+  const names = ["-z", "--name-only", "--no-renames"];
+  const paths = zlist(await git(wt, ["log", "--format=", ...names, "--no-merges", range]));
+  const merges = (await git(wt, ["rev-list", "--merges", "--parents", range])).split("\n").filter(Boolean);
+  for (const line of merges) {
+    const [merge = "", ...parents] = line.trim().split(" ");
+    let main: string | undefined;
+    for (const parent of parents) if (await isAncestor(wt, parent, s.baseSha)) main = parent;
+    for (const parent of main ? [main] : parents)
+      paths.push(...zlist(await git(wt, ["diff-tree", "-r", ...names, parent, merge])));
+  }
+  return paths;
+}
+
 /**
  * Paths that must never reach GitHub: anything a commit on the branch touched (not just the final diff),
  * plus uncommitted work. Returns them with the reason.
  */
 export async function forbidden(s: State): Promise<Map<string, string>> {
   const wt = worktreeDir(s.name);
-  const committed = zlist(
-    await git(wt, [
-      "log",
-      "-z",
-      "--format=",
-      "--name-only",
-      "--no-renames",
-      "-m",
-      `${s.baseSha}..refs/heads/${branchOf(s.name)}`,
-    ]),
-  );
+  const committed = await touched(s, wt);
   const own = new Set([...s.copied, ...s.setupFiles]);
   const pending = [
     ...zlist(await git(wt, ["diff", "-z", "--name-only", "--no-renames", "HEAD"])),
@@ -225,6 +267,16 @@ export async function discardNoise(s: State) {
   // A process just killed may hold a file for a moment on Windows.
   for (const p of await untracked(wt))
     if (!own.has(p)) rmSync(join(wt, p), { force: true, recursive: true, maxRetries: 10, retryDelay: 100 });
+}
+
+/** Files in the worktree that no commit has: changed, or new and neither copied, made by setup nor feature state. */
+export async function uncommitted(s: State): Promise<string[]> {
+  const wt = worktreeDir(s.name);
+  const own = new Set([...s.copied, ...s.setupFiles]);
+  return [
+    ...zlist(await git(wt, ["diff", "-z", "--name-only", "--no-renames", "HEAD"])),
+    ...(await untracked(wt)).filter((p) => !own.has(p) && !p.startsWith(".lazyass/")),
+  ];
 }
 
 /** A killed git process leaves this behind. Only call while holding the feature lock. */

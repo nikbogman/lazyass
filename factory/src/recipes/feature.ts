@@ -59,7 +59,7 @@ export async function plan(s: State) {
     await movedUpSoFar(s),
     checksPart(s),
     offLimitsPart(s),
-    visibleAsk(s, "between ## Files and ## Task 1"),
+    visibleAsk(s, "between ## Depends on and ## Task 1"),
   );
   const out = await produce(s, AGENTS.planner, prompt);
   if ("problem" in out) {
@@ -70,7 +70,7 @@ export async function plan(s: State) {
 }
 
 /** How a recipe reviews: its limits, its checklist, and what the Reviewer and the fixing Builder are told. */
-type Reviewing = {
+export type Reviewing = {
   attempts: number;
   rounds: number;
   checklist: string;
@@ -122,10 +122,21 @@ async function review(s: State, o: Reviewing) {
   save(s);
 }
 
-export async function feature(s: State, { text, tasks }: Plan) {
+export function featureReviewing({ plan }: State): Reviewing {
   const { meta } = markdown("recipes/feature.md");
-  const attempts = Number(meta.attempts);
-  const rounds = Number(meta.rounds);
+  const text = plan?.text ?? "";
+  return {
+    attempts: Number(meta.attempts),
+    rounds: Number(meta.rounds),
+    checklist: "spec",
+    forReviewer: () => `## Plan\n${text}`,
+    forBuilder: `## Plan\n${text}\n\n## Your job: fix these review findings\nAll tasks are done. A reviewer found these; fix all of them.`,
+  };
+}
+
+export async function feature(s: State, { text, tasks }: Plan) {
+  const reviewing = featureReviewing(s);
+  const { attempts } = reviewing;
   while (s.task < tasks.length) {
     const job = `## Plan\n${text}\n\n## Your task\nTask ${s.task + 1} of ${tasks.length}: ${tasks[s.task]}\nDo only this task. Earlier tasks are done; later ones are for other Builders.`;
     await buildUntilGreen(s, { attempts, job });
@@ -133,13 +144,7 @@ export async function feature(s: State, { text, tasks }: Plan) {
     if (s.task === tasks.length) s.phase = "review";
     save(s);
   }
-  await reviewLoop(s, {
-    attempts,
-    rounds,
-    checklist: "spec",
-    forReviewer: () => `## Plan\n${text}`,
-    forBuilder: `## Plan\n${text}\n\n## Your job: fix these review findings\nAll tasks are done. A reviewer found these; fix all of them.`,
-  });
+  await reviewLoop(s, reviewing);
 }
 
 /** Reviewer and Builder in turn until nothing blocking is left. */

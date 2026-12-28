@@ -12,18 +12,32 @@ import { exec } from "../process.ts";
 import { bugSections } from "../recipes/bugfix.ts";
 import { cleanupSections } from "../recipes/cleanup.ts";
 import { lastReview } from "../recipes/feature.ts";
-import { featureDir, messageOf, type State, update, worktreeDir } from "../state.ts";
+import { featureDir, messageOf, recipeOf, type State, update, worktreeDir } from "../state.ts";
 import { block } from "./end.ts";
 import { between, finish } from "./steer.ts";
+
+async function updateSection(s: State) {
+  if (!s.updated) return;
+  const { main, builder, movedApp } = s.updated;
+  const changed = !builder
+    ? "No Builder had to change anything for it."
+    : recipeOf(s) === "quick"
+      ? "A Builder had to change something for it. Quick changes are not reviewed."
+      : "A Builder had to change something for it, and it was reviewed again.";
+  const moved = movedApp && s.app?.sha === movedApp && "report" in s.app && movedApp === (await headOf(s));
+  return blocks(
+    `## Updated from ${s.base}\nMerged \`${main.slice(0, 7)}\` into this branch. Setup and the checks ran on the merged code.\n${changed}`,
+    moved && "The app was checked before the update.",
+  );
+}
 
 async function writePullRequest(s: State) {
   const file = join(featureDir(s.name), "pr.md");
   if (existsSync(file)) return file;
   const spec = checkSpec(s.spec ?? "", s.request);
   const sections = "sections" in spec ? spec.sections : {};
-  const commitList = (
-    await git(worktreeDir(s.name), ["log", "--reverse", "--format=- %s", `${s.baseSha}..HEAD`])
-  ).trim();
+  const log = ["log", "--reverse", "--no-merges", "--format=- %s", `${s.baseSha}..HEAD`];
+  const commitList = (await git(worktreeDir(s.name), log)).trim();
   // Findings from before a change of direction say nothing about the work as it is now.
   const current = s.reviews.length > (s.roundsFrom ?? 0);
   const remaining = s.blocked && current ? lastReview(s).filter((f) => f.blocking) : [];
@@ -39,6 +53,7 @@ async function writePullRequest(s: State) {
     `## Checks run\n${s.config.check.map((c) => `- \`${c}\``).join("\n")}\n${s.green ? "All passed." : "Not passing, or not finished."}`,
     s.reviews.length && `## Review\n${s.reviews.length} review round${s.reviews.length > 1 ? "s" : ""}.`,
     await appSection(s),
+    await updateSection(s),
     remaining.length && `## Remaining blocking findings\n${listFindings(remaining)}`,
     notes.length && `## Notes from review\n${listFindings(notes)}`,
     s.config.preview && `## Preview\n\`${s.config.preview}\``,

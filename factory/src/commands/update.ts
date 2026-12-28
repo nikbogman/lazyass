@@ -1,0 +1,72 @@
+// `lazyass update`: brings a finished feature with an open pull request up to date with main.
+import { baseOf, branchOf, git, gitTry, uncommitted } from "../git.ts";
+import { undoUpdate } from "../run/end.ts";
+import { pullRequest } from "../run/pull-request.ts";
+import { takePlace } from "../run/queue.ts";
+import { reasonsToUpdate } from "../run/update.ts";
+import { isWhole, lock, type State, update, worktreeDir } from "../state.ts";
+import { existing, handoverFailed, launch, queuedText, revive } from "./shared.ts";
+
+/** Why this feature's state does not allow an update, if it doesn't. */
+function notFinished(s: State): string | undefined {
+  if (s.status === "stuck" && s.updating) return; // the undo of a failed update did not finish
+  if (handoverFailed(s)) return `its handover failed. Fix the problem, then: lazyass resume ${s.name}`;
+  if (s.status === "done" || (s.status === "stuck" && s.updateFailed)) return;
+  if (s.status === "stuck" || s.status === "cancelled")
+    return `is ${s.status}: only a finished feature can be updated.`;
+  return `is ${s.status}: a run looks at main itself before its pull request.`;
+}
+
+/** Why there is nothing to update, or it can't be done without losing something. */
+async function refusal(s: State): Promise<string | undefined> {
+  const early = notFinished(s);
+  if (early) return early;
+  if (!isWhole(s.name)) return "its worktree is gone.";
+  if (!s.prUrl) return "it has no pull request.";
+  const { state } = await pullRequest(s.project, s.prUrl);
+  if (state !== "OPEN") return `its pull request is ${state === "MERGED" ? "merged" : "closed"}.`;
+
+  const wt = worktreeDir(s.name);
+  const branch = branchOf(s.name);
+  // The merge resets what is checked out.
+  if ((await gitTry(wt, ["symbolic-ref", "-q", "--short", "HEAD"])).out.trim() !== branch)
+    return `its worktree does not have ${branch} checked out: ${wt}`;
+  if (s.status === "stuck" && s.updating) {
+    const { reason } = s;
+    await undoUpdate(s);
+    update(s, { status: "stuck", reason, blocked: reason, updateFailed: true, phase: "handover" });
+  }
+  const files = await uncommitted(s);
+  if (files.length)
+    return `uncommitted files in ${wt}: ${files.slice(0, 3).join(", ")}${files.length > 3 ? ", ..." : ""}`;
+
+  const main = await baseOf(s.project);
+  await git(wt, ["fetch", "--quiet", "origin", `refs/heads/${branch}`]);
+  if ((await git(wt, ["rev-list", "--count", "HEAD..FETCH_HEAD"])).trim() !== "0")
+    return `${branch} on GitHub has commits that the local branch lacks.`;
+  const reasons = await reasonsToUpdate(s, main.baseSha);
+  if (!reasons) return "main has not moved.";
+  if (!reasons.length) return "nothing in it matters to this feature.";
+}
+
+export async function updateFeature(args: string[]) {
+  const { name } = existing(args[0]);
+  revive(name);
+  // Looked at first without the lock: a run holds it.
+  const early = notFinished(existing(name));
+  if (early) return console.log(`[${name}] ${early}`);
+  const held = lock(name, 3000);
+  if (!held) throw new Error(`[${name}] is busy with another lazyass command. Try again in a moment.`);
+  let got: "running" | "queued";
+  try {
+    const s = existing(name);
+    const why = await refusal(s);
+    if (why) return console.log(`[${name}] ${why}`);
+    update(s, { onlyUpdate: true, phase: "update" });
+    got = takePlace(s);
+  } finally {
+    held.close();
+  }
+  launch(name);
+  console.log(got === "running" ? `[${name}] updating from main.` : `[${name}] queued: ${queuedText()}`);
+}

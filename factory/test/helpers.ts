@@ -102,6 +102,14 @@ if (!(await f.exists()) || (await f.text()) !== "done") { console.log("CHECK SAY
   return (made = root);
 }
 
+/** Commits files to `main` in the project and pushes, as somebody else's merged work would. */
+export function commitToMain(project: string, files: Record<string, string>, message = "move main") {
+  write(project, files);
+  sh(project, "git", "add", "-A", "-f", "--", ...Object.keys(files));
+  sh(project, "git", "commit", "-q", "-m", message);
+  sh(project, "git", "push", "-q", "origin", "main");
+}
+
 /** A project with a bare origin, a LAZYASS_HOME, a scripted fake and a stub gh, all in one temp folder. */
 export function world(o: { scenario?: object; config?: object; files?: Record<string, string> } = {}) {
   const root = mkdtempSync(join(tmpdir(), "la-test-"));

@@ -16,9 +16,9 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 | Agent | Job | Writes | Level | Effort |
 |---|---|---|---|---|
 | **Dispatcher** | Writes the spec, picks the recipe, handles later messages | Spec, replies | strong | high |
-| **Planner** | Checks the spec against the code and splits it into tasks | Plan | strong | high |
+| **Planner** | Checks the spec against the code, splits it into tasks and names the files the work [depends on](#updating-from-main) | Plan | strong | high |
 | **Explorer** | Finds the cause of a bug, or lists what a cleanup can remove | Cause, or the list | standard | medium |
-| **Builder** | Does one task or fix, runs the checks, commits | Code, progress; on `quick`, a report that the work is [too big](#recipes) | standard, `strong` for retries and review fixes | medium |
+| **Builder** | Does one task or fix, runs the checks, commits | Code, progress; on `quick`, a report that the work is [too big](#recipes) | standard, `strong` for retries, review fixes and [updating from main](#updating-from-main) | medium |
 | **Reviewer** | Compares the diff with the spec, using a checklist | Findings | strong | high |
 | **Verifier** | Tries the change in the running app | Findings, screenshots | standard | medium |
 | **Mapper** | Compares the feature map with the app, for `lazyass map check` | A report | standard | medium |
@@ -63,6 +63,24 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 - A Claude usage limit is not a failed attempt. The run waits and repeats the step after the reset, and so does `map check`.
 - The limits are in `factory/recipes/*.md`. They are guesses: if most features reach them, the plans are the problem. The log has the model, usage, cost and duration of every agent run.
 
+### Updating from main
+
+A run looks once at `main`, the default branch of `origin`, freshly fetched: after its work is done and before it opens the pull request, in every recipe. Work that is stuck is not updated. Updating only when it matters is an idea from [pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT).
+
+Nothing watches `main` after the run has ended. `lazyass update <name>` updates a finished feature whose pull request is open, in the same way, through the [queue](#commands):
+
+- **It changes nothing, and says why,** if no update is needed, the pull request is merged or closed, the worktree is gone, has another branch checked out or uncommitted files, the branch on GitHub has commits the local one lacks, or the feature is neither finished nor stuck only because of a failed update.
+- **The pull request** gets the new commits without a force push, and its title and text are brought up to date. One that was a draft because an update failed leaves draft.
+- **If it is merged or closed meanwhile,** the update is undone and nothing is pushed.
+- **A failed update** leaves an open pull request as it was. The feature is stuck with the reason, and `update` can try again.
+
+- **When it matters:** merging would conflict, both sides changed the same file, or `main` changed a file that the plan lists under `## Depends on`. A recipe without a Planner uses only the first two. Otherwise the pull request is opened as before.
+- **Merge, not rebase,** so nothing is ever force-pushed. Afterwards the diff for the Reviewer, the commits in the pull request and the check for forbidden files cover only the feature's own work. What `main` itself did to off-limits files doesn't block it.
+- **What is checked again:** `setup` and the checks run on the merged code. A clean merge that passes starts no agent. A Builder resolves conflicts, or repairs checks that fail after the merge, with the usual 3 attempts. If a Builder had to change something there is one more review, with fresh rounds, except in `quick`. After a clean merge without changes the app is not checked again, and the pull request says that the check was made before the update.
+- **No marked or half-merged commit is pushed.** A resolved merge is one merge commit.
+- **Failure:** the branch goes back to the commit before the update and the feature is stuck with the reason. Its work becomes a draft pull request without the update. If undoing it fails too, the feature is stuck and `resume` goes on with the update. A change of direction or `cancel` undoes a running update too.
+- **If `main` can't be fetched,** the handover has failed, and `resume` looks again.
+
 ## The Verifier
 
 Config, the start script, the browser's protection and the upkeep of the map are in [app-checks.md](app-checks.md).
@@ -80,13 +98,14 @@ Config, the start script, the browser's protection and the upkeep of the map are
 | Command | Does |
 |---|---|
 | `start` | Checks that a pull request will be possible (`origin`, `gh` logged in), creates the branch and worktree and starts the run, or queues it |
-| `status` | One line per feature, or details of one, with its chosen level, if any, and the number, time and cost at API prices of its agent runs. `--wait` returns when the run ends, also the run of a queued feature |
+| `status` | One line per feature, or details of one, with its chosen level, if any, and the number, time and cost at API prices of its agent runs. Warns when unfinished features [touch the same files](#commands). `--wait` returns when the run ends, also the run of a queued feature |
 | `steer` | Passes a message to a feature. The Dispatcher decides whether it is a question, an answer or a change. An answer starts the run again, or queues it |
 | `pause` | Stops after the current task or step. `--now` stops at once. A queued feature is paused at once |
 | `resume` | Continues a feature that is paused, whose run was killed, or whose handover failed, or queues it. A queued one keeps its position |
 | `cancel` | Stops at once, commits unfinished work to the branch, closes an open pull request and removes the worktree. Keeps the branch |
+| `update` | [Updates a finished feature from `main`](#updating-from-main) and pushes to its open pull request, or queues it. Says why if it does nothing |
 | `clean` | For every finished feature whose pull request is merged: removes the worktree and the local branch, and keeps the status, log and feature state. Skips a feature with a live run, uncommitted files, edited copied files or commits that are not in the pull request. Other git-ignored files go without a warning |
-| `run` | Internal: waits for a place, then runs a feature to its end. `start`, `resume` and `steer` start it in the background, and so does a command that [brings back](#commands) a queued feature |
+| `run` | Internal: waits for a place, then runs a feature to its end. `start`, `resume`, `steer` and `update` start it in the background, and so does a command that [brings back](#commands) a queued feature |
 | `map`, `map check` | Compares the feature map with the code, or with the running app |
 | `install` | Links the skills into Claude Code |
 
@@ -95,11 +114,12 @@ Config, the start script, the browser's protection and the upkeep of the map are
 - **The number can be set** with `features = 5` in `config.toml` in `LAZYASS_HOME` (`~/.lazyass`): a whole number of 1 or more. A missing or empty file, or one without `features`, means 3. The file is read each time a place is given out, also by features already queued. Running features carry on; with a lower number, no new one starts until enough have ended.
 - **A wrong `config.toml`** (invalid TOML, an unknown key or a wrong value) never falls back to 3. `start`, `resume` and an answer by `steer` are refused before they change anything. Queued features keep their position and wait until the file is right; `status` shows what is wrong, and `pause` and `cancel` work.
 - **Only a live run holds a place,** also while it sleeps for a usage limit or is still pausing after its task. Done, stuck, paused, a question, cancelled or killed frees it.
-- **`start`, `resume` and an answer by `steer` go through the queue.** A resumed feature joins at the end. `start` still makes the branch and worktree at once, so its errors show at once; no agent, `setup` or check runs while a feature is queued.
-- **Each queued feature has a waiting process,** which becomes its run. There is no daemon. If that process is gone, say after a reboot, the next `start`, `status`, `pause`, `resume`, `cancel` or `clean` brings it back, in the same position and with that command's environment.
+- **`start`, `resume`, `update` and an answer by `steer` go through the queue.** A resumed or updated feature joins at the end. `start` still makes the branch and worktree at once, so its errors show at once; no agent, `setup` or check runs while a feature is queued.
+- **Each queued feature has a waiting process,** which becomes its run. There is no daemon. If that process is gone, say after a reboot, the next `start`, `status`, `pause`, `resume`, `cancel`, `update` or `clean` brings it back, in the same position and with that command's environment.
 - **Messages are read between two steps,** never in the middle of an agent. On a paused feature they wait for `resume`, on a queued one until it runs.
 - **A change of direction** gives a new spec. In `feature`, finished tasks stay and the Planner revises the rest. A bugfix whose cause was already found, or a cleanup whose list was made, continues as a `feature`. Attempts and rounds start again.
 - **Features don't share files:** each has its own branch and worktree, from the freshly fetched default branch of `origin`.
+- **Overlapping features get a warning.** `status` compares the features of one project that are running, queued, paused or waiting for an answer: the files their plans list under `## Files`, and those their branches have changed in commits. It names the other feature and the shared files, and suggests pausing one until the other is merged. It is only advice: nothing stops or waits by itself.
 - **A finished or stuck feature can't be steered.** Start a new one.
 
 ## Permissions

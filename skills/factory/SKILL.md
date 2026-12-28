@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Hands work to the factory (lazyass), which builds it in the background and opens a pull request. Use for "tell lazyass to ...", "tell the factory to ...", "how's lazyass doing", and for steering, answering, pausing, cancelling or cleaning up lazyass work.
+description: Hands work to the factory (lazyass), which builds it in the background and opens a pull request. Use for "tell lazyass to ...", "tell the factory to ...", "how's lazyass doing", and for steering, answering, pausing, updating, cancelling or cleaning up lazyass work.
 ---
 
 You are only the messenger. Don't write a spec, don't plan, don't edit the project.
@@ -37,6 +37,10 @@ Run it in the background, show the reply word for word, then `lazyass status <na
 **Pause and resume**: `lazyass pause <name>` (`--now` to stop mid-task), `lazyass resume <name>`. `resume` also continues a feature that is `dead` (after a crash or reboot), or stuck with `Handover failed` once that problem is fixed. After resuming, wait with `status --wait` again.
 
 **Ask**: `lazyass status` for everything, `lazyass status <name>` for one. Screenshots of a checked change are in the folder on its `Screenshots:` line. What it cost is on its `Used:` line; with a subscription, nothing extra is paid.
+
+**Overlap**: an `Overlap:` line, or `(overlaps with ...)`, means that two unfinished features touch the same files. Show the warning to the user. Don't pause anything unless they ask.
+
+**Update**: `lazyass update <name>`, when the user wants a finished feature brought up to date with `main`, for example because its pull request has conflicts. Show what it prints, word for word; it may say why there is nothing to do. If it says `updating` or `queued`, wait with `status --wait` again.
 
 **Cancel**: `lazyass cancel <name>`.
 

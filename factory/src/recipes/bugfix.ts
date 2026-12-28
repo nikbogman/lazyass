@@ -15,7 +15,7 @@ import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
 import { type Cause, type FailingTest, save, type State, update } from "../state.ts";
 import { buildUntilGreen, checkUntouched, runBuilder, runChecks } from "./build.ts";
-import { reviewLoop } from "./feature.ts";
+import { type Reviewing, reviewLoop } from "./feature.ts";
 
 async function findCause(s: State): Promise<Cause> {
   await between(s);
@@ -65,23 +65,21 @@ const testChanges = async (s: State) => (s.test ? changesSince(s, s.test.sha, s.
 
 const testFiles = (test: FailingTest) => test.files.map((f) => `\`${f}\``).join(", ");
 
-export async function bugfix(s: State) {
-  const { meta } = markdown("recipes/bugfix.md");
-  const attempts = Number(meta.attempts);
-  const { text, noTest } = s.cause ?? (await findCause(s));
-  const cause = `## Cause\n${text}`;
-  if (!noTest && !s.test) await failingTest(s, attempts, cause);
+/** The cause, and what is known about its test, as the agents are told. */
+function known(s: State) {
+  const cause = `## Cause\n${s.cause?.text ?? ""}`;
   // The check output stays between local agents: it may print secrets.
   const test = s.test
     ? `A test that shows the bug is committed, in ${testFiles(s.test)}. Don't weaken or delete it. When it was written the checks failed like this (don't copy this into your notes):\n${s.test.output}`
-    : `There is no automated test: ${noTest}`;
-  if (!s.task) {
-    const job = `${cause}\n\n## Your job: fix the bug\nFix the cause where every place that shares it goes through, not the symptom.\n${test}`;
-    await buildUntilGreen(s, { attempts, job, mustChange: true });
-    update(s, { task: 1, phase: "review" });
-  }
-  await reviewLoop(s, {
-    attempts,
+    : `There is no automated test: ${s.cause?.noTest}`;
+  return { cause, test };
+}
+
+export function bugfixReviewing(s: State): Reviewing {
+  const { meta } = markdown("recipes/bugfix.md");
+  const { cause, test } = known(s);
+  return {
+    attempts: Number(meta.attempts),
     rounds: Number(meta.rounds),
     checklist: "behaviour",
     forReviewer: async () => {
@@ -94,7 +92,20 @@ export async function bugfix(s: State) {
       );
     },
     forBuilder: `${cause}\n\n${test}\n\n## Your job: fix these review findings\nThe bug is fixed and the checks pass. A reviewer found these; fix all of them.`,
-  });
+  };
+}
+
+export async function bugfix(s: State) {
+  const attempts = Number(markdown("recipes/bugfix.md").meta.attempts);
+  const { noTest } = s.cause ?? (await findCause(s));
+  if (!noTest && !s.test) await failingTest(s, attempts, known(s).cause);
+  if (!s.task) {
+    const { cause, test } = known(s);
+    const job = `${cause}\n\n## Your job: fix the bug\nFix the cause where every place that shares it goes through, not the symptom.\n${test}`;
+    await buildUntilGreen(s, { attempts, job, mustChange: true });
+    update(s, { task: 1, phase: "review" });
+  }
+  await reviewLoop(s, bugfixReviewing(s));
 }
 
 /** For the pull request. Never the check output. */

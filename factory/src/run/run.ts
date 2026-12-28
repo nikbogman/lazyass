@@ -1,46 +1,21 @@
 // `lazyass run`: takes a feature from where it is to its end.
-import { cpSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { rmSync } from "node:fs";
 
 import { AGENTS, chosenRecipe, markdown, produce, stateFile } from "../agents/agents.ts";
 import { blocks, contextPart, offLimitsPart, requestPart, said } from "../agents/prompt.ts";
-import { clearIndexLock, commitAll, discardNoise, git, untracked, zlist } from "../git.ts";
+import { clearIndexLock, commitAll, discardNoise } from "../git.ts";
 import { bugfix } from "../recipes/bugfix.ts";
-import { buildUntilGreen, commands } from "../recipes/build.ts";
+import { buildUntilGreen } from "../recipes/build.ts";
 import { cleanup } from "../recipes/cleanup.ts";
 import { feature, plan } from "../recipes/feature.ts";
-import { isWhole, leftNoise, load, lock, messageOf, RECIPES, save, type State, update, worktreeDir } from "../state.ts";
-import { block, steered, stuck } from "./end.ts";
+import { isWhole, leftNoise, load, lock, messageOf, RECIPES, type State, update, worktreeDir } from "../state.ts";
+import { block, steered } from "./end.ts";
 import { handover } from "./handover.ts";
 import { pauseFile, pending } from "./mail.ts";
 import { enter, seemsFree } from "./queue.ts";
+import { setUp } from "./setup.ts";
 import { ask, between } from "./steer.ts";
-
-async function copyFiles(s: State) {
-  const wt = worktreeDir(s.name);
-  const tracked = new Set(zlist(await git(wt, ["ls-files", "-z"])));
-  const root = realpathSync(s.project);
-  const copied = new Set(s.copied);
-  for (const pattern of s.config.copy) {
-    const found = [...new Bun.Glob(pattern).scanSync({ cwd: s.project, dot: true, onlyFiles: false })];
-    for (const match of found) {
-      const isDir = lstatSync(join(s.project, match)).isDirectory();
-      const files = isDir
-        ? [...new Bun.Glob("**").scanSync({ cwd: join(s.project, match), dot: true })].map((f) => join(match, f))
-        : [match];
-      for (const file of files) {
-        const path = file.split(sep).join("/");
-        if (tracked.has(path)) continue; // the worktree has the committed version already
-        const real = realpathSync(join(s.project, file));
-        if (relative(root, real).startsWith("..")) throw new Error(`copy: ${path} points outside the project.`);
-        mkdirSync(dirname(join(wt, file)), { recursive: true });
-        cpSync(real, join(wt, file));
-        copied.add(path);
-      }
-    }
-  }
-  s.copied = [...copied];
-}
+import { endFailedUpdate, updateFromMain } from "./update.ts";
 
 /** Writes the spec and picks the recipe. */
 async function dispatch(s: State) {
@@ -66,22 +41,6 @@ async function dispatch(s: State) {
   update(s, { spec: out.spec, recipe: out.recipe, why: out.why });
 }
 
-/** Brings the worktree up: copied files and `setup`. */
-async function setUp(s: State) {
-  const wt = worktreeDir(s.name);
-  update(s, { phase: "setup" });
-  await copyFiles(s);
-  save(s);
-  const broken = await commands(s, s.config.setup);
-  if (broken) {
-    s.green = false;
-    await stuck(s, `Setup failed. ${broken}`);
-  }
-  await git(wt, ["reset", "--quiet", "--hard", "HEAD"]); // e.g. a lockfile rewritten by the install
-  const copied = new Set(s.copied);
-  s.setupFiles = [...new Set([...s.setupFiles, ...(await untracked(wt)).filter((p) => !copied.has(p))])];
-}
-
 async function quick(s: State) {
   const attempts = Number(markdown("recipes/quick.md").meta.attempts);
   // A chosen quick stays one: the user asked for less.
@@ -91,11 +50,17 @@ async function quick(s: State) {
 async function recipe(s: State) {
   await clearIndexLock(worktreeDir(s.name));
   if (s.question) await between(s); // the answer comes first
-  if (s.phase === "handover") return handover(s);
+  // A failed `lazyass update` publishes nothing, also if it was killed before it could say so.
+  if (s.phase === "handover") return s.onlyUpdate && s.updateFailed ? endFailedUpdate(s) : handover(s);
   // Resuming: keep a killed Builder's work, drop a killed setup's or check's leftovers.
   if (leftNoise(s)) await discardNoise(s);
   else if (s.phase === "build") await commitAll(s, "Unfinished work from an interrupted run");
 
+  // The work is done: only the merge of main and the handover are left.
+  if (s.updating || s.phase === "update") {
+    await updateFromMain(s);
+    return handover(s);
+  }
   // Twice round if the Planner sends the spec back.
   while (!s.spec || (s.recipe === "feature" && (!s.plan || s.replan))) {
     if (!s.spec) await dispatch(s);
@@ -105,7 +70,8 @@ async function recipe(s: State) {
   // Only a feature has a plan, and by now it has one.
   const steps = s.recipe === "bugfix" ? bugfix : s.recipe === "cleanup" ? cleanup : quick;
   await (s.plan ? feature(s, s.plan) : steps(s));
-  update(s, { phase: "handover" });
+  update(s, { phase: "update" });
+  await updateFromMain(s);
   await handover(s);
 }
 
@@ -141,7 +107,7 @@ export async function run(name: string) {
         if (!s) throw new Error(`[${name}] no such feature.`);
         const answered = s.status === "waiting" && pending(s).length > 0;
         const wanted = s.status === "running" || s.status === "queued" || answered;
-        if (!(wanted || (s.status === "stuck" && s.phase === "handover"))) return;
+        if (!(wanted || (s.status === "stuck" && (s.phase === "handover" || s.phase === "update")))) return;
         if (s.status === "stuck") rmSync(pauseFile(name), { force: true }); // left over from before it got stuck
         if (!isWhole(name)) {
           const reason = `Its worktree is incomplete: a cancel did not finish. Close what uses ${worktreeDir(name)}, then: lazyass cancel ${name}`;

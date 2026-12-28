@@ -6,7 +6,7 @@ You can use the commands below, or say "tell the factory to ..." in an agent ses
 
 ## Setup
 
-You need git, [Bun](https://bun.sh) 1.5+, and `claude` and `gh`, both logged in.
+You need git 2.38+, [Bun](https://bun.sh) 1.5+, and `claude` and `gh`, both logged in.
 
 ```sh
 git clone https://github.com/nikbogman/lazyass.git
@@ -39,7 +39,11 @@ The Dispatcher picks one:
 - **cleanup**: an Explorer lists what to remove, a Builder adds missing tests and then removes it, and a Reviewer checks that behaviour didn't change. For what is unused.
 - **feature**: a Planner splits the work into tasks, a fresh Builder does each, then a Reviewer and a Builder go back and forth until nothing blocking is left.
 
-Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft. The design is in [docs/spec.md](docs/spec.md), and what isn't built yet in [docs/ideas.md](docs/ideas.md).
+Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft.
+
+If `main` has moved in a way that matters by then, lazyass merges it into the branch first and runs `setup` and the checks again. The pull request says that it was updated, and whether a Builder had to change something for it.
+
+The design is in [docs/spec.md](docs/spec.md), and what isn't built yet in [docs/ideas.md](docs/ideas.md).
 
 ## Connect a project
 
@@ -75,6 +79,7 @@ lazyass steer sort-by-rating --wait use stars instead   # a change, an answer or
 lazyass pause sort-by-rating                            # after this task; --now stops at once
 lazyass resume sort-by-rating                           # also after a crash, reboot or failed handover; may queue
 lazyass cancel sort-by-rating
+lazyass update sort-by-rating                          # merge a moved main into a finished feature; may queue
 lazyass clean                                          # remove the worktrees of merged features
 lazyass map                                            # how far the feature map is behind the code
 lazyass map check home.md                              # compare the map with the running app
@@ -95,6 +100,10 @@ Another one is `queued`: it starts by itself, first come, first served, when a r
 `--project` is a path or the name of a folder next to lazyass. `-` as the request reads it from stdin.
 
 `--level` sets a minimum for one feature: an agent that needs a higher level keeps it, so `standard` never weakens one. It wins over the project's `level`, also when it is lower. With neither, each agent has its usual level. It can't be changed once the feature has started.
+
+When two unfinished features of one project touch the same files, `lazyass status` marks both, and `lazyass status <name>` names the other one and the shared files. Better run them one after the other: pause one until the other is merged. It is only a warning, so nothing stops by itself.
+
+Nothing watches `main` after a feature is finished. If its pull request is still open and `main` has moved, `lazyass update <name>` merges it in when that matters, pushes without force and brings the text up to date. Otherwise it changes nothing and says why. [More about updating](docs/spec.md#updating-from-main).
 
 `lazyass status <name>` also shows what the agents used: their number, their own working time without waiting, and the cost at API prices. With a Claude subscription you pay nothing extra.
 

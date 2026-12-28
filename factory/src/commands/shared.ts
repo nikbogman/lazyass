@@ -14,6 +14,7 @@ lazyass steer <name> [--wait] <words | ->
 lazyass pause <name> [--now]
 lazyass resume <name>
 lazyass cancel <name>
+lazyass update <name>
 lazyass clean
 lazyass map [--project <name|path>]
 lazyass map check [--project <name|path>] [file.md ...]
@@ -124,7 +125,8 @@ export async function takeLock(name: string) {
 }
 
 /** The work is done, but its pull request could not be made. One that did get a draft has `blocked` as its reason. */
-export const handoverFailed = (s: State) => s.status === "stuck" && s.phase === "handover" && s.reason !== s.blocked;
+export const handoverFailed = (s: State) =>
+  s.status === "stuck" && (s.phase === "handover" || s.phase === "update") && s.reason !== s.blocked;
 
 /** What a queued feature waits for. Never throws: with a wrong config.toml it says what is wrong. */
 export function queuedText() {

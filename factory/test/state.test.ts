@@ -3,7 +3,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { cleanup, world, write } from "./helpers.ts";
+import { cleanup, commitToMain, sh, world, write } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
 afterAll(cleanup);
@@ -56,6 +56,21 @@ describe.concurrent("old state files", () => {
     expect(await out(w, "status", "feat", "--wait")).toStartWith("[feat] done");
     expect(w.calls().map((c) => c.agent)).toEqual(["dispatcher", "planner", "builder", "builder", "reviewer"]);
     expect(w.calls()[3].prompt).toContain("Task 2 of 2");
+  });
+
+  test("a paused one is updated from main when it goes on", async () => {
+    const task1 = { write: { "feature.txt": "done" }, commit: true };
+    const w = world({ scenario: { dispatch: ["feature"], build: [{ ...task1, gate: "a" }, task1, task1] } });
+    await w.cli(["start", "--name", "feat", REQUEST]);
+    await w.atGate("a");
+    await out(w, "pause", "feat");
+    w.go("a");
+    await out(w, "status", "feat", "--wait");
+    swap(w, OLD.paused);
+    commitToMain(w.project, { "feature.txt": "from main" });
+    await out(w, "resume", "feat");
+    expect(await out(w, "status", "feat", "--wait")).toStartWith("[feat] done");
+    expect(sh(w.origin, "git", "log", "--merges", "--format=%s", "lazyass/feat")).toBe("Merge main into lazyass/feat");
   });
 
   test("a paused one can be resumed into the queue", async () => {
