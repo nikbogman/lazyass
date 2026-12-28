@@ -1,3 +1,5 @@
+<img src=".github/logo.svg" alt="A purple factory, half melted and asleep" width="140">
+
 # lazyass
 
 Coding agents such as Claude Code can write most of a change, but someone still has to explain the work, split it up, check the result and ask for fixes. lazyass takes over much of that routine, so that you mostly decide what to build and what to merge.

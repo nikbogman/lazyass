@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="6 16 88 76" role="img" aria-label="lazyass">
+  <path fill="#A98BE0" d="M16 88C6 86 7 74 11 66C14 59 15 53 15 46C15 36 13 24 20 19C27 15 34 20 34 29C34 36 33 42 37 45C42 48 47 40 54 38C60 37 58 47 62 48C67 48 71 40 78 40C86 40 85 52 87 60C89 69 96 76 91 84C87 91 76 88 66 89C50 91 30 91 16 88Z"/>
+  <g fill="#0B0C0E">
+    <rect x="36" y="63" width="11" height="4.6" rx="2.3"/>
+    <rect x="54" y="63" width="11" height="4.6" rx="2.3"/>
+  </g>
+</svg>
