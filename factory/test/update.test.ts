@@ -248,6 +248,19 @@ describe.concurrent("an interrupted update", () => {
     expect(of(w, "reviewer")).toHaveLength(2);
   });
 
+  test("cancelled while paused in an update: the branch has no half-made merge", async () => {
+    const w = world({ scenario: { ...reviewed, build: [done, held({ "part.txt": "x" }), { ...done, gate: "r" }] } });
+    await moveMain(w, both);
+    await w.atGate("r");
+    await out(w, "pause", "feat");
+    w.go("r");
+    expect(await wait(w)).toStartWith("[feat] paused by you, at: updating from main");
+    expect(await out(w, "cancel", "feat")).toStartWith("[feat] cancelled.");
+    const branch = (...args: string[]) => sh(w.project, "git", ...args, "lazyass/feat");
+    expect(branch("log", "--merges", "--format=%s")).toBe("");
+    expect(branch("log", "-p", "--diff-merges=separate")).not.toContain("<<<<<<<");
+  });
+
   test("killed while a Builder resolves", async () => {
     const half = { write: { "feature.txt": "half" }, hang: true };
     const w = world({ scenario: { build: [held(), half] } });
