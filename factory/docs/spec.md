@@ -48,7 +48,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 - The Planner can send the spec back once, if it doesn't match the user's words or the code.
 - The Reviewer also sees the user's words, so a tidy spec for the wrong thing is caught.
 - Work starts without approval, with its assumptions in the spec and the pull request. The Dispatcher asks first only when a wrong guess would be costly (deleting data, changing a schema, spending money, touching secrets, two really different meanings), or when the request needs a change to something off limits. Each question has a recommended answer.
-- Waiting for an answer ends the run. The answer starts it again, so nothing sits open.
+- Waiting for an answer ends the run. The answer starts it again, or [queues](#commands) it, so nothing sits open.
 
 ## The loop
 
@@ -76,22 +76,25 @@ Config, the start script, the browser's protection and the upkeep of the map are
 
 | Command | Does |
 |---|---|
-| `start` | Checks that a pull request will be possible (`origin`, `gh` logged in), creates the branch and worktree and starts the run |
-| `status` | One line per feature, or details of one, with its chosen level, if any, and the number, time and cost at API prices of its agent runs. `--wait` returns when the run ends |
-| `steer` | Passes a message to a feature. The Dispatcher decides whether it is a question, an answer or a change |
-| `pause` | Stops after the current task or step. `--now` stops at once |
-| `resume` | Continues a feature that is paused, whose run was killed, or whose handover failed |
+| `start` | Checks that a pull request will be possible (`origin`, `gh` logged in), creates the branch and worktree and starts the run, or queues it |
+| `status` | One line per feature, or details of one, with its chosen level, if any, and the number, time and cost at API prices of its agent runs. `--wait` returns when the run ends, also the run of a queued feature |
+| `steer` | Passes a message to a feature. The Dispatcher decides whether it is a question, an answer or a change. An answer starts the run again, or queues it |
+| `pause` | Stops after the current task or step. `--now` stops at once. A queued feature is paused at once |
+| `resume` | Continues a feature that is paused, whose run was killed, or whose handover failed, or queues it. A queued one keeps its position |
 | `cancel` | Stops at once, commits unfinished work to the branch, closes an open pull request and removes the worktree. Keeps the branch |
 | `clean` | For every finished feature whose pull request is merged: removes the worktree and the local branch, and keeps the status, log and feature state. Skips a feature with a live run, uncommitted files, edited copied files or commits that are not in the pull request. Other git-ignored files go without a warning |
-| `run` | Internal: runs a feature to its end. `start`, `resume` and `steer` start it in the background |
+| `run` | Internal: waits for a place, then runs a feature to its end. `start`, `resume` and `steer` start it in the background, and so does a command that [brings back](#commands) a queued feature |
 | `map`, `map check` | Compares the feature map with the code, or with the running app |
 | `install` | Links the skills into Claude Code |
 
 - **Each run is its own process** and survives the session that started it. A lock allows one run per feature.
-- **Messages are read between two steps,** never in the middle of an agent. On a paused feature they wait for `resume`.
+- **At most 3 features run** on a machine, across all projects (all under one `LAZYASS_HOME`). The rest are `queued` and start by themselves, first come, first served. The 3 is a guess that has not been measured against usage limits. `map check` doesn't count.
+- **Only a live run holds a place,** also while it sleeps for a usage limit or is still pausing after its task. Done, stuck, paused, a question, cancelled or killed frees it.
+- **`start`, `resume` and an answer by `steer` go through the queue.** A resumed feature joins at the end. `start` still makes the branch and worktree at once, so its errors show at once; no agent, `setup` or check runs while a feature is queued.
+- **Each queued feature has a waiting process,** which becomes its run. There is no daemon. If that process is gone, say after a reboot, the next `start`, `status`, `pause`, `resume`, `cancel` or `clean` brings it back, in the same position and with that command's environment.
+- **Messages are read between two steps,** never in the middle of an agent. On a paused feature they wait for `resume`, on a queued one until it runs.
 - **A change of direction** gives a new spec. In `feature`, finished tasks stay and the Planner revises the rest. A bugfix whose cause was already found continues as a `feature`. Attempts and rounds start again.
-- **Features don't share files:** each has its own branch and worktree, from the freshly fetched default branch of `origin`. There is no limit on how many run at once.
-- **A finished or stuck feature can't be steered.** Start a new one.
+- **Features don't share files:** each has its own branch and worktree, from the freshly fetched default branch of `origin`.- **A finished or stuck feature can't be steered.** Start a new one.
 
 ## Permissions
 
