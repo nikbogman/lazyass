@@ -74,6 +74,7 @@ Only `check` is required.
 lazyass start --name sort-by-rating --project my-app add sorting by rating
 lazyass start --recipe feature add a settings page   # choose the recipe yourself
 lazyass start --level max rewrite the importer       # the strongest model for this one
+lazyass start --from sort-by-rating add a star filter  # builds on a feature that isn't merged yet
 lazyass status
 lazyass status sort-by-rating --wait
 lazyass steer sort-by-rating --wait use stars instead   # a change, an answer or a question
@@ -102,6 +103,8 @@ Another one is `queued`: it starts by itself, first come, first served, when a r
 
 `--level` sets a minimum for one feature: an agent that needs a higher level keeps it, so `standard` never weakens one. It wins over the project's `level`, also when it is lower. With neither, each agent has its usual level. It can't be changed once the feature has started.
 
+`--from <name>` starts a feature from the branch of another one that isn't merged yet. Its pull request shows only its own work and goes to that branch, or to `main` once the other is merged. Merge the other one first. `lazyass status <name>` shows which feature it builds on. [More about building on another feature](docs/spec.md#building-on-another-feature).
+
 When two unfinished features of one project touch the same files, `lazyass status` marks both, and `lazyass status <name>` names the other one and the shared files. Better run them one after the other: pause one until the other is merged. It is only a warning, so nothing stops by itself.
 
 Nothing watches `main` after a feature is finished. If its pull request is still open and `main` has moved, `lazyass update <name>` merges it in when that matters, pushes without force and brings the text up to date. Otherwise it changes nothing and says why. [More about updating](docs/spec.md#updating-from-main).
@@ -122,7 +125,7 @@ Agents get an allowlist, and nothing is pushed if a commit touches off-limits, g
 
 Copied files are never committed. In `copy` and `offLimits`, a pattern without `/` matches at any depth.
 
-The request, your later messages, chat context and feature state stay on your machine. Only code commits are pushed. The pull request text quotes the spec's goal and assumptions, the task titles, the cause of a bug or what a cleanup listed, the review findings, the Builders' notes and what the Verifier tried.
+The request, your later messages, chat context and feature state stay on your machine. Only code commits are pushed. The pull request text quotes the spec's goal and assumptions, the task titles, the cause of a bug or what a cleanup listed, the review findings, the Builders' notes and what the Verifier tried. With `--from`, it also names the feature it builds on.
 
 ## Working on the code
 
