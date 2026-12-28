@@ -5,6 +5,10 @@ const dir = process.env.SCENARIO!;
 const args = process.argv.slice(2);
 // Not recorded: every start asks. "gh-auth" is what gh prints, "gh-auth-error" the reason in its JSON.
 if (args[0] === "auth") {
+  if (existsSync(join(dir, "gh-old")) && args.includes("--active")) {
+    console.error("unknown flag: --active");
+    process.exit(1);
+  }
   const [text, reason] = [join(dir, "gh-auth"), join(dir, "gh-auth-error")];
   if (!existsSync(text)) process.exit(0);
   if (!args.includes("--json")) console.error(readFileSync(text, "utf8"));
@@ -29,6 +33,10 @@ if (args[1] === "create" && existsSync(join(dir, "gh-gate"))) {
 if (args[1] === "create" && published && !existsSync(join(dir, "gh-recreate"))) {
   console.error("a pull request for this branch already exists");
   process.exit(1);
+}
+if (args[1] === "view" && existsSync(join(dir, "view-gate"))) {
+  writeFileSync(join(dir, "at-view"), "");
+  while (existsSync(join(dir, "view-gate"))) await Bun.sleep(50);
 }
 const pr = join(dir, "pr.json"); // what `gh pr view --json state,headRefOid` answers
 if (args.includes("state,headRefOid")) console.log(readFileSync(pr, "utf8"));

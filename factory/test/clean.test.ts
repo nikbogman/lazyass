@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync,
 import { join } from "node:path";
 
 import { lockFile } from "../src/state.ts";
-import { cleanup, sh, world, write } from "./helpers.ts";
+import { cleanup, running, sh, until, world, write } from "./helpers.ts";
 
 setDefaultTimeout(120_000);
 afterAll(cleanup);
@@ -128,6 +128,38 @@ describe.concurrent("clean", () => {
     const lines = (await clean(w)).split("\n");
     expect(lines[0]).toStartWith("[broken] skipped: ");
     expect(lines.slice(1).join("\n")).toBe(CLEANED);
+  });
+
+  test("a copied file that was edited is not thrown away", async () => {
+    const w = world({ config: { check: ["bun check.ts"], copy: [".env"] } });
+    write(w.project, { ".env": "KEY=1" });
+    await w.feature();
+    pr(w, "MERGED");
+    write(w.worktree(), { ".env": "KEY=mine" });
+    expect(await clean(w)).toBe(`[feat] skipped: uncommitted files in ${worktreeOf(w)}: .env.`);
+    write(w.worktree(), { ".env": "KEY=1" });
+    expect(await clean(w)).toBe(CLEANED);
+  });
+
+  test("a cancel meanwhile waits, and kills nothing that has the old run's pid now", async () => {
+    const w = world();
+    await w.feature();
+    pr(w, "OPEN");
+    const bystander = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], { windowsHide: true });
+    try {
+      write(join(w.home, "features"), { "feat/state.json": JSON.stringify({ ...w.state(), pid: bystander.pid }) });
+      write(w.scenario, { "view-gate": "" });
+      const cleaning = clean(w);
+      await until(() => existsSync(join(w.scenario, "at-view")));
+      const cancelling = w.cli(["cancel", "feat"]);
+      await Bun.sleep(2000); // long enough for it to try the lock
+      rmSync(join(w.scenario, "view-gate"));
+      expect(await cleaning).toContain("still open");
+      expect((await cancelling).out).toContain("[feat] cancelled.");
+      expect(running(bystander.pid)).toBe(true);
+    } finally {
+      bystander.kill();
+    }
   });
 
   // Elsewhere a folder in use can be removed.

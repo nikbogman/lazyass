@@ -1,10 +1,10 @@
 // The project: lazyass.toml, git, and the rules on what may reach GitHub.
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 
 import { isTable } from "./guards.ts";
 import { exec } from "./process.ts";
-import { type Config, messageOf, type State, worktreeDir } from "./state.ts";
+import { type Config, home, messageOf, type State, worktreeDir } from "./state.ts";
 
 const EXAMPLE = `check = ["bun test"]
 setup = ["bun install"]
@@ -122,7 +122,14 @@ export const gitTry = (cwd: string, args: string[], input?: string) =>
     cwd,
     input,
     timeoutMs: 180_000,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    env: {
+      ...process.env,
+      GIT_TERMINAL_PROMPT: "0",
+      // In a worktree that lost its .git, git must not go on to a repository around it, such as dotfiles in the home folder.
+      GIT_CEILING_DIRECTORIES: [process.env.GIT_CEILING_DIRECTORIES, join(home(), "worktrees")]
+        .filter(Boolean)
+        .join(delimiter),
+    },
   });
 
 export const zlist = (out: string) => out.split("\0").filter(Boolean);

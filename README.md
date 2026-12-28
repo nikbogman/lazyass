@@ -140,7 +140,7 @@ A message is read between two steps. If lazyass has a question, the status is `w
 
 `lazyass status <name>` also shows what the agents used: their number, their own working time without waiting, and the cost at API prices. With a Claude subscription you pay nothing extra.
 
-A finished feature keeps its worktree until you run `lazyass clean`. It asks `gh` which pull requests are merged, and removes those features' worktrees and local branches. Their status and log stay. It leaves a feature alone, and says why, if anything in it is not in the merged pull request.
+A finished feature keeps its worktree until you run `lazyass clean`. It asks `gh` which pull requests are merged, and removes those features' worktrees and local branches. Their status and log stay. It leaves a feature alone, and says why, if it has commits or files that are not in the merged pull request, or a copied file (such as `.env`) that differs from the project's own. Other git-ignored files, such as `node_modules` or notes you put there, are removed without a warning.
 
 State lives in `~/.lazyass` (`LAZYASS_HOME`): worktrees, status and a log per feature.
 

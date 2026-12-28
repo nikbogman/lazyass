@@ -4,9 +4,9 @@ import { existsSync, rmSync } from "node:fs";
 import { branchOf, clearIndexLock, commitAll, discardNoise } from "../git.ts";
 import { exec } from "../process.ts";
 import { pauseFile } from "../run/mail.ts";
-import { leftNoise, update, worktreeDir } from "../state.ts";
+import { isWhole, leftNoise, update, worktreeDir } from "../state.ts";
 import { existing, takeLock } from "./shared.ts";
-import { isWhole, removeWorktree } from "./worktree.ts";
+import { removeWorktree } from "./worktree.ts";
 
 export async function cancel(args: string[]) {
   const name = existing(args[0]).name;
@@ -14,6 +14,8 @@ export async function cancel(args: string[]) {
   try {
     const s = existing(name);
     if (s.status === "cancelled") return console.log(`[${name}] already cancelled.`);
+    // Its run is stopped. If this cancel fails halfway, the next command must not look for that run again.
+    if (s.status === "running") update(s, { status: "paused" });
     const wt = worktreeDir(name);
     if (s.status === "done" && !existsSync(wt))
       return console.log(`[${name}] is done and cleaned up: nothing to cancel.`);

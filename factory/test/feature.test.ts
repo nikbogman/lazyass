@@ -19,8 +19,12 @@ test("the plan format", () => {
   expect(
     parsePlan("# Plan\n\n" + PLAN.replace("Write part.txt.", "Write it:\n```md\n## Not a heading\n```")),
   ).toMatchObject({ tasks: { length: 2 } });
-  // Only a bare fence, at least as long as the first, closes a block.
-  for (const block of ["```md\n```ts\n## Not a heading\n```  ", "````md\n```\n## Not a heading\n~~~~\n`````"])
+  // Only a bare fence, at least as long as the first, closes a block. Blocks in blocks work too.
+  for (const block of [
+    "```md\n```ts\n## Not a heading\n```  ",
+    "````md\n```\n## Not a heading\n~~~~\n`````",
+    "```md\n```ts\n## Not a heading\n```\n## Not one either\n```",
+  ])
     expect(parsePlan(PLAN.replace("Write part.txt.", block))).toMatchObject({ tasks: { length: 2 } });
   expect(parsePlan("Spec problem: the list has no ratings.")).toEqual({ problem: "the list has no ratings." });
   const bad = [

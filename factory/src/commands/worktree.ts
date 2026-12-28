@@ -5,9 +5,6 @@ import { join } from "node:path";
 import { gitTry } from "../git.ts";
 import { featureDir, type State, worktreeDir } from "../state.ts";
 
-/** False once a removal has begun: what is left was saved or checked before, and is no longer a checkout. */
-export const isWhole = (name: string) => existsSync(join(worktreeDir(name), ".git"));
-
 /** Keeps the feature state. If this throws, call it again to finish. */
 export async function removeWorktree(s: Pick<State, "name" | "project">) {
   const wt = worktreeDir(s.name);

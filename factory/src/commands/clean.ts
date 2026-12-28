@@ -1,12 +1,12 @@
 // `lazyass clean`.
-import { existsSync, lstatSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { branchOf, git, gitTry, untracked, zlist } from "../git.ts";
 import { exec } from "../process.ts";
-import { home, load, lock, messageOf, type State, update, worktreeDir } from "../state.ts";
-import { isWhole, removeWorktree } from "./worktree.ts";
+import { home, isWhole, load, lock, messageOf, type State, update, worktreeDir } from "../state.ts";
+import { removeWorktree } from "./worktree.ts";
 
 async function pullRequest(cwd: string, url: string): Promise<{ state: string; head: string }> {
   const gh = Bun.which("gh");
@@ -29,6 +29,12 @@ async function pullRequest(cwd: string, url: string): Promise<{ state: string; h
   throw new Error("gh pr view gave no state and head commit");
 }
 
+/** Whether a copied file is no longer the same as the project's own. */
+function edited(copy: string, original: string): boolean {
+  if (!existsSync(copy)) return false;
+  return !existsSync(original) || !readFileSync(copy).equals(readFileSync(original));
+}
+
 /** Why removing the worktree and the branch would lose work, if it would. */
 async function unsaved(s: State, merged: string): Promise<string | undefined> {
   const wt = worktreeDir(s.name);
@@ -41,6 +47,7 @@ async function unsaved(s: State, merged: string): Promise<string | undefined> {
       ...zlist(await git(wt, ["diff", "-z", "--name-only", "--no-renames", "HEAD"])),
       ...(await untracked(wt)).filter((p) => !own.has(p) && !p.startsWith(".lazyass/")),
     ];
+    for (const p of s.copied) if (edited(join(wt, p), join(s.project, p))) files.push(p);
     if (files.length)
       return `uncommitted files in ${wt}: ${files.slice(0, 3).join(", ")}${files.length > 3 ? ", ..." : ""}`;
     tips.push((await git(wt, ["rev-parse", "HEAD"])).trim()); // not on the branch, if the user checked out something else

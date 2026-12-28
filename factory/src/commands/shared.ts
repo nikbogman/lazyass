@@ -70,11 +70,12 @@ export function launch(name: string) {
 export async function takeLock(name: string) {
   let held = lock(name, 0);
   for (let i = 0; !held && i < 50; i++) {
-    const { pid } = load(name)!;
-    if (pid) await killTree(pid); // the lock is held, so this pid is the live run
+    const s = load(name);
+    // Only then is it the run that holds the lock. After a run its pid may belong to any program, and `clean` may hold the lock.
+    if (s?.status === "running" && s.pid) await killTree(s.pid);
     held = lock(name, 200);
   }
-  if (!held) throw new Error(`[${name}] could not stop the run.`);
+  if (!held) throw new Error(`[${name}] is busy with another lazyass command. Try again in a moment.`);
   return held;
 }
 

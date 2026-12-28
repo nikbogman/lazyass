@@ -165,6 +165,28 @@ describe.concurrent("start", () => {
     );
   });
 
+  test("works with a gh that has no --active", async () => {
+    const w = world();
+    write(w.scenario, { "gh-old": "" });
+    expect(await w.feature()).toStartWith("[feat] done");
+  });
+
+  test("never touches a folder or branch it did not make", async () => {
+    const w = world();
+    write(w.home, { "worktrees/feat/notes.txt": "mine" });
+    expect((await w.cli(["start", "--name", "feat", "x"])).err).toContain("already exists. Remove it, or pick another");
+    expect(existsSync(join(w.worktree(), "notes.txt"))).toBe(true);
+
+    // A start killed just before it made the branch, which the user then made.
+    const base = sh(w.project, "git", "rev-parse", "main");
+    write(w.home, { "features/other/starting": `${base}\n${w.project}` });
+    sh(w.project, "git", "checkout", "-q", "-b", "lazyass/other");
+    sh(w.project, "git", "commit", "-q", "--allow-empty", "-m", "user work");
+    sh(w.project, "git", "checkout", "-q", "main");
+    expect((await w.cli(["start", "--name", "other", "x"])).err).toContain("[other] already exists");
+    expect(sh(w.project, "git", "log", "-1", "--format=%s", "lazyass/other")).toBe("user work");
+  });
+
   test("install links the skill and never overwrites", async () => {
     const w = world();
     const at = (name: string) => ({ env: { HOME: join(w.root, name), USERPROFILE: join(w.root, name) } });

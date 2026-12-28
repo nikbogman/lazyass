@@ -153,6 +153,37 @@ describe.concurrent("lifecycle", () => {
     });
   });
 
+  test("a cancel that did not finish: resume leaves the repository around the worktrees alone", async () => {
+    const w = world({ scenario: { build: [hangs] } });
+    write(w.home, { "dot.txt": "v1", ".gitignore": "worktrees/\nfeatures/\n" });
+    const id = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
+    sh(w.home, "git", "init", "-q");
+    sh(w.home, "git", "add", "-A");
+    sh(w.home, "git", ...id, "commit", "-qm", "dotfiles");
+    write(w.home, { "dot.txt": "not committed" });
+    await hanging(w);
+    await w.cli(["pause", "feat", "--now"]);
+    write(join(w.home, "features"), { "feat/state.json": JSON.stringify({ ...w.state(), phase: "check" }) });
+    rmSync(join(w.worktree(), ".git"));
+
+    // Even without the check in `run`, git doesn't find it.
+    const git = Bun.spawnSync(
+      [
+        process.execPath,
+        "-e",
+        `console.log((await (await import(${JSON.stringify(join(REPO, "factory", "src", "git.ts"))})).gitTry(${JSON.stringify(realpathSync.native(w.worktree()))}, ["rev-parse", "--show-toplevel"])).code)`,
+      ],
+      { env: w.env, windowsHide: true },
+    );
+    expect(git.stdout.toString().trim()).toBe("128");
+
+    await w.cli(["resume", "feat"]);
+    expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith("[feat] stuck: Its worktree is incomplete");
+    expect(readFileSync(join(w.home, "dot.txt"), "utf8")).toBe("not committed");
+    expect((await w.cli(["cancel", "feat"])).out).toContain("[feat] cancelled.");
+    expect(existsSync(w.worktree())).toBe(false);
+  });
+
   test("cancel closes an open pull request", async () => {
     const w = world();
     await w.feature();

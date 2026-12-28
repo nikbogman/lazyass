@@ -65,20 +65,33 @@ export function parseReply(reply: string, request: string, forced?: Recipe): Inv
   return { ack: ack!.trim(), spec, recipe: checked.recipe, why: checked.why };
 }
 
-/** Splits at "## " headings, except those inside code fences. */
+/** Per line, whether it is in a code block. Nothing when a block is not closed. */
+function inBlock(lines: string[], nested: boolean): boolean[] | undefined {
+  const open: string[] = [];
+  const inside = lines.map((line) => {
+    const [, mark, rest] = /^\s*(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+    const last = open.at(-1);
+    if (!mark) return !!last;
+    if (!last || (nested && rest?.trim())) open.push(mark);
+    // With text after it, such as "```ts", it is part of the block.
+    else if (mark.startsWith(last) && !rest?.trim()) open.pop();
+    return true;
+  });
+  return open.length ? undefined : inside;
+}
+
+/** Splits at "## " headings, except those inside code blocks. */
 function split(text: string): Invalid | { head: string; parts: { title: string; body: string }[] } {
   const head: string[] = [];
   const parts: { title: string; lines: string[] }[] = [];
-  let fence = "";
-  for (const line of text.split("\n")) {
-    const [, mark, rest] = /^\s*(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
-    if (mark && !fence) fence = mark;
-    // With text after it, such as "```ts", it is part of the block.
-    else if (mark?.startsWith(fence) && !rest?.trim()) fence = "";
-    if (!fence && line.startsWith("## ")) parts.push({ title: line.slice(3).trim(), lines: [] });
+  const lines = text.split("\n");
+  // As Markdown has it, else as agents often write it: a "```ts" in a block opens one in that block, with its own end.
+  const inside = inBlock(lines, false) ?? inBlock(lines, true);
+  if (!inside) return { error: "A code block is not closed." };
+  for (const [i, line] of lines.entries()) {
+    if (!inside[i] && line.startsWith("## ")) parts.push({ title: line.slice(3).trim(), lines: [] });
     else (parts.at(-1)?.lines ?? head).push(line);
   }
-  if (fence) return { error: "A code block is not closed." };
   // A "# " title above the first heading is harmless.
   return {
     head: head

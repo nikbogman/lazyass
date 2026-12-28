@@ -8,7 +8,7 @@ import { clearIndexLock, commitAll, discardNoise, git, untracked, zlist } from "
 import { bugfix } from "../recipes/bugfix.ts";
 import { buildUntilGreen, commands } from "../recipes/build.ts";
 import { feature, plan } from "../recipes/feature.ts";
-import { leftNoise, load, lock, messageOf, RECIPES, save, type State, update, worktreeDir } from "../state.ts";
+import { isWhole, leftNoise, load, lock, messageOf, RECIPES, save, type State, update, worktreeDir } from "../state.ts";
 import { block, steered, stuck } from "./end.ts";
 import { handover } from "./handover.ts";
 import { pauseFile, pending } from "./mail.ts";
@@ -112,6 +112,10 @@ export async function run(name: string) {
     const answered = s.status === "waiting" && pending(s).length > 0;
     if (!(s.status === "running" || answered || (s.status === "stuck" && s.phase === "handover"))) return;
     if (s.status === "stuck") rmSync(pauseFile(name), { force: true }); // left over from before it got stuck
+    if (!isWhole(name)) {
+      const reason = `Its worktree is incomplete: a cancel did not finish. Close what uses ${worktreeDir(name)}, then: lazyass cancel ${name}`;
+      return update(s, { status: "stuck", reason });
+    }
     update(s, { status: "running", pid: process.pid });
     try {
       await steered(() => recipe(s));
