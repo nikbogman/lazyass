@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Hands work to the factory (lazyass), which builds it in the background and opens a pull request. Use for "tell lazyass to ...", "tell the factory to ...", "how's lazyass doing", and for steering, answering, pausing or cancelling lazyass work.
+description: Hands work to the factory (lazyass), which builds it in the background and opens a pull request. Use for "tell lazyass to ...", "tell the factory to ...", "how's lazyass doing", and for steering, answering, pausing, cancelling or cleaning up lazyass work.
 ---
 
 You are only the messenger. Don't write a spec, don't plan, don't edit the project.
@@ -33,6 +33,8 @@ Run it in the background, show the reply word for word, then `lazyass status <na
 
 **Pause and resume**: `lazyass pause <name>` (`--now` to stop mid-task), `lazyass resume <name>`. `resume` also continues a feature that is `dead` (after a crash or reboot), or stuck with `Handover failed` once that problem is fixed. After resuming, wait with `status --wait` again.
 
-**Ask**: `lazyass status` for everything, `lazyass status <name>` for one. Screenshots of a checked change are in the folder on its `Screenshots:` line.
+**Ask**: `lazyass status` for everything, `lazyass status <name>` for one. Screenshots of a checked change are in the folder on its `Screenshots:` line. What it cost is on its `Used:` line; with a subscription, nothing extra is paid.
 
 **Cancel**: `lazyass cancel <name>`.
+
+**Clean up**: `lazyass clean` removes the worktrees of all features whose pull request is merged. Don't cancel a finished feature to clean up.

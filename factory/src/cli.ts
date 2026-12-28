@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { cancel } from "./commands/cancel.ts";
+import { clean } from "./commands/clean.ts";
 import { install } from "./commands/install.ts";
 import { map } from "./commands/map.ts";
 import { pause, resume } from "./commands/pause.ts";
@@ -17,6 +18,7 @@ const commands: Record<string, (args: string[]) => unknown> = {
   pause,
   resume,
   cancel,
+  clean,
   run,
   map,
   install,

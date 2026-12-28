@@ -30,4 +30,6 @@ if (args[1] === "create" && published && !existsSync(join(dir, "gh-recreate"))) 
   console.error("a pull request for this branch already exists");
   process.exit(1);
 }
-if (args[1] === "create" || args[1] === "view") console.log("https://github.example/pr/1");
+const pr = join(dir, "pr.json"); // what `gh pr view --json state,headRefOid` answers
+if (args.includes("state,headRefOid")) console.log(readFileSync(pr, "utf8"));
+else if (args[1] === "create" || args[1] === "view") console.log("https://github.example/pr/1");

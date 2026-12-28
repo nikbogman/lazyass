@@ -90,11 +90,12 @@ Config, the start script, the browser's protection and the upkeep of the map are
 | Command | Does |
 |---|---|
 | `start` | Checks that a pull request will be possible (`origin`, `gh` logged in), creates the branch and worktree and starts the run |
-| `status` | One line per feature, or details of one. `--wait` returns when the run ends |
+| `status` | One line per feature, or details of one, with the number, time and cost at API prices of its agent runs. `--wait` returns when the run ends |
 | `steer` | Passes a message to a feature. The Dispatcher decides whether it is a question, an answer or a change |
 | `pause` | Stops after the current task or step. `--now` stops at once |
 | `resume` | Continues a feature that is paused, whose run was killed, or whose handover failed |
 | `cancel` | Stops at once, commits unfinished work to the branch, closes an open pull request and removes the worktree. Keeps the branch |
+| `clean` | For every finished feature whose pull request is merged: removes the worktree and the local branch, and keeps the status, log and feature state. Skips a feature with a live run, uncommitted files or commits that are not in the pull request |
 | `run` | Internal: runs a feature to its end. `start`, `resume` and `steer` start it in the background |
 | `map`, `map check` | Compares the feature map with the code, or with the running app |
 | `install` | Links the skills into Claude Code |
