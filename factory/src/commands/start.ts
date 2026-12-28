@@ -7,6 +7,7 @@ import { baseOf, branchOf, git, gitTry, loadConfig } from "../git.ts";
 import { exec } from "../process.ts";
 import { featureDir, lock, RECIPES, save, worktreeDir } from "../state.ts";
 import { checkName, launch, projectRoot, USAGE, userWords } from "./shared.ts";
+import { removeWorktree } from "./worktree.ts";
 
 /** Why the finished work could not become a pull request. */
 async function cannotPublish(project: string): Promise<string | undefined> {
@@ -37,12 +38,9 @@ const isSaved = (name: string) => existsSync(join(featureDir(name), "state.json"
 async function undo(name: string) {
   if (isSaved(name) || !existsSync(unfinished(name))) return;
   const project = readFileSync(unfinished(name), "utf8");
-  rmSync(worktreeDir(name), { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
-  if (existsSync(project)) {
-    // Twice --force: git locks a worktree while it makes it.
-    await gitTry(project, ["worktree", "remove", "--force", "--force", worktreeDir(name)]);
-    await gitTry(project, ["branch", "-D", branchOf(name)]);
-  }
+  const there = existsSync(project); // else only the folder is left to remove
+  await removeWorktree({ name, project: there ? project : featureDir(name) });
+  if (there) await gitTry(project, ["branch", "-D", branchOf(name)]);
   rmSync(unfinished(name));
 }
 

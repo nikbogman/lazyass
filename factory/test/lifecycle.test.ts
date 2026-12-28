@@ -114,6 +114,9 @@ describe.concurrent("lifecycle", () => {
     writeFileSync(join(w.project, ".git", "info", "attributes"), "check.ts filter=slow\n");
     await killTree((await starting(w, key, then)).pid);
     w.go("git");
+    const left = existsSync(w.worktree());
+    expect((await w.cli(["clean"])).out).toBe("Nothing to clean.");
+    expect(existsSync(w.worktree())).toBe(left);
     const again = await w.cli(["start", "--name", "feat", "second"]);
     expect([again.err, again.code]).toEqual(["", 0]);
     expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith("[feat] done");

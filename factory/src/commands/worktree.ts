@@ -1,4 +1,4 @@
-// Removing a feature's worktree, for `cancel` and `clean`.
+// Removing a feature's worktree, for `cancel`, `clean` and a `start` that failed.
 import { cpSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
@@ -9,7 +9,7 @@ import { featureDir, type State, worktreeDir } from "../state.ts";
 export const isWhole = (name: string) => existsSync(join(worktreeDir(name), ".git"));
 
 /** Keeps the feature state. If this throws, call it again to finish. */
-export async function removeWorktree(s: State) {
+export async function removeWorktree(s: Pick<State, "name" | "project">) {
   const wt = worktreeDir(s.name);
   const kept = join(wt, ".lazyass");
   if (existsSync(kept)) cpSync(kept, join(featureDir(s.name), "feature-state"), { recursive: true });
@@ -25,5 +25,6 @@ export async function removeWorktree(s: State) {
       await Bun.sleep(200);
     }
   }
-  await gitTry(s.project, ["worktree", "remove", "--force", wt]);
+  // Twice --force: git locks a worktree while it makes it, and `start` may have been killed then.
+  await gitTry(s.project, ["worktree", "remove", "--force", "--force", wt]);
 }
