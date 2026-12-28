@@ -45,6 +45,7 @@ describe.concurrent("level", () => {
     expect(out).toStartWith("[feat] done");
     expect(out).toContain("Level: max");
     expect(levels(w)).toEqual(all("max"));
+    expect(w.calls()[0].prompt).toContain("## Chosen level");
     expect(w.gh()[0].body).not.toContain("Level:");
   });
 

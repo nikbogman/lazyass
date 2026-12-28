@@ -47,6 +47,8 @@ async function dispatch(s: State) {
   const prompt = blocks(
     `## Recipes\n${RECIPES.map((r) => markdown(`recipes/${r}.md`).body).join("\n\n")}`,
     forced && `## Chosen recipe\nUse \`${forced}\`. It was chosen for this request.`,
+    s.config.level &&
+      "## Chosen level\nHow strong a model the agents use is settled. If the request asks for that too, it is done: leave it out of the work.",
     requestPart(s),
     contextPart(s),
     said(s),

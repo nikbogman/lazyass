@@ -33,7 +33,8 @@ Run from this folder:
 bun install
 bun run check   # types, lint, format
 bun run fix     # what lint and format can fix
-bun run test    # everything, about 2.5 minutes; one file: bun test test/quick.test.ts
+bun run test    # everything, about 3 minutes on Windows; one file: bun test test/quick.test.ts
+bun test/run.ts # everything, in WSL if it has Bun in ~/.bun: about 15 seconds
 ```
 
 - Use what Bun has built in, then `node:` modules. No runtime dependencies.
