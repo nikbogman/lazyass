@@ -263,7 +263,7 @@ function server(o: Options) {
     await Promise.race([browser.exited, Bun.sleep(2000)]);
     kill();
     // An agent's CLI may not give us this long; whoever started us removes what is left.
-    for (const end = Date.now() + 3000; Date.now() < end; await Bun.sleep(50)) {
+    for (const end = Date.now() + 15_000; Date.now() < end; await Bun.sleep(50)) {
       try {
         return rmSync(o.profile, { recursive: true, force: true });
       } catch {
