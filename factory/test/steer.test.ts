@@ -198,9 +198,10 @@ describe.concurrent("steer", () => {
     await until(() => existsSync(pid), 150_000);
     await killTree(w.state().pid);
     await until(async () => (await w.cli(["status", "feat"])).out.includes("dead"));
-    expect(await steer(w, "second")).toContain("the run stopped unexpectedly. Continue with: lazyass run feat");
+    expect(await steer(w, "second")).toContain("the run stopped unexpectedly. Continue with: lazyass resume feat");
 
-    expect((await w.cli(["run", "feat"])).out).toStartWith("[feat] done");
+    expect((await w.cli(["resume", "feat"])).out).toBe("[feat] resumed.");
+    expect(await wait(w)).toStartWith("[feat] done");
     expect(w.state().messages.map((m: any) => m.words)).toEqual([WORDS, "second"]);
     expect(agents(w).filter((a) => a === "reply")).toHaveLength(3); // the killed one, and one per message
   });

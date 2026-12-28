@@ -59,19 +59,26 @@ describe.concurrent("lifecycle", () => {
     expect((await w.cli(["start", "--name", "feat", "again"])).err).toContain("[feat] already exists");
   });
 
-  test("a killed run is reported dead, and run continues it", async () => {
-    const w = world({ scenario: { build: [hangs] } });
+  test("a killed run is reported dead, and resume continues it once, in the background", async () => {
+    const w = world({ scenario: { build: [hangs, { write: { "feature.txt": "done" }, commit: true, gate: "b" }] } });
     await hanging(w);
+    await w.cli(["pause", "feat"]); // for the run that is about to die
     await killTree(w.state().pid);
 
     const out = await until(async () => {
       const o = (await w.cli(["status", "feat"])).out;
       return o.includes("dead") && o;
     });
-    expect(out).toContain("lazyass run feat");
+    expect(out).toContain("[feat] dead: the run stopped unexpectedly. Continue with: lazyass resume feat");
     expect((await w.cli(["status", "feat", "--wait"])).out).toContain("dead");
 
-    expect((await w.cli(["run", "feat"])).out).toBe("[feat] done: https://github.example/pr/1");
+    const both = await Promise.all([w.cli(["resume", "feat"]), w.cli(["resume", "feat"])]);
+    expect(both.map((r) => r.out).sort()).toEqual(["[feat] is not paused: it is running.", "[feat] resumed."]);
+    await w.atGate("b"); // resume returned before the work was done
+    expect((await w.cli(["resume", "feat"])).out).toBe("[feat] is not paused: it is running.");
+    w.go("b");
+    expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith("[feat] done: https://github.example/pr/1");
+    expect(w.calls().map((c) => c.agent)).toEqual(["dispatcher", "builder", "builder"]);
     expect(w.files(w.origin, "lazyass/feat")).toContain("wip.txt");
     expect(w.files(w.origin, "lazyass/feat")).not.toContain(".env");
   });

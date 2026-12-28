@@ -127,7 +127,7 @@ lazyass status
 lazyass status sort-by-rating --wait
 lazyass steer sort-by-rating --wait use stars instead   # a change, an answer or a question
 lazyass pause sort-by-rating                            # after this task; --now stops at once
-lazyass resume sort-by-rating
+lazyass resume sort-by-rating                           # also after a crash, reboot or failed handover
 lazyass cancel sort-by-rating
 lazyass map                                            # how far the feature map is behind the code
 lazyass map check home.md                              # compare the map with the running app

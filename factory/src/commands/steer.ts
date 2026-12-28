@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 
 import { leave, mailLock } from "../run/mail.ts";
 import { alive } from "../state.ts";
-import { existing, restart, userWords } from "./shared.ts";
+import { existing, handoverFailed, restart, userWords } from "./shared.ts";
 
 export async function steer(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { wait: { type: "boolean" } } });
@@ -16,9 +16,9 @@ export async function steer(args: string[]) {
   let id: string;
   try {
     const s = existing(name);
-    if (s.status === "stuck" && s.reason?.includes("Handover failed:"))
+    if (handoverFailed(s))
       throw new Error(
-        `[${name}] is stuck and can't be steered. Fix the problem in \`lazyass status ${name}\`, then: lazyass run ${name}`,
+        `[${name}] is stuck and can't be steered. Fix the problem in \`lazyass status ${name}\`, then: lazyass resume ${name}`,
       );
     if (s.status === "done" || s.status === "stuck" || s.status === "cancelled")
       throw new Error(
@@ -30,7 +30,8 @@ export async function steer(args: string[]) {
       restart(name, "waiting");
       console.log(`[${name}] message saved; continuing.`);
     } else if (alive(s)) console.log(`[${name}] message saved. It is read before the next step.`);
-    else console.log(`[${name}] message saved, but the run stopped unexpectedly. Continue with: lazyass run ${name}`);
+    else
+      console.log(`[${name}] message saved, but the run stopped unexpectedly. Continue with: lazyass resume ${name}`);
   } finally {
     mail.close();
   }

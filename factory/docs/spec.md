@@ -93,9 +93,9 @@ Config, the start script, the browser's protection and the upkeep of the map are
 | `status` | One line per feature, or details of one. `--wait` returns when the run ends |
 | `steer` | Passes a message to a feature. The Dispatcher decides whether it is a question, an answer or a change |
 | `pause` | Stops after the current task or step. `--now` stops at once |
-| `resume` | Continues a paused feature |
+| `resume` | Continues a feature that is paused, whose run was killed, or whose handover failed |
 | `cancel` | Stops at once, commits unfinished work to the branch, closes an open pull request and removes the worktree. Keeps the branch |
-| `run` | Runs a feature to its end. `start` and `resume` call it. Also continues a killed run, or a handover that failed |
+| `run` | Internal: runs a feature to its end. `start`, `resume` and `steer` start it in the background |
 | `map`, `map check` | Compares the feature map with the code, or with the running app |
 | `install` | Links the skills into Claude Code |
 

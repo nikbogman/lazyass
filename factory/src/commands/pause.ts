@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 
 import { mailLock, pauseFile } from "../run/mail.ts";
 import { alive, update } from "../state.ts";
-import { existing, restart, takeLock } from "./shared.ts";
+import { existing, handoverFailed, restart, takeLock } from "./shared.ts";
 
 export async function pause(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { now: { type: "boolean" } } });
@@ -48,16 +48,16 @@ export function resume(args: string[]) {
   const mail = mailLock(name);
   try {
     const s = existing(name);
-    if (s.status === "paused" && restart(name, "paused")) return console.log(`[${name}] resumed.`);
+    const ended = (s.status === "running" && !alive(s)) || handoverFailed(s);
+    if (ended) rmSync(pauseFile(name), { force: true }); // it was for the run that ended
+    if ((ended || s.status === "paused") && restart(name, s.status)) return console.log(`[${name}] resumed.`);
     if (s.status === "running" && existsSync(pauseFile(name))) {
       rmSync(pauseFile(name), { force: true });
       return console.log(`[${name}] will not pause.`);
     }
     if (s.status === "waiting")
       return console.log(`[${name}] is not paused: it waits for an answer. Answer with: lazyass steer ${name} <words>`);
-    if (s.status === "running" && !alive(s))
-      return console.log(`[${name}] is not paused; the run stopped unexpectedly. Continue with: lazyass run ${name}`);
-    console.log(`[${name}] is not paused: it is ${s.status}.`);
+    console.log(`[${name}] is not paused: it is ${existing(name).status}.`); // it may have just ended
   } finally {
     mail.close();
   }
