@@ -41,7 +41,6 @@ The last two are ideas from [pstack](https://github.com/cursor/plugins/tree/main
 - **design:** a Designer makes 2 or 3 mockups, the user picks one, then Builder and Reviewer in a loop, with a visual checklist at phone and desktop widths.
 - **architecture:** several Explorers, competing proposals, the user approves one, then Planner, Builder and Reviewer with a structure checklist and up to 10 rounds.
 - **The Designer** is a new agent for design and architecture. It makes the mockups and proposals, at level `strong`, or `max` for architecture.
-- **Moving up.** A `quick` that turns out bigger than expected continues as a `feature` by itself. Now only a message from the user changes the recipe.
 
 ## Other vendors
 

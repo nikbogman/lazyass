@@ -222,7 +222,8 @@ export async function produce<T extends object>(
     allow: ["Read(./**)", `Edit(./.lazyass/${file})`],
     deny: [...NEVER, ...secretRules(s), ...deny],
   };
-  // A spec written just before the run was killed is kept. No Builder has run yet, so none can have planted it.
+  // A spec written just before the run was killed is kept. A Builder can't have planted it: it may not edit
+  // spec.md, and `plan` deletes it before the Dispatcher has to write it again.
   let out = file === "spec.md" && existsSync(stateFile(s, file)) ? parse(read(s, file), s) : undefined;
   while (!out || "error" in out) {
     rmSync(stateFile(s, file), { recursive: true, force: true });

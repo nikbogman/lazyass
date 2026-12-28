@@ -90,6 +90,8 @@ type Common = {
   recipe?: Recipe;
   /** The Dispatcher's line: the recipe and its reason. */
   why?: string;
+  /** Why the Builder of a quick found it too big. It continued as a feature. */
+  movedUp?: string;
   // Accepted agent output. The script reads these, never the files in the worktree again.
   spec?: string;
   /** Only a `feature` has one. */
@@ -181,6 +183,7 @@ const isCommon = shape<Common>({
   forced: maybe(isRecipe),
   recipe: maybe(isRecipe),
   why: maybe(isText),
+  movedUp: maybe(isText),
   spec: maybe(isText),
   plan: maybe(shape<Plan>({ text: isText, tasks: isTexts, visible: isVisible })),
   reviews: listOf(listOf(shape<Finding>({ id: isText, blocking: isFlag, title: isText, body: isText }))),
