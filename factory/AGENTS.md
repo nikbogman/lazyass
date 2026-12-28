@@ -44,6 +44,10 @@ bun run test    # everything, about 2.5 minutes; one file: bun test test/quick.t
 - Tests run the real command against a temporary repository with a fake agent. Test what a user can see, not internal functions.
 - It has to work on Windows and Linux.
 
+## lazyass builds itself
+
+[lazyass.toml](../lazyass.toml) connects this repo to the factory. The `lazyass` command and the skills must then run from a second clone, or a change here would change the factory while it works. Update that clone with `git pull` when no feature is running.
+
 ## Rules
 
 - Agents must never read or commit secrets, off-limits or copied files, and never push. The checks for that are in `git.ts` and in each agent's permissions: don't loosen them.

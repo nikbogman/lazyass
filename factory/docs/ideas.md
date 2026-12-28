@@ -48,7 +48,6 @@ The last two are ideas from [pstack](https://github.com/cursor/plugins/tree/main
 ## Control
 
 - **Choosing a level** per project or per request, to spend more where it matters.
-- **Windows notifications** when a feature is done, stuck or has a question, for when the session that started it is closed.
 
 ## Other vendors
 

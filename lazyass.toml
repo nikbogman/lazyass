@@ -1,0 +1,17 @@
+# Types, lint and format first, then all tests. One command each: agents may not chain commands with "cd".
+# In five parts, so that each stays far below the 10 minutes an agent's command gets, also on a busy computer.
+# Two workers, because several features may test at once: with 8 workers in total, tests time out.
+check = [
+  "bun run --cwd factory check",
+  "bun test --cwd factory --parallel=2 --shard=1/5 . ../skills",
+  "bun test --cwd factory --parallel=2 --shard=2/5 . ../skills",
+  "bun test --cwd factory --parallel=2 --shard=3/5 . ../skills",
+  "bun test --cwd factory --parallel=2 --shard=4/5 . ../skills",
+  "bun test --cwd factory --parallel=2 --shard=5/5 . ../skills",
+]
+
+# Only types for the editor and the type check: the code has no runtime dependencies.
+setup = ["bun install --cwd factory --frozen-lockfile"]
+
+# The checks on GitHub are the last guard before a merge.
+offLimits = [".github/**"]

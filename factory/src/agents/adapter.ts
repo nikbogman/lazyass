@@ -129,6 +129,7 @@ const claude: Adapter = async (r) => {
   if (!bin) return { ok: false, text: "The claude CLI is not on PATH.", denials: [] };
   const env: Record<string, string | undefined> = { ...process.env };
   delete env.CLAUDECODE; // set when lazyass is started from inside a session
+  env.BASH_DEFAULT_TIMEOUT_MS = String(10 * 60_000); // else a check over 2 minutes goes on in the background
   const run = await exec([bin, ...claudeArgs(r.level, r.effort, r.permissions, r.mcp)], {
     cwd: r.cwd,
     input: `${r.instructions}\n\n${r.prompt}`,
