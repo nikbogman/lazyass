@@ -1,5 +1,7 @@
 # Types, lint and format, then all tests, in WSL if it has Bun: ten times faster than on Windows.
 check = ["bun run --cwd factory check", "bun factory/test/run.ts"]
+# The Builder runs single test files while it works, e.g. bun test factory/test/quick.test.ts.
+quickCheck = "bun test"
 
 # Only types for the editor and the type check: the code has no runtime dependencies.
 setup = ["bun install --cwd factory --frozen-lockfile"]

@@ -126,7 +126,7 @@ Config, the start script, the browser's protection and the upkeep of the map are
 ## Permissions
 
 - **An allowlist.** Agents can use only the tools and commands named for them; everything else is refused without asking. The Builder can edit its worktree, run the `check` commands, and use `git status`, `log`, `diff`, `add` and `commit`. No other agent has a shell.
-- **The quick check.** With `quickCheck`, the Builder may also run that command with arguments of its own. It is refused for off-limits files, copied files and paths outside the worktree, as far as rules on the text of a command can tell: a folder that contains such a file gets through, and a path that only resembles one may be refused too.
+- **The quick check.** With `quickCheck`, the Builder may also run that command with arguments of its own. It is refused for off-limits files, copied files and paths outside the worktree, as far as rules on the text of a command can tell: a folder that contains such a file gets through, and a path that only resembles one may be refused too. The rules match the exact text, so on Windows another case, such as `.ENV`, gets through.
 - **Never pushing, merging or deploying.** The program pushes the feature's own branch and opens the pull request. Merging and deploying are the user's.
 - **Secrets.** Agents can't read or edit off-limits files, copied files or `lazyass.toml`. Before a push, every commit on the branch is checked for those, for git-ignored files and for feature state. One match and nothing is pushed.
 - **A pull request may be public.** The program never puts the output of checks or the user's words in one, and agents are told not to quote them. The first may contain secrets, the second are private.
