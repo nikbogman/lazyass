@@ -21,6 +21,7 @@ import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
 import { type Plan, save, type State, update, worktreeDir } from "../state.ts";
 import { buildUntilGreen } from "./build.ts";
+import { movedUpSoFar } from "./move-up.ts";
 
 const revision = (s: State, plan: Plan) =>
   `## The plan so far\n${plan.text}\n\n## Revise it\nThe spec has changed. ` +
@@ -55,6 +56,7 @@ export async function plan(s: State) {
     s.cause &&
       `## Work done before the change of direction\nThis started as a bug fix. Any commits so far are on the branch, and the checks may fail now.\n\n${s.cause.text}`,
     await cleanupSoFar(s),
+    await movedUpSoFar(s),
     checksPart(s),
     offLimitsPart(s),
     visibleAsk(s, "between ## Files and ## Task 1"),
