@@ -65,7 +65,9 @@ export async function screensBehind(s: State): Promise<number | undefined> {
     const wt = worktreeDir(s.name);
     if (!map || !existsSync(join(wt, map, "README.md"))) return;
     return new Set((await drift(wt, map)).behind.flatMap((f) => f.changed)).size;
-  } catch {}
+  } catch {
+    // no line
+  }
 }
 
 function mapOf(project: string): NonNullable<Config["verify"]> & { config: Config } {
@@ -140,12 +142,13 @@ export async function mapCheck(folder: string, only: string[]) {
     const allowed = await permissions(project, config);
     rmSync(shots, { recursive: true, force: true });
     const app = await startApp(project, appLog, start);
-    const interrupted = async () => {
+    const end = async () => {
       await killChildren();
       await app.stop();
       removeProfile(profile);
       process.exit(130);
     };
+    const interrupted = () => void end();
     const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
     for (const signal of signals) process.on(signal, interrupted);
     try {

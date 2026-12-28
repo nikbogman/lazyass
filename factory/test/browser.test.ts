@@ -73,11 +73,13 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  app?.stop(true);
-  other?.stop(true);
+  void app?.stop(true);
+  void other?.stop(true);
   try {
     rmSync(root, { recursive: true, force: true, maxRetries: 5 });
-  } catch {}
+  } catch {
+    // the browser may still hold a file
+  }
 });
 
 /** Processes of the browser that has this profile. */
@@ -123,7 +125,10 @@ function start(name: string) {
     }
   })();
   let id = 0;
-  const send = (line: string) => (p.stdin.write(line + "\n"), p.stdin.flush());
+  const send = (line: string) => {
+    void p.stdin.write(line + "\n");
+    void p.stdin.flush();
+  };
   async function rpc(method: string, params?: object): Promise<any> {
     const n = ++id;
     send(JSON.stringify({ jsonrpc: "2.0", id: n, method, params }));
@@ -317,7 +322,7 @@ describe.skipIf(!installed)("the browser server", () => {
 
   test("closing stdin ends it, the browser and the profile", async () => {
     expect(browsers(b.profile)).toBeGreaterThan(0);
-    b.p.stdin.end();
+    void b.p.stdin.end();
     await b.p.exited;
     // The server removes its own profile before it exits.
     expect(existsSync(b.profile) && readdirSync(b.profile)).toBe(false);

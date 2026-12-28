@@ -27,13 +27,15 @@ export function cleanup() {
     stopRun(dir);
     try {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
-    } catch {} // a finishing run may still hold a file
+    } catch {
+      // a finishing run may still hold a file
+    }
   }
 }
 
 export function sh(cwd: string, ...cmd: string[]): string {
   const p = Bun.spawnSync(cmd, { cwd, windowsHide: true });
-  if (p.exitCode !== 0) throw new Error(`${cmd.join(" ")}: ${p.stderr}`);
+  if (p.exitCode !== 0) throw new Error(`${cmd.join(" ")}: ${p.stderr.toString()}`);
   return p.stdout.toString().trim();
 }
 
@@ -175,7 +177,7 @@ export async function until<T>(probe: () => T | Promise<T>, ms = 60_000): Promis
   const end = Date.now() + ms;
   for (;;) {
     const v = await probe();
-    if (v) return v as NonNullable<T>;
+    if (v) return v;
     if (Date.now() > end) throw new Error("timed out waiting");
     await Bun.sleep(100);
   }

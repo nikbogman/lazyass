@@ -23,7 +23,9 @@ export async function killTree(pid: number) {
   for (const p of tree) {
     try {
       process.kill(p, "SIGKILL");
-    } catch {}
+    } catch {
+      // already gone
+    }
   }
 }
 

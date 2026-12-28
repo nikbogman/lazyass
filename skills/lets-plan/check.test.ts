@@ -17,7 +17,7 @@ function check(tasks: Record<string, string>) {
     writeFileSync(join(dir, "spec.md"), "# s");
     for (const [name, text] of Object.entries(tasks)) writeFileSync(join(dir, "tasks", name), text);
     const r = Bun.spawnSync([process.execPath, join(import.meta.dir, "check.mjs"), dir]);
-    return { code: r.exitCode, text: `${r.stdout}${r.stderr}` };
+    return { code: r.exitCode, text: r.stdout.toString() + r.stderr.toString() };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -3,10 +3,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { denyRules, forbidden, offLimits } from "../git.ts";
+import { oneOf } from "../guards.ts";
 import { ROOT } from "../paths.ts";
 import { block, stuck, waitForLimit } from "../run/end.ts";
 import { hasScreenshots, log, type State, step, update, worktreeDir } from "../state.ts";
-import { adapter, type Level, type Mcp, type Permissions, type Response } from "./adapter.ts";
+import { adapter, type Level, LEVELS, type Mcp, type Permissions, type Response } from "./adapter.ts";
 import {
   checkSpec,
   type Invalid,
@@ -130,6 +131,8 @@ type Job = {
   mcp?: Mcp;
 };
 
+const isLevel = oneOf(LEVELS);
+
 /** Runs an agent, and writes each call down. A usage limit is no failed attempt: wait, then the same call again. */
 export async function callAgent(
   agent: Name | "mapper",
@@ -138,14 +141,15 @@ export async function callAgent(
   wait: (until: number) => Promise<void>,
 ): Promise<Response> {
   const { meta, body } = markdown(`agents/${agent}.md`);
+  if (!isLevel(meta.level) || !meta.effort) throw new Error(`agents/${agent}.md needs a level and an effort.`);
   // The Reviewer's file ends with its checklists. It is shown only the one for this job.
   const [own, ...lists] = body.split(/^(?=## Checklist: )/m);
   const request = {
     ...job,
     agent,
     instructions: own + (checklist ? lists.find((l) => l.startsWith(`## Checklist: ${checklist}\n`))! : ""),
-    level: level ?? (meta.level as Level),
-    effort: meta.effort!,
+    level: level ?? meta.level,
+    effort: meta.effort,
   };
   const run = await adapter();
   for (;;) {

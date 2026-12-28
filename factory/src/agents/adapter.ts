@@ -1,7 +1,9 @@
 // The only part that knows how to start a vendor's coding agent.
+import { isNumber, isTable, isText } from "../guards.ts";
 import { exec } from "../process.ts";
 
-export type Level = "standard" | "strong" | "max";
+export const LEVELS = ["standard", "strong", "max"] as const;
+export type Level = (typeof LEVELS)[number];
 export type Permissions = { tools: string[]; allow: string[]; deny: string[] };
 /** An MCP server over stdio for this agent, and the tools of it that the agent may use. */
 export type Mcp = { name: string; command: string[]; tools: string[] };
@@ -89,7 +91,7 @@ function instant(wall: number, zone: string): number {
   });
   const shown = (t: number) => {
     const p = Object.fromEntries(format.formatToParts(t).map((x) => [x.type, Number(x.value)]));
-    return Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!);
+    return Date.UTC(p.year!, p.month! - 1, p.day, p.hour, p.minute);
   };
   const guess = wall - (shown(wall) - wall);
   return wall - (shown(guess) - guess); // twice, for a change of summer time in between
@@ -116,7 +118,9 @@ export function usageLimit(text: string, now = Date.now()): number | undefined {
       // Just past is this reset, not the one a day or a week later.
       if (at >= now - 10 * 60_000) return Math.max(at, now + 60_000);
     }
-  } catch {} // an unknown time zone
+  } catch {
+    // an unknown time zone
+  }
   return now + RETRY;
 }
 
@@ -131,29 +135,35 @@ const claude: Adapter = async (r) => {
     timeoutMs: 30 * 60_000,
     env,
   });
+  let answer: unknown;
   try {
-    const j = JSON.parse(run.out);
-    const ok = run.code === 0 && !j.is_error;
-    const text = String(j.result ?? j.subtype ?? "");
-    return {
-      ok,
-      text,
-      resetsAt: ok ? undefined : usageLimit(text),
-      model: Object.keys(j.modelUsage ?? {}).join(",") || MODELS[r.level],
-      usage: j.usage,
-      costUsd: j.total_cost_usd,
-      denials: j.permission_denials ?? [],
-    };
+    answer = JSON.parse(run.out);
   } catch {
+    // Not JSON: it failed before it got to an answer.
+  }
+  if (!isTable(answer)) {
     const text = (run.err || run.out).trim().slice(-2000) || `claude exited with ${run.code}`;
     return { ok: false, text, resetsAt: usageLimit(text), model: MODELS[r.level], denials: [] };
   }
+  const { modelUsage, total_cost_usd: cost, permission_denials: denials } = answer;
+  const ok = run.code === 0 && !answer.is_error;
+  const text = [answer.result, answer.subtype].find(isText) ?? "";
+  return {
+    ok,
+    text,
+    resetsAt: ok ? undefined : usageLimit(text),
+    model: (isTable(modelUsage) && Object.keys(modelUsage).join(",")) || MODELS[r.level],
+    usage: answer.usage,
+    costUsd: isNumber(cost) ? cost : undefined,
+    denials: Array.isArray(denials) ? denials : [],
+  };
 };
 
 /** LAZYASS_ADAPTER=fake runs the script named by LAZYASS_FAKE instead of a real agent (for tests). */
 export async function adapter(): Promise<Adapter> {
   const name = process.env.LAZYASS_ADAPTER || "claude";
   if (name === "claude") return claude;
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-member-access -- a test's own module
   if (name === "fake") return (await import(process.env.LAZYASS_FAKE!)).default;
   throw new Error(`Unknown adapter "${name}".`);
 }

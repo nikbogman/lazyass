@@ -27,8 +27,7 @@ export function checkSpec(spec: string, request: string, forced?: Recipe): Inval
   const verdict = sections["Recipe"] ?? "";
   if (/^(question|too big):\s*\S/i.test(verdict)) return { stop: verdict };
   const why = verdict.split("\n")[0]!.trim();
-  const recipe = new RegExp(`^(${RECIPES.join("|")})(?![\\w-])`, "i").exec(why)?.[1]!.toLowerCase() as
-    Recipe | undefined;
+  const recipe = RECIPES.find((r) => new RegExp(`^${r}(?![\\w-])`, "i").test(why));
   if (!recipe)
     return {
       error: `## Recipe must start with ${RECIPES.map((r) => `"${r}"`).join(", ")}, "question:" or "too big:".`,
@@ -156,7 +155,7 @@ export function parseCause(cause: string, visible = false): Invalid | { notFound
     };
   const empty = doc.parts.find((p) => !p.body);
   if (empty) return { error: `Section ## ${empty.title} is empty.` };
-  const [summary, , test] = doc.parts.map((p) => p.body) as [string, string, string];
+  const [summary = "", , test = ""] = doc.parts.map((p) => p.body);
   if (!/[a-z_\])][^\s:]*:\d+/i.test(summary))
     return { error: '## Cause must name the file and line, such as "src/list.ts:12".' };
   let seen: Visible | undefined;
