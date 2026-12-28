@@ -61,6 +61,7 @@ deploy = "bun run deploy"
 Only `check` is required.
 
 - **check**: tests the code
+- **quickCheck**: optional, one fast command such as `"bunx eslint"` that the Builder may run on just the files it works on, adding their paths at the end. lazyass still runs every `check` after each task. Write it above any table such as `[verify]`
 - **setup**: prepares a fresh copy of the project
 - **copy**: git-ignored files the project needs; agents can't read them
 - **offLimits**: files agents must leave alone

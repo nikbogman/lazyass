@@ -42,6 +42,8 @@ export type Config = {
   setup: string[];
   copy: string[];
   check: string[];
+  /** A fast command that the Builder may run with file paths added. lazyass never runs it. */
+  quickCheck?: string;
   preview?: string;
   deploy?: string;
   offLimits: string[];
@@ -222,6 +224,7 @@ const isCommon = shape<Common>({
     setup: isTexts,
     copy: isTexts,
     check: isTexts,
+    quickCheck: maybe(isText),
     preview: maybe(isText),
     deploy: maybe(isText),
     offLimits: isTexts,

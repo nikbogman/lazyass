@@ -115,6 +115,8 @@ describe.concurrent("start", () => {
     await config({ check: ["x"], copy: ["../.env"] }, "inside the project");
     await config({ check: ["x"], copy: ["/etc/passwd"] }, "inside the project");
     await config({ check: ["x"], offlimits: [] }, 'unknown key "offlimits"');
+    for (const quickCheck of ["", "  ", 3, ["x"]])
+      await config({ check: ["x"], quickCheck }, '"quickCheck" must be a non-empty string');
     await config({ check: [] }, "at least one command");
     await config({ check: "bun test" }, "array");
     await config('check = ["x"]\noffLimits = [*.sql]', "not valid TOML");

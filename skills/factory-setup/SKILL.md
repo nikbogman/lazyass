@@ -41,6 +41,7 @@ deploy = "bun run deploy"
 - `offLimits`: deployment and CI config, database migrations, backups, generated files.
 - Patterns: inside the project, with `/`. One without `/` matches at any depth. No `!` or `{}`.
 - `level`: write it only if the user asks for a level for the project, above any table such as `[verify]`, as in `level = "max"`. It is `standard`, `strong` or `max` ("the strongest model" is `max`, "a stronger model" is `strong`), and a minimum: an agent that needs a higher level keeps it, so `standard` never weakens one. Without it, each agent has its usual level. `lazyass start --level` wins over it, also when lower. It is read at `start`, so an edit affects only new features; a started feature's level can't be changed. It also applies to the Mapper in `lazyass map check`.
+- `quickCheck`: worth it only when `check` is slow. One fast command, not chained, that ends by itself, changes nothing outside the project and takes file paths from the project's root at its end, such as `quickCheck = "bunx eslint"`. The Builder may run it on just the files it works on; lazyass still runs every `check` after each task. Write it above any table such as `[verify]`.
 - No other keys exist, except the `[verify]` table that the `factory-map` skill adds. Keep that table last: every line under it belongs to it.
 - The file is committed, so no secrets in it.
 
@@ -50,7 +51,7 @@ Run `lazyass map` in the project. `lazyass.toml has no "verify"` means that the 
 
 ## 4. Try it
 
-In a new worktree outside the project (`git worktree add --detach <temp folder>`), do what lazyass does: copy in the `copy` files without printing them, run each `setup` command, then each `check` command.
+In a new worktree outside the project (`git worktree add --detach <temp folder>`), do what lazyass does: copy in the `copy` files without printing them, run each `setup` command, then each `check` command. With `quickCheck`, also run it once with one or two files added.
 
 - **Something is missing:** add it to `setup` or `copy`, and start again in a new worktree.
 - **A check fails on the project's own code:** tell the user, and keep the check.
