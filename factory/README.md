@@ -21,7 +21,7 @@ The command and the skills run from this folder, so keep it. `git pull` updates 
 
 | | Agent | Job |
 |---|---|---|
-| <img src="docs/agents/dispatcher.svg" width="40" alt=""> | **Dispatcher** | The one I talk to. Turns my request into a short spec, picks the recipe, and answers when I ask or change something |
+| <img src="docs/agents/dispatcher.svg" width="40" alt=""> | **Dispatcher** | The one you talk to. Turns your request into a short spec, picks the recipe, and answers when you ask or change something |
 | <img src="docs/agents/planner.svg" width="40" alt=""> | **Planner** | Reads the code and splits the spec into tasks |
 | <img src="docs/agents/explorer.svg" width="40" alt=""> | **Explorer** | Answers one question about the code, such as what causes a bug |
 | <img src="docs/agents/builder.svg" width="40" alt=""> | **Builder** | Writes the code, one task at a time. The only one that changes it |

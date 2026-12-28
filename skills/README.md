@@ -1,10 +1,10 @@
 # Skills
 
-Instructions for the agent sessions I work in.
+Instructions that an agent session follows when the work calls for them.
 
-| Skill | Say | What it does |
+| Skill | Example request | What it does |
 |---|---|---|
-| [lets-plan](lets-plan/SKILL.md) | "let's plan the work for ..." | Discusses the work with me, records the decisions, splits it into tasks and has them built |
+| [lets-plan](lets-plan/SKILL.md) | "let's plan the work for ..." | Discusses the work with you, records the decisions, splits it into tasks and has them built |
 | [factory](factory/SKILL.md) | "tell the factory to ..." | Hands a request to the factory, and steers it |
 | [factory-setup](factory-setup/SKILL.md) | "connect this project to the factory" | Writes the project's config and tries it |
 | [factory-map](factory-map/SKILL.md) | "make a feature map" | Describes the app's screens, so that the factory can try changes in the running app |
