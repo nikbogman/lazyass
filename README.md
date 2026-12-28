@@ -138,6 +138,8 @@ A message is read between two steps. If lazyass has a question, the status is `w
 
 `--project` is a path or the name of a folder next to lazyass. `-` as the request reads it from stdin.
 
+`lazyass status <name>` also shows what the agents used: their number, their own working time without waiting, and the cost at API prices. With a Claude subscription you pay nothing extra.
+
 A finished feature keeps its worktree until you run `lazyass clean`. It asks `gh` which pull requests are merged, and removes those features' worktrees and local branches. Their status and log stay. It leaves a feature alone, and says why, if anything in it is not in the merged pull request.
 
 State lives in `~/.lazyass` (`LAZYASS_HOME`): worktrees, status and a log per feature.
