@@ -42,9 +42,13 @@ export async function stuck(s: State, reason: string): Promise<never> {
 /**
  * Puts the branch and the state back to before an update that is going on, if there is one.
  * Git first and one save at the end: killed in between, the update goes on from its merge commit (see `moveBranch`).
+ * `patch` is saved in that same save, or alone if there is nothing to undo: what makes the update a failed one.
  */
-export async function undoUpdate(s: State) {
-  if (!s.updating) return;
+export async function undoUpdate(s: State, patch?: Parameters<typeof update>[1]) {
+  if (!s.updating) {
+    if (patch) update(s, patch);
+    return;
+  }
   const { before, base, baseSha, reviews, fixed, roundsFrom, app, test, addedTests, progress } = s.updating;
   const wt = worktreeDir(s.name);
   await git(wt, ["reset", "--quiet", "--hard", before]);
@@ -64,6 +68,7 @@ export async function undoUpdate(s: State) {
     lastFailure: undefined,
     rejected: undefined,
     updating: undefined,
+    ...patch,
   });
 }
 
