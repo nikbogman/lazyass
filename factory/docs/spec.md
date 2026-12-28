@@ -110,7 +110,7 @@ Config, the start script, the browser's protection and the upkeep of the map are
 - **An allowlist.** Agents can use only the tools and commands named for them; everything else is refused without asking. The Builder can edit its worktree, run the `check` commands, and use `git status`, `log`, `diff`, `add` and `commit`. No other agent has a shell.
 - **Never pushing, merging or deploying.** The program pushes the feature's own branch and opens the pull request. Merging and deploying are the user's.
 - **Secrets.** Agents can't read or edit off-limits files, copied files or `lazyass.toml`. Before a push, every commit on the branch is checked for those, for git-ignored files and for feature state. One match and nothing is pushed.
-- **Pull requests are public.** The program never puts the output of checks or the user's words in one, and agents are told not to quote them. The first may contain secrets, the second are private.
+- **A pull request may be public.** The program never puts the output of checks or the user's words in one, and agents are told not to quote them. The first may contain secrets, the second are private.
 - The user's own Claude settings and MCP servers are not loaded, so only these rules apply.
 
 This prevents accidents. It is not a sandbox: `setup` and `check` run code the Builder wrote.
