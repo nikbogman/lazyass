@@ -1,8 +1,21 @@
 # The factory
 
-The `lazyass` command. It builds a request in the background, in its own git worktree, by a few agents that each have one job, and opens a pull request. Setup is in the [main README](../README.md#setup).
+The `lazyass` command. It builds a request in the background, in its own git worktree, by a few agents that each have one job, and opens a pull request.
 
 You can use the commands below, or say "tell the factory to ..." in an agent session: the [`factory`](../skills/factory/SKILL.md) skill runs them for you.
+
+## Setup
+
+You need git, [Bun](https://bun.sh) 1.5+, and `claude` and `gh`, both logged in.
+
+```sh
+git clone https://github.com/nikbogman/lazyass.git
+cd lazyass/factory
+bun link          # puts the lazyass command on your PATH
+lazyass install   # links all skills of this repo into Claude Code
+```
+
+The command and the skills run from this folder, so keep it. `git pull` updates both. Then [connect a project](#connect-a-project).
 
 ## Agents
 

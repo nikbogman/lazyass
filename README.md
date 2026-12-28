@@ -12,18 +12,10 @@ My workflow for building software with AI agents. It has two parts:
 
 ## Setup
 
-You need git, Bun 1.5+ and `claude`, logged in. The factory also needs `gh`, logged in.
+Each part is installed on its own:
 
-```sh
-git clone https://github.com/nikbogman/lazyass.git
-cd lazyass/factory
-bun link
-lazyass install   # links the skills into Claude Code
-```
-
-Then, for each project the factory should work on, open a Claude session there and say "connect this project to the factory".
-
-Planning together needs a few more skills: see [Skills](skills/README.md).
+- [Install the skills](skills/README.md#setup), to plan work together
+- [Install the factory](factory/README.md#setup), to have requests built in the background. This includes its skills
 
 ## License
 

@@ -1,6 +1,6 @@
 # Skills
 
-Instructions for the agent sessions I work in. `lazyass install` links them into Claude Code; see [Setup](../README.md#setup).
+Instructions for the agent sessions I work in.
 
 | Skill | Say | What it does |
 |---|---|---|
@@ -9,9 +9,17 @@ Instructions for the agent sessions I work in. `lazyass install` links them into
 | [factory-setup](factory-setup/SKILL.md) | "connect this project to the factory" | Writes the project's config and tries it |
 | [factory-map](factory-map/SKILL.md) | "make a feature map" | Describes the app's screens, so that the factory can try changes in the running app |
 
-The last three are for [the factory](../factory/README.md). `lets-plan` works without it.
+## Setup
 
-`lets-plan` uses `grilling`, `domain-modeling` and `writing-for-agents` from [Matt Pocock's skills](https://github.com/mattpocock/skills). In Claude Code: `/plugin install mattpocock-skills@claude-plugins-official`.
+`lets-plan` works on its own. You need git, Node and a coding agent such as `claude`:
+
+```sh
+npx skills add nikbogman/lazyass --skill lets-plan --global
+```
+
+It uses `grilling`, `domain-modeling` and `writing-for-agents` from [Matt Pocock's skills](https://github.com/mattpocock/skills). In Claude Code: `/plugin install mattpocock-skills@claude-plugins-official`.
+
+The other three need [the factory](../factory/README.md#setup). Its setup installs all four, so then skip the command above.
 
 ## Plan together, build in Orca
 
