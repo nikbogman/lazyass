@@ -7,6 +7,7 @@ import { branchOf } from "../git.ts";
 import { messageText, pauseFile, pending } from "../run/mail.ts";
 import { alive, hasScreenshots, home, load, logPath, screenshotDir, type State, step, worktreeDir } from "../state.ts";
 import { existing } from "./shared.ts";
+import { usage } from "./usage.ts";
 
 export function summary(s: State): string {
   if (s.status === "done") return `[${s.name}] done: ${s.prUrl}`;
@@ -31,9 +32,10 @@ const details = (s: State) =>
     s.status === "done" &&
       s.mapDrift &&
       `Map: ${s.mapDrift} screen${s.mapDrift > 1 ? "s" : ""} changed since the map last described ${s.mapDrift > 1 ? "them" : "it"}. After merging, see which: lazyass map --project "${s.project}"`,
+    usage(s.name),
     `Project: ${s.project}`,
-    `Branch: ${branchOf(s.name)}`,
-    s.status !== "cancelled" && `Worktree: ${worktreeDir(s.name)}`,
+    (s.status !== "done" || existsSync(worktreeDir(s.name))) && `Branch: ${branchOf(s.name)}`, // `clean` removes both
+    existsSync(worktreeDir(s.name)) && `Worktree: ${worktreeDir(s.name)}`,
     hasScreenshots(s.name) && `Screenshots: ${screenshotDir(s.name)}`,
     `Log: ${logPath(s.name)}`,
   ]
