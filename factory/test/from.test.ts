@@ -163,7 +163,7 @@ async function finished(build: object = theirs, mineBuild: object[] = [mine], fi
   /** What the pull request shows. */
   const shown = (into = "main") => origin("diff", "--name-only", `${into}...lazyass/new`).split("\n");
   const listed = () => /## What changed\n([\s\S]*?)(\n\n## |$)/.exec(created().body)![1]!;
-  return { w, other, feat, scenario, answer, created, base, wait, origin, pushed, shown, listed };
+  return { w, other, feat, scenario, answer, gh, created, base, wait, origin, pushed, shown, listed };
 }
 
 /** Starts the new feature, does `meanwhile` while its Builder waits, and lets it finish. */
@@ -310,5 +310,81 @@ describe.concurrent("the handover of a feature that builds on another", () => {
     expect(status).toStartWith("[new] stuck: Forbidden files on the branch: ");
     expect(status).toContain("secrets/key.txt");
     expect(f.pushed()).toBe("");
+  });
+});
+
+/** The new feature is finished too, and `gh` says its pull request is open. */
+async function handedOver(build: object = theirs, mineBuild: object[] = [mine], files?: Record<string, string>) {
+  const f = await finished(build, mineBuild, files);
+  expect(await f.feat.run(...from("other"))).toStartWith("[new] started");
+  expect(await f.wait()).toStartWith("[new] done");
+  write(f.scenario, { "pr.json": JSON.stringify({ state: "OPEN", headRefOid: head(f.w, "new") }) });
+  const lazyassUpdate = () => f.feat.run("update", "new");
+  const edits = () => f.gh().filter((c) => c.args[1] === "edit");
+  const edited = () => edits().at(-1)!;
+  const editedBase = () => edited().args[edited().args.indexOf("--base") + 1];
+  const merges = () => f.origin("log", "--merges", "--format=%s", "lazyass/new");
+  return { ...f, lazyassUpdate, edits, edited, editedBase, merges };
+}
+
+describe.concurrent("lazyass update of a feature that builds on another", () => {
+  test("merges in what matters from the other's branch, and keeps the base", async () => {
+    const f = await handedOver(notes(NOTES), [commit({ "mine.txt": "x", "notes.txt": ONE })]);
+    commitToOther(f.w, { "notes.txt": NOTES.replace("seven", "SEVEN") });
+    expect(await f.lazyassUpdate()).toBe("[new] updating from lazyass/other.");
+    expect(await f.wait()).toStartWith("[new] done");
+    expect(f.merges()).toBe("Merge lazyass/other into lazyass/new");
+    expect(f.editedBase()).toBe("lazyass/other");
+    expect(f.shown("lazyass/other")).toEqual(["mine.txt", "notes.txt"]);
+  });
+
+  test("only moves the pull request to main after a real merge", async () => {
+    const f = await handedOver();
+    sh(f.w.project, "git", "merge", "-q", "--no-ff", "-m", "merge the other", "lazyass/other");
+    sh(f.w.project, "git", "push", "-q", "origin", "main");
+    f.answer("MERGED");
+    const before = head(f.w, "new");
+    expect(await f.lazyassUpdate()).toBe("[new] updating from main.");
+    expect(await f.wait()).toStartWith("[new] done");
+    expect(head(f.w, "new")).toBe(before);
+    expect(f.editedBase()).toBe("main");
+    expect(f.edited().body).not.toContain("## Builds on");
+    expect(f.w.state("new").base).toBe("main");
+    expect(f.shown()).toEqual(["mine.txt"]);
+  });
+
+  test("goes to main after a squash merge, and keeps only its own work when main moves on", async () => {
+    const f = await handedOver(notes(ONE), [commit({ "notes.txt": ONE.replace("ONE", "Once"), "mine.txt": "x" })], {
+      "notes.txt": NOTES,
+    });
+    commitToMain(f.w.project, { "feature.txt": "done", "notes.txt": ONE }, "squashed");
+    f.answer("MERGED");
+    const own = () => /## What changed\n([\s\S]*?)(\n\n## |$)/.exec(f.edited().body)![1]!;
+    const onlyOwn = () => {
+      expect(f.editedBase()).toBe("main");
+      expect(f.shown()).toEqual(["mine.txt", "notes.txt"]);
+      expect(own()).toContain("mine.txt");
+      expect(own()).not.toContain("feature.txt");
+      expect(own()).not.toContain("squashed");
+    };
+    expect(await f.lazyassUpdate()).toBe("[new] updating from main.");
+    expect(await f.wait()).toStartWith("[new] done");
+    onlyOwn();
+
+    commitToMain(f.w.project, { "notes.txt": ONE.replace("seven", "SEVEN") }, "moved on");
+    expect(await f.lazyassUpdate()).toBe("[new] updating from main.");
+    expect(await f.wait()).toStartWith("[new] done");
+    expect(f.edits()).toHaveLength(2);
+    onlyOwn();
+    expect(own()).not.toContain("moved on");
+  });
+
+  test("is refused if nothing moved, or the other's pull request is closed", async () => {
+    const f = await handedOver();
+    const before = [f.w.state("new"), head(f.w, "new")];
+    expect(await f.lazyassUpdate()).toBe("[new] lazyass/other has not moved.");
+    f.answer("CLOSED");
+    expect(await f.lazyassUpdate()).toBe('[new] the pull request of "other", which this builds on, is closed.');
+    expect([f.w.state("new"), head(f.w, "new")]).toEqual(before);
   });
 });
