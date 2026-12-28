@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { parseCause } from "../src/agents/parse.ts";
 import { killTree } from "../src/process.ts";
 import { CAUSE } from "./fake.ts";
-import { cleanup, sh, until, world } from "./helpers.ts";
+import { cleanup, commitToMain, sh, until, world } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
 afterAll(cleanup);
@@ -188,6 +188,24 @@ describe.concurrent("bugfix", () => {
     expect(w.gh()[0].body).toContain("Not passing, or not finished.");
     expect(w.gh()[0].body).not.toContain("CHECK SAYS");
     expect(sh(w.origin, "git", "show", "lazyass/feat:feature.txt")).toBe("try 3");
+  });
+
+  test("an update from main that a Builder resolves is reviewed as a bugfix", async () => {
+    const w = bug({ build: [testStep, { ...fix, gate: "g" }, fix] });
+    await w.cli(["start", "--name", "feat", "feature.txt says bad"]);
+    await w.atGate("g");
+    commitToMain(w.project, { "feature.txt": "other" });
+    w.go("g");
+    expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith("[feat] done");
+
+    expect(agents(w).slice(4)).toEqual(["reviewer", "builder", "reviewer"]);
+    expect(of(w, "builder")[2].prompt).toContain("resolve the conflicts with main");
+    const again = of(w, "reviewer")[1];
+    expect(again.instructions).toContain("Checklist: behaviour");
+    for (const part of ["## Main was just merged", "## Cause", "## The failing test"])
+      expect(again.prompt).toContain(part);
+    expect(w.gh().find((c) => c.args[1] === "create")!.body).toContain("was reviewed again");
+    expect(sh(w.origin, "git", "show", "lazyass/feat:feature.txt")).toBe("done");
   });
 });
 

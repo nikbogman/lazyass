@@ -308,15 +308,14 @@ export async function updateFromMain(s: State) {
     if (e instanceof Halt || e instanceof Redirect) throw e;
     console.error(e);
     try {
-      await undoUpdate(s);
+      const reason = `The update from main failed and was undone: ${messageOf(e)}\nTo try it again: lazyass update ${s.name}`;
+      await undoUpdate(s, { updateFailed: true, blocked: reason, phase: "handover" });
     } catch (undo) {
       // Resume goes on with the update from its merge commit.
       const reason = `The update from main failed, and so did undoing it: ${messageOf(undo)}\nFix the problem, then: lazyass resume ${s.name}`;
       update(s, { status: "stuck", phase: "update", reason });
       throw new Halt();
     }
-    const reason = `The update from main failed and was undone: ${messageOf(e)}\nTo try it again: lazyass update ${s.name}`;
-    update(s, { updateFailed: true, blocked: reason, phase: "handover" });
     if (s.onlyUpdate) await endFailedUpdate(s);
   }
 }
