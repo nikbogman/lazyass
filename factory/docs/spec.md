@@ -16,7 +16,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 | Agent | Job | Writes | Level | Effort |
 |---|---|---|---|---|
 | **Dispatcher** | Writes the spec, picks the recipe, handles later messages | Spec, replies | strong | high |
-| **Planner** | Checks the spec against the code, splits it into tasks and names the files the work [depends on](#updating-from-main) | Plan | strong | high |
+| **Planner** | Checks the spec against the code, splits it into tasks and names the files the work [depends on](#updating-from-main) | Plan | strong | medium |
 | **Explorer** | Finds the cause of a bug, or lists what a cleanup can remove | Cause, or the list | standard | medium |
 | **Builder** | Does one task or fix, runs the checks, commits | Code, progress; on `quick`, a report that the work is [too big](#recipes) | standard, `strong` for retries, review fixes and [updating from main](#updating-from-main) | medium |
 | **Reviewer** | Compares the diff with the spec, using a checklist | Findings | strong | high |

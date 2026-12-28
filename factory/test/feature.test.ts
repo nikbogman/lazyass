@@ -64,7 +64,7 @@ describe.concurrent("feature", () => {
     expect(out).toContain("Recipe: feature: it has two parts");
     expect(w.calls().map((c) => [c.agent, c.level, c.effort])).toEqual([
       ["dispatcher", "strong", "high"],
-      ["planner", "strong", "high"],
+      ["planner", "strong", "medium"],
       ["builder", "standard", "medium"],
       ["builder", "standard", "medium"],
       ["reviewer", "strong", "high"],
