@@ -2,9 +2,11 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { denyRules, forbidden, offLimits } from "../git.ts";
+import { ROOT } from "../paths.ts";
+import { block, stuck, waitForLimit } from "../run/end.ts";
+import { hasScreenshots, log, type State, step, update, worktreeDir } from "../state.ts";
 import { adapter, type Level, type Mcp, type Permissions } from "./adapter.ts";
-import { block, stuck, waitForLimit } from "./end.ts";
-import { denyRules, forbidden, offLimits } from "./git.ts";
 import {
   checkSpec,
   type Invalid,
@@ -15,11 +17,6 @@ import {
   parseVerified,
 } from "./parse.ts";
 import { blocks } from "./prompt.ts";
-import { hasScreenshots, log, type State, step, update, worktreeDir } from "./state.ts";
-
-/** `factory/`: the code, `agents/` and `recipes/`. `skills/` is next to it, in the repo. */
-export const ROOT = dirname(import.meta.dir);
-export const REPO = dirname(ROOT);
 
 /** A Markdown file with `key: value` frontmatter. */
 export function markdown(path: string): { meta: Record<string, string>; body: string } {

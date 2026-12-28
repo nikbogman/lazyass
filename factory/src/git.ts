@@ -2,7 +2,8 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { exec, messageOf, type State, worktreeDir } from "./state.ts";
+import { exec } from "./process.ts";
+import { messageOf, type State, worktreeDir } from "./state.ts";
 
 export type Config = {
   setup: string[];

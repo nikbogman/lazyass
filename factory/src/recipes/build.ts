@@ -1,11 +1,12 @@
 // The step every recipe shares: a Builder, then the checks.
-import type { Level } from "./adapter.ts";
-import { builderPermissions, describe, read, runAgent, tail } from "./agents.ts";
-import { block, stuck } from "./end.ts";
-import { commitAll, discardNoise, forbidden, hasChanges } from "./git.ts";
-import { blocks, checksPart, mapNote, offLimitsPart, specPart } from "./prompt.ts";
-import { exec, log, save, type State, step, update, worktreeDir } from "./state.ts";
-import { between } from "./steer.ts";
+import type { Level } from "../agents/adapter.ts";
+import { builderPermissions, describe, read, runAgent, tail } from "../agents/agents.ts";
+import { blocks, checksPart, mapNote, offLimitsPart, specPart } from "../agents/prompt.ts";
+import { commitAll, discardNoise, forbidden, hasChanges } from "../git.ts";
+import { exec } from "../process.ts";
+import { block, stuck } from "../run/end.ts";
+import { between } from "../run/steer.ts";
+import { log, save, type State, step, update, worktreeDir } from "../state.ts";
 
 const CHECK_TIMEOUT = 15 * 60_000;
 

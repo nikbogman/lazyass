@@ -1,6 +1,13 @@
 #!/usr/bin/env bun
-import { cancel, map, pause, resume, run, start, status, steer, USAGE } from "./commands.ts";
-import { install } from "./install.ts";
+import { cancel } from "./commands/cancel.ts";
+import { install } from "./commands/install.ts";
+import { map } from "./commands/map.ts";
+import { pause, resume } from "./commands/pause.ts";
+import { run } from "./commands/run.ts";
+import { USAGE } from "./commands/shared.ts";
+import { start } from "./commands/start.ts";
+import { status } from "./commands/status.ts";
+import { steer } from "./commands/steer.ts";
 import { messageOf } from "./state.ts";
 
 const commands: Record<string, (args: string[]) => unknown> = {

@@ -1,0 +1,77 @@
+// Running other programs, and stopping them.
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+export async function killTree(pid: number) {
+  if (process.platform === "win32") {
+    await Bun.spawn(["taskkill", "/PID", String(pid), "/T", "/F"], {
+      stdout: "ignore",
+      stderr: "ignore",
+      windowsHide: true,
+    }).exited;
+    return;
+  }
+  // ponytail: processes that already detached from their parent are missed; use cgroups if that matters.
+  const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid="]).stdout.toString();
+  const pairs = ps
+    .trim()
+    .split("\n")
+    .map((l) => l.trim().split(/\s+/).map(Number));
+  const tree = [pid];
+  for (let i = 0; i < tree.length; i++) tree.push(...pairs.filter((p) => p[1] === tree[i]).map((p) => p[0]!));
+  for (const p of tree) {
+    try {
+      process.kill(p, "SIGKILL");
+    } catch {}
+  }
+}
+
+const children = new Set<number>();
+/** Stops what `exec` is running now. */
+export const killChildren = () => Promise.all([...children].map(killTree));
+
+export type Result = { code: number; out: string; err: string };
+
+/** What Bun.spawn needs to run a shell command line. */
+export const shell = (line: string) =>
+  process.platform === "win32"
+    ? // cmd takes off the outer quotes and reads the rest as typed, so Bun must not quote it again.
+      { cmd: [process.env.comspec || "cmd.exe", "/d", "/s", "/c", `"${line}"`], windowsVerbatimArguments: true }
+    : { cmd: ["/bin/sh", "-c", line] };
+
+/** Runs a program (array) or a shell command line (string). Output goes through files, so a stray child can't hang us. */
+export async function exec(
+  cmd: string[] | string,
+  o: { cwd: string; input?: string; timeoutMs: number; env?: Record<string, string | undefined> },
+): Promise<Result> {
+  const tmp = mkdtempSync(join(tmpdir(), "lazyass-"));
+  const [outFile, errFile] = [join(tmp, "out"), join(tmp, "err")];
+  const [out, err] = [openSync(outFile, "w"), openSync(errFile, "w")];
+  const env = o.env ?? process.env;
+  let timedOut = false;
+  try {
+    const { pid, exited } = Bun.spawn({
+      ...(typeof cmd === "string" ? shell(cmd) : { cmd }),
+      cwd: o.cwd,
+      env,
+      stdin: o.input === undefined ? "ignore" : new TextEncoder().encode(o.input),
+      stdout: out,
+      stderr: err,
+      windowsHide: true,
+    });
+    children.add(pid);
+    const timer = setTimeout(() => ((timedOut = true), void killTree(pid)), o.timeoutMs);
+    const code = await exited.finally(() => (clearTimeout(timer), children.delete(pid)));
+    const errText = readFileSync(errFile, "utf8") + (timedOut ? `\ntimed out after ${o.timeoutMs / 1000}s` : "");
+    return { code: timedOut ? 124 : code, out: readFileSync(outFile, "utf8"), err: errText };
+  } finally {
+    closeSync(out);
+    closeSync(err);
+    try {
+      rmSync(tmp, { recursive: true, force: true });
+    } catch {
+      // a leftover child may still hold the files
+    }
+  }
+}

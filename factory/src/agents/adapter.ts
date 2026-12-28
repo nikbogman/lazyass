@@ -1,5 +1,5 @@
 // The only part that knows how to start a vendor's coding agent.
-import { exec } from "./state.ts";
+import { exec } from "../process.ts";
 
 export type Level = "standard" | "strong" | "max";
 export type Permissions = { tools: string[]; allow: string[]; deny: string[] };

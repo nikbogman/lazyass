@@ -2,7 +2,7 @@
 // It stops the app's whole process tree when its stdin closes: when lazyass says so, or dies in any way.
 import { openSync } from "node:fs";
 
-import { killTree, shell } from "./state.ts";
+import { killTree, shell } from "../process.ts";
 
 const [log, command] = process.argv.slice(2);
 const out = openSync(log!, "w");

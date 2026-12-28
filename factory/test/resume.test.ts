@@ -3,7 +3,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { killTree } from "../src/state.ts";
+import { killTree } from "../src/process.ts";
 import { cleanup, until, world } from "./helpers.ts";
 
 setDefaultTimeout(180_000);

@@ -3,8 +3,8 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { parseReply } from "../src/parse.ts";
-import { killTree } from "../src/state.ts";
+import { parseReply } from "../src/agents/parse.ts";
+import { killTree } from "../src/process.ts";
 import { PLAN } from "./fake.ts";
 import { cleanup, sh, until, world } from "./helpers.ts";
 

@@ -2,11 +2,11 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { AGENTS, changedRecipe, produce, stateFile } from "./agents.ts";
+import { AGENTS, changedRecipe, produce, stateFile } from "../agents/agents.ts";
+import { blocks, contextPart, requestPart } from "../agents/prompt.ts";
+import { featureDir, save, type State, update } from "../state.ts";
 import { block, Halt, pauseIfAsked, Redirect } from "./end.ts";
 import { mailLock, messageText, pauseFile, pending } from "./mail.ts";
-import { blocks, contextPart, requestPart } from "./prompt.ts";
-import { featureDir, save, type State, update } from "./state.ts";
 
 // Set while the Dispatcher reads a message, and left set if that ends the feature: don't start on messages again.
 let handling = false;

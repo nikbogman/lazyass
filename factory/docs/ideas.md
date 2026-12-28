@@ -22,7 +22,7 @@ Invalid feature name "": use a-z, 0-9 and "-", up to 50 characters.
 - A request with some Latin letters gets its name as before.
 - A wrong `--name`, also an empty one, is still refused.
 
-**Where:** the function `start` in [factory/src/cli.ts](../src/cli.ts), where `checkName` gets `values.name ?? request...`. The name must match `NAME` in the same file, because it becomes a folder and a branch.
+**Where:** the function `start` in [factory/src/commands/start.ts](../src/commands/start.ts), where `checkName` gets `values.name ?? request...`. The name must match `NAME` in [shared.ts](../src/commands/shared.ts), because it becomes a folder and a branch.
 
 **Test:** in [factory/test/cli.test.ts](../test/cli.test.ts), in `describe.concurrent("start", ...)`. The first test there, which "makes a name", is a good example. Start with a Cyrillic request and no `--name`, read the name from the output (`[<name>] started in ...`), and check that `w.state(name).request` is the original text.
 

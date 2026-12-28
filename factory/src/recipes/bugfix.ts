@@ -1,12 +1,21 @@
 // The bugfix recipe: an Explorer finds the cause, a Builder writes a failing test and then the fix, then review.
-import { AGENTS, markdown, produce } from "./agents.ts";
+import { AGENTS, markdown, produce } from "../agents/agents.ts";
+import {
+  blocks,
+  checksPart,
+  contextPart,
+  offLimitsPart,
+  requestPart,
+  said,
+  specPart,
+  visibleAsk,
+} from "../agents/prompt.ts";
+import { branchOf, discardNoise, git, hasChanges, headOf, zlist } from "../git.ts";
+import { block, stuck } from "../run/end.ts";
+import { between } from "../run/steer.ts";
+import { save, type State, update, worktreeDir } from "../state.ts";
 import { buildUntilGreen, commands, runBuilder } from "./build.ts";
-import { block, stuck } from "./end.ts";
 import { reviewLoop } from "./feature.ts";
-import { branchOf, discardNoise, git, hasChanges, headOf, zlist } from "./git.ts";
-import { blocks, checksPart, contextPart, offLimitsPart, requestPart, said, specPart, visibleAsk } from "./prompt.ts";
-import { save, type State, update, worktreeDir } from "./state.ts";
-import { between } from "./steer.ts";
 
 async function findCause(s: State) {
   await between(s);

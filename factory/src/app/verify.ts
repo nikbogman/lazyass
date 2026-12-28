@@ -2,13 +2,14 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import type { Mcp } from "./adapter.ts";
-import { AGENTS, produce, ROOT, tail } from "./agents.ts";
+import type { Mcp } from "../agents/adapter.ts";
+import { AGENTS, produce, tail } from "../agents/agents.ts";
+import { blocks, requestPart, said, specPart } from "../agents/prompt.ts";
+import { discardNoise, headOf } from "../git.ts";
+import { ROOT } from "../paths.ts";
+import { between } from "../run/steer.ts";
+import { featureDir, type Finding, log, messageOf, screenshotDir, type State, update, worktreeDir } from "../state.ts";
 import { findBrowser, type Options, TOOLS } from "./browser.ts";
-import { discardNoise, headOf } from "./git.ts";
-import { blocks, requestPart, said, specPart } from "./prompt.ts";
-import { featureDir, type Finding, log, messageOf, screenshotDir, type State, update, worktreeDir } from "./state.ts";
-import { between } from "./steer.ts";
 
 const START_TIMEOUT = 3 * 60_000;
 /** The finding for an app that did not start. The Verifier numbers from V1. */
@@ -30,7 +31,7 @@ export function appHelp(s: State, blocking: Finding[]): string | undefined {
 
 export const browserMcp = (o: Options): Mcp => ({
   name: "browser",
-  command: [process.execPath, join(ROOT, "src", "browser.ts"), JSON.stringify(o)],
+  command: [process.execPath, join(ROOT, "src", "app", "browser.ts"), JSON.stringify(o)],
   tools: TOOLS.map((t) => t.name),
 });
 
@@ -50,7 +51,7 @@ export async function startApp(
 ): Promise<{ stop: () => Promise<unknown> } & ({ url: string } | { failure: string })> {
   rmSync(file, { force: true });
   // Detached, so that it outlives us for the moment it needs to stop the app.
-  const holder = Bun.spawn([process.execPath, join(ROOT, "src", "app.ts"), file, command], {
+  const holder = Bun.spawn([process.execPath, join(ROOT, "src", "app", "app.ts"), file, command], {
     cwd,
     detached: true,
     stdio: ["pipe", "ignore", "ignore"],

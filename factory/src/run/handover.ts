@@ -2,17 +2,18 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, read } from "./agents.ts";
-import { bugSections } from "./bugfix.ts";
+import { describe, read } from "../agents/agents.ts";
+import { checkSpec } from "../agents/parse.ts";
+import { blocks, listFindings } from "../agents/prompt.ts";
+import { screensBehind } from "../app/map.ts";
+import { appSection } from "../app/verify.ts";
+import { branchOf, forbidden, git, headOf } from "../git.ts";
+import { exec } from "../process.ts";
+import { bugSections } from "../recipes/bugfix.ts";
+import { lastNotes } from "../recipes/feature.ts";
+import { featureDir, messageOf, type State, update, worktreeDir } from "../state.ts";
 import { block } from "./end.ts";
-import { lastNotes } from "./feature.ts";
-import { branchOf, forbidden, git, headOf } from "./git.ts";
-import { screensBehind } from "./map.ts";
-import { checkSpec } from "./parse.ts";
-import { blocks, listFindings } from "./prompt.ts";
-import { exec, featureDir, messageOf, type State, update, worktreeDir } from "./state.ts";
 import { between, finish } from "./steer.ts";
-import { appSection } from "./verify.ts";
 
 async function writePullRequest(s: State) {
   const file = join(featureDir(s.name), "pr.md");

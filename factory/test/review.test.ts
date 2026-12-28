@@ -1,7 +1,7 @@
 // The review and fix loop.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 
-import { parseFindings } from "../src/parse.ts";
+import { parseFindings } from "../src/agents/parse.ts";
 import { cleanup, world } from "./helpers.ts";
 
 setDefaultTimeout(180_000);

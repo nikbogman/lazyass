@@ -3,8 +3,8 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, symlinkSyn
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { REPO, ROOT } from "./agents.ts";
-import { messageOf } from "./state.ts";
+import { REPO, ROOT } from "../paths.ts";
+import { messageOf } from "../state.ts";
 
 function link(name: string) {
   const src = join(REPO, "skills", name);

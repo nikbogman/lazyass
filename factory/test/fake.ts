@@ -2,7 +2,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import type { Request, Response } from "../src/adapter.ts";
+import type { Request, Response } from "../src/agents/adapter.ts";
 
 type Step = { write?: Record<string, string>; delete?: string[]; commit?: boolean };
 /** `gate`: wait for the test (see `atGate` in helpers.ts). `limit`: fail at the usage limit, which resets in so many ms. */

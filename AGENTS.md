@@ -8,6 +8,15 @@ A **feature** is one request and all work for it. A **recipe** (quick, bugfix, f
 
 ## Working on the code
 
+`src/`, from the bottom up:
+
+- `process.ts`, `state.ts`, `git.ts`: running programs, saved state, git and the rules on what may be pushed
+- `agents/`: the adapter, what each agent hands back and may do, prompts, parsers
+- `app/`: the browser, the project's running app, the Verifier's step, the feature map
+- `recipes/`: the steps of a build, bugfix and feature
+- `run/`: one run from start to pull request, its messages, and how it ends
+- `commands/`: one file per command; `cli.ts` picks one
+
 Run from `factory/`:
 
 ```sh

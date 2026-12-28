@@ -3,10 +3,10 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
-import { claudeArgs } from "../src/adapter.ts";
+import { claudeArgs } from "../src/agents/adapter.ts";
+import { parseCause, parsePlan, parseVerified } from "../src/agents/parse.ts";
 import { loadConfig } from "../src/git.ts";
-import { parseCause, parsePlan, parseVerified } from "../src/parse.ts";
-import { killTree } from "../src/state.ts";
+import { killTree } from "../src/process.ts";
 import { CAUSE, PLAN, REPORT } from "./fake.ts";
 import { cleanup, CONFIG, running, sh, toml, until, world, write } from "./helpers.ts";
 

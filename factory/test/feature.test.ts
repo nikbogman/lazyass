@@ -1,7 +1,7 @@
 // The feature recipe up to the last task: recipe choice, plan, one Builder per task.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 
-import { parsePlan } from "../src/parse.ts";
+import { parsePlan } from "../src/agents/parse.ts";
 import { PLAN } from "./fake.ts";
 import { cleanup, sh, world } from "./helpers.ts";
 

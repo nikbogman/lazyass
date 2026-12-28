@@ -2,7 +2,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
-import { claudeArgs } from "../src/adapter.ts";
+import { claudeArgs } from "../src/agents/adapter.ts";
 import { denyRules, matches } from "../src/git.ts";
 import { cleanup, REPO, toml, world, write } from "./helpers.ts";
 

@@ -2,10 +2,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { AGENTS, markdown, produce, stateFile } from "./agents.ts";
-import { buildUntilGreen } from "./build.ts";
-import { block, stuck } from "./end.ts";
-import { branchOf, git, hasChanges } from "./git.ts";
+import { AGENTS, markdown, produce, stateFile } from "../agents/agents.ts";
 import {
   blocks,
   checksPart,
@@ -17,10 +14,13 @@ import {
   said,
   specPart,
   visibleAsk,
-} from "./prompt.ts";
-import { save, type State, update, worktreeDir } from "./state.ts";
-import { between } from "./steer.ts";
-import { appHelp, verify } from "./verify.ts";
+} from "../agents/prompt.ts";
+import { appHelp, verify } from "../app/verify.ts";
+import { branchOf, git, hasChanges } from "../git.ts";
+import { block, stuck } from "../run/end.ts";
+import { between } from "../run/steer.ts";
+import { save, type State, update, worktreeDir } from "../state.ts";
+import { buildUntilGreen } from "./build.ts";
 
 const revision = (s: State) =>
   `## The plan so far\n${s.plan!.text}\n\n## Revise it\nThe spec has changed. ` +

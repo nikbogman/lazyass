@@ -1,9 +1,9 @@
 // How a run stops before its last step: paused, stuck, or sent back to the top.
 import { existsSync, rmSync } from "node:fs";
 
-import { hasChanges } from "./git.ts";
+import { hasChanges } from "../git.ts";
+import { type State, update } from "../state.ts";
 import { mailLock, pauseFile } from "./mail.ts";
-import { type State, update } from "./state.ts";
 
 /** The run ends here: paused, waiting or blocked. The state is saved. */
 export class Halt extends Error {}

@@ -1,5 +1,5 @@
 // What agents write, and what the script accepts of it.
-import { type Finding, type Recipe, RECIPES, type State } from "./state.ts";
+import { type Finding, type Recipe, RECIPES, type State } from "../state.ts";
 
 export type Invalid = { error: string };
 export type Spec = { stop: string } | { spec: string; sections: Record<string, string>; recipe: Recipe; why: string };

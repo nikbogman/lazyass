@@ -2,12 +2,13 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
-import { adapter, type Permissions } from "./adapter.ts";
-import { markdown, NEVER, secretRules, tail } from "./agents.ts";
+import { adapter, type Permissions } from "../agents/adapter.ts";
+import { markdown, NEVER, secretRules, tail } from "../agents/agents.ts";
+import { parseMapReport } from "../agents/parse.ts";
+import { type Config, git, loadConfig, zlist } from "../git.ts";
+import { killChildren } from "../process.ts";
+import { home, lockFile, type State, worktreeDir } from "../state.ts";
 import { findBrowser } from "./browser.ts";
-import { type Config, git, loadConfig, zlist } from "./git.ts";
-import { parseMapReport } from "./parse.ts";
-import { home, killChildren, lockFile, type State, worktreeDir } from "./state.ts";
 import { browserMcp, removeProfile, startApp } from "./verify.ts";
 
 /** The feature files: every Markdown file of the map but its index. */

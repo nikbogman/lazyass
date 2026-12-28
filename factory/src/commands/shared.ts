@@ -1,0 +1,93 @@
+// What several commands share.
+import { closeSync, existsSync, openSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+
+import { gitTry } from "../git.ts";
+import { REPO, ROOT } from "../paths.ts";
+import { killTree } from "../process.ts";
+import { featureDir, load, lock, RECIPES, type State, update } from "../state.ts";
+
+export const USAGE = `lazyass start [--name <short-name>] [--project <name|path>] [--context <text>] [--recipe ${RECIPES.join("|")}] <request words | ->
+lazyass status [name] [--wait]
+lazyass steer <name> [--wait] <words | ->
+lazyass pause <name> [--now]
+lazyass resume <name>
+lazyass cancel <name>
+lazyass map [--project <name|path>]
+lazyass map check [--project <name|path>] [file.md ...]
+lazyass install`;
+
+const NAME = /^(?!(con|prn|aux|nul|com\d|lpt\d)$)[a-z0-9][a-z0-9-]{0,49}$/;
+
+export function checkName(name: string | undefined): string {
+  if (!name || !NAME.test(name))
+    throw new Error(`Invalid feature name "${name ?? ""}": use a-z, 0-9 and "-", up to 50 characters.`);
+  return name;
+}
+
+export function existing(name: string | undefined): State {
+  const s = load(checkName(name));
+  if (!s) throw new Error(`[${name}] no such feature.`);
+  return s;
+}
+
+export async function projectRoot(arg: string | undefined): Promise<string> {
+  let dir = process.cwd();
+  if (arg) {
+    const sibling = join(dirname(REPO), arg);
+    dir = !/[\\/]|^\./.test(arg) && existsSync(sibling) ? sibling : resolve(arg);
+    if (!existsSync(dir) || !statSync(dir).isDirectory())
+      throw new Error(`No project "${arg}": not a folder, and not next to lazyass.`);
+  }
+  const r = await gitTry(dir, ["rev-parse", "--show-toplevel"]);
+  if (r.code !== 0) throw new Error(`${dir} is not in a git repository. Name the project with --project.`);
+  return resolve(r.out.trim());
+}
+
+/** The user's words from the arguments, or stdin with `-`. */
+export async function userWords(positionals: string[]): Promise<string> {
+  const words = positionals.join(" ") === "-" ? await Bun.stdin.text() : positionals.join(" ");
+  return words
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n/g, "\n")
+    .trim();
+}
+
+/** Starts `lazyass run` as its own process. */
+export function launch(name: string) {
+  const out = openSync(join(featureDir(name), "run.log"), "a");
+  Bun.spawn([process.execPath, join(ROOT, "src", "cli.ts"), "run", name], {
+    cwd: featureDir(name),
+    detached: true,
+    stdio: ["ignore", out, out],
+    windowsHide: true,
+  }).unref();
+  closeSync(out);
+}
+
+/** Stops the run, if there is one, and returns the feature's lock. */
+export async function takeLock(name: string) {
+  let held = lock(name, 0);
+  for (let i = 0; !held && i < 50; i++) {
+    const { pid } = load(name)!;
+    if (pid) await killTree(pid); // the lock is held, so this pid is the live run
+    held = lock(name, 200);
+  }
+  if (!held) throw new Error(`[${name}] could not stop the run.`);
+  return held;
+}
+
+/** Call with the mail lock, for a feature that has no run. */
+export function restart(name: string, from: State["status"]) {
+  const held = lock(name, 10_000);
+  if (!held) return false;
+  try {
+    const s = load(name)!;
+    if (s.status !== from) return false;
+    update(s, { status: "running", pid: undefined, spawnedAt: Date.now() });
+  } finally {
+    held.close();
+  }
+  launch(name);
+  return true;
+}

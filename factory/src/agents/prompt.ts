@@ -1,6 +1,6 @@
 // The parts of a prompt that more than one agent is shown.
-import { offLimits } from "./git.ts";
-import type { Finding, State } from "./state.ts";
+import { offLimits } from "../git.ts";
+import type { Finding, State } from "../state.ts";
 
 /** Joins the parts that apply. */
 export const blocks = (...parts: (string | false | 0 | undefined)[]) => parts.filter(Boolean).join("\n\n");

@@ -1,0 +1,59 @@
+// `lazyass status`.
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+
+import { branchOf } from "../git.ts";
+import { messageText, pauseFile, pending } from "../run/mail.ts";
+import { alive, hasScreenshots, home, load, logPath, screenshotDir, type State, step, worktreeDir } from "../state.ts";
+import { existing } from "./shared.ts";
+
+export function summary(s: State): string {
+  if (s.status === "done") return `[${s.name}] done: ${s.prUrl}`;
+  if (s.status === "stuck") return `[${s.name}] stuck: ${s.reason!.split("\n")[0]}`;
+  if (s.status === "cancelled") return `[${s.name}] cancelled`;
+  if (s.status === "waiting") return `[${s.name}] waiting for an answer: ${s.question!.replace(/\s+/g, " ")}`;
+  if (s.status === "paused") return `[${s.name}] paused by you, at: ${step(s)}`;
+  if (!alive(s)) return `[${s.name}] dead: the run stopped unexpectedly. Continue with: lazyass run ${s.name}`;
+  if (s.limitUntil)
+    return `[${s.name}] waiting for a usage limit, trying again ${new Date(s.limitUntil).toLocaleString()}: ${step(s)}`;
+  if (existsSync(pauseFile(s.name))) return `[${s.name}] pausing after this task: ${step(s)}`;
+  return `[${s.name}] running: ${step(s)}`;
+}
+
+const details = (s: State) =>
+  [
+    summary(s),
+    s.status === "stuck" && s.reason,
+    ...pending(s).map((id) => `Message not handled yet: ${messageText(s.name, id)}`),
+    s.why && `Recipe: ${s.why}`,
+    s.prUrl && `Pull request: ${s.prUrl}`,
+    s.status === "done" &&
+      s.mapDrift &&
+      `Map: ${s.mapDrift} screen${s.mapDrift > 1 ? "s" : ""} changed since the map last described ${s.mapDrift > 1 ? "them" : "it"}. After merging, see which: lazyass map --project "${s.project}"`,
+    `Project: ${s.project}`,
+    `Branch: ${branchOf(s.name)}`,
+    s.status !== "cancelled" && `Worktree: ${worktreeDir(s.name)}`,
+    hasScreenshots(s.name) && `Screenshots: ${screenshotDir(s.name)}`,
+    `Log: ${logPath(s.name)}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+export async function status(args: string[]) {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { wait: { type: "boolean" } } });
+  const [name] = positionals;
+  if (name) {
+    let s = existing(name);
+    while (values.wait && s.status === "running" && alive(s)) {
+      await Bun.sleep(500);
+      s = existing(name);
+    }
+    // The run may have finished between reading the state and probing the lock.
+    return console.log(details(existing(name)));
+  }
+  if (values.wait) throw new Error("--wait needs a feature name.");
+  const dir = join(home(), "features");
+  const all = (existsSync(dir) ? readdirSync(dir).sort() : []).flatMap((n) => load(n) ?? []);
+  console.log(all.map(summary).join("\n") || "No features yet.");
+}

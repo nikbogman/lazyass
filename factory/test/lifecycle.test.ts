@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { exec, killTree } from "../src/state.ts";
+import { exec, killTree } from "../src/process.ts";
 import { cleanup, running, sh, until, world } from "./helpers.ts";
 
 const hangs = { write: { "wip.txt": "half done", ".env": "KEY=1" }, hang: true };
