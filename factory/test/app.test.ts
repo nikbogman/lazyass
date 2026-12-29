@@ -255,6 +255,19 @@ async function tabs(w: World, port: number) {
         await run(`document.querySelector(${JSON.stringify(selector)}).select()`);
         await send("Input.insertText", { text: words });
       },
+      buildOn: (name: string) =>
+        run(`(() => {
+          const list = document.querySelector("select");
+          list.value = "${name}";
+          list.dispatchEvent(new Event("change", { bubbles: true }));
+        })()`),
+      /** Longer than it takes to empty the field. */
+      hold: async (key: string, selector: string) => {
+        await run(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+        const o = { type: "rawKeyDown", key, code: key, windowsVirtualKeyCode: 8 };
+        for (let i = 0; i < 40; i++) await send("Input.dispatchKeyEvent", { ...o, autoRepeat: i > 0 });
+        await send("Input.dispatchKeyEvent", { ...o, type: "keyUp" });
+      },
       value: async (selector: string) => {
         await there(selector);
         return run<string>(`document.querySelector(${JSON.stringify(selector)}).value`);
@@ -439,7 +452,7 @@ describe.skipIf(!installed)("the page", () => {
 
     rmSync(join(w.scenario, "gh-auth"));
     await page.click(/button "Start"/);
-    await page.wait("Not started: no connection.");
+    await page.wait("No answer came, so this may have started. Starting it again makes no second one.");
     expect(lost).toBe(1);
     await page.click(/button "Start"/);
     expect(await page.wait("Delete the old scores too?")).toContain("path: /threads/sort-films-by-rating\n");
@@ -566,7 +579,7 @@ describe.skipIf(!installed)("the page", () => {
     expect(await two.value(WANT)).toBe("Request of tab two");
     expect(await three.value(WANT)).toBe("");
 
-    // While another one is typed it waits, and comes back as soon as the field is empty.
+    // While another one is typed it waits. Emptying the field doesn't bring it back, else a held Backspace deletes it.
     held = Promise.withResolvers();
     await one.click(START);
     await one.wait("Starting");
@@ -575,9 +588,14 @@ describe.skipIf(!installed)("the page", () => {
     await one.type(WANT, "Hide the scores");
     held.resolve();
     await one.wait("It comes back here after this one.");
-    await one.type(WANT, "");
+    await one.hold("Backspace", WANT);
+    expect(await one.value(WANT)).toBe("");
+    await one.click(".foot .notice button");
     expect(await one.value(WANT)).toBe("Request of tab one");
-    expect(await one.text()).not.toContain("It comes back here");
+    expect(await one.run<string>("document.activeElement.id")).toBe("want");
+    await one.hold("Backspace", WANT);
+    expect(await one.text()).not.toContain("Request of tab one");
+    await one.type(WANT, "Request of tab one");
 
     rmSync(join(w.scenario, "gh-auth"));
     await one.click(START);
@@ -629,6 +647,39 @@ describe.skipIf(!installed)("the page", () => {
     expect(readdirSync(join(w.home, "features")).sort()).toEqual(["feat", "sort-films-by-rating"]);
   });
 
+  test("says that a start may have worked when the page was reloaded before the answer", async () => {
+    const w = world({ scenario: { dispatch: ["question", "question"] } });
+    await w.feature();
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    // The server has started the thread, but its answer never gets to the page.
+    const silent = between(port, async (pass) => {
+      await pass();
+      return new Promise<Response>(() => {});
+    });
+    const tab = await (await tabs(w, silent))(pathOf(link));
+    await tab.wait("feat");
+    await tab.click(".side a.act");
+    await tab.type(WANT, "Sort films by rating");
+    await tab.buildOn("feat");
+    await tab.click(START);
+    await until(() => existsSync(join(w.home, "features", "sort-films-by-rating")), 30_000);
+    await tab.reload();
+    expect(await tab.value(WANT)).toBe("Sort films by rating");
+    await tab.wait("No answer came, so this may have started. Starting it again makes no second one.");
+    await tab.reload(); // it is in the field now, and that is still so
+    await tab.wait("Starting it again makes no second one.");
+    const changed = "No answer came, so this may have started. Changed like this, it starts another one.";
+    await tab.type(WANT, "Sort films by year");
+    await tab.wait(changed);
+    expect(await tab.text()).not.toContain("makes no second one");
+    await tab.type(WANT, "Sort films by rating");
+    await tab.wait("Starting it again makes no second one.");
+    await w.cli(["cancel", "feat"]);
+    await tab.wait("This builds on feat, which has ended.");
+    await tab.run(`[...document.querySelectorAll(".notice button")].at(-1).click()`);
+    await tab.wait(changed);
+  });
+
   test("says that the thread to build on has ended, and never starts the request twice for it", async () => {
     const w = world({ scenario: { dispatch: ["question", "question", "question"] } });
     await w.feature();
@@ -639,18 +690,12 @@ describe.skipIf(!installed)("the page", () => {
       return answer.ok && !lost++ ? new Response("gone", { status: 502 }) : answer;
     });
     const tab = await (await tabs(w, lossy))(pathOf(link));
-    const buildOn = (name: string) =>
-      tab.run(`(() => {
-        const list = document.querySelector("select");
-        list.value = "${name}";
-        list.dispatchEvent(new Event("change", { bubbles: true }));
-      })()`);
     await tab.wait("feat");
     await tab.click(".side a.act");
     await tab.type(WANT, "Sort films by rating");
-    await buildOn("feat");
+    await tab.buildOn("feat");
     await tab.click(START);
-    await tab.wait("Not started: no connection.");
+    await tab.wait("No answer came, so this may have started. Starting it again makes no second one.");
     await w.cli(["cancel", "feat"]);
     await tab.wait("This builds on feat, which has ended.");
     expect(await tab.value("select")).toBe("feat");
@@ -663,7 +708,7 @@ describe.skipIf(!installed)("the page", () => {
     await tab.type(ANSWER, "x".repeat(6000));
     await tab.click(".side a.act");
     await tab.type(WANT, "Show the poster");
-    await buildOn("sort-films-by-rating");
+    await tab.buildOn("sort-films-by-rating");
     await w.cli(["cancel", "sort-films-by-rating"]);
     await tab.wait("This builds on sort-films-by-rating, which has ended.");
     await tab.click(START);
@@ -701,6 +746,16 @@ describe.skipIf(!installed)("the page", () => {
     await page.open("/threads/feat");
     await page.wait("Type your answer");
     await page.type(field, "No, keep them", "phone", true);
+    expect(await page.wait("Not sent: it is too long.")).not.toContain('value="No, keep them"');
+    // It comes back with the button, or when the screen opens, and not because the field is empty.
+    await page.type(field, "Yes");
+    expect(await page.type(field, "")).not.toContain('value="No, keep them"');
+    expect(await page.click(/button "Bring it back"/)).toMatch(/textbox "Type your answer".*focused/);
+    expect(await page.look()).toContain('value="No, keep them"');
+    await page.press("Enter");
+    await page.wait('button "Bring it back"');
+    await page.click(/link "Back"/);
+    await page.click(/link "feat/);
     expect(await page.wait("Not sent: it is too long.")).toContain('value="No, keep them"');
 
     how = "out";

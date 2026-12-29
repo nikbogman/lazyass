@@ -5,8 +5,8 @@ import { projectPath, replaceWith, threadPath } from "./address.ts";
 import { Icon } from "./icon.tsx";
 import { useLive } from "./live.ts";
 import { Notice, Offline } from "./parts.tsx";
-import { type Failure, wordsFor } from "./send.ts";
-import { BLANK, type Draft, draftKey, drop, isDraft, start, useStarts } from "./starts.ts";
+import { wordsFor } from "./send.ts";
+import { BLANK, type Draft, draftKey, drop, isDraft, isSame, type Start, start, useStarts } from "./starts.ts";
 import { useStored } from "./storage.ts";
 import { type ProjectView, stateOf } from "./view.ts";
 
@@ -60,7 +60,6 @@ export function RequestScreen({ project, running }: { project: ProjectView; runn
   const [draft, setDraft] = useStored(draftKey(project.id), isDraft, BLANK);
   /** What this screen is starting. It stays in sight until its thread is there. */
   const [starting, setStarting] = useState<Draft>();
-  const [why, setWhy] = useState<Failure>();
   const [isWide] = useState(() => matchMedia("(min-width: 901px)").matches);
   const hasOptions = ({ recipe, level, from }: Draft) => !!(recipe ?? level ?? from);
   const [hadOptions, setHadOptions] = useState(() => hasOptions(draft));
@@ -69,20 +68,27 @@ export function RequestScreen({ project, running }: { project: ProjectView; runn
   useEffect(() => () => void (isHere.current = false), []);
   const shown = starting ?? draft;
   const change = (part: Partial<Draft>) => {
-    if (!starting) setDraft({ ...draft, ...part, id: crypto.randomUUID() });
+    if (starting) return;
+    const next = { ...draft, ...part, id: crypto.randomUUID() };
+    setDraft(next.request.trim() ? next : { ...next, why: undefined });
   };
+  const isBlank = !shown.request.trim();
+  const why = shown.why;
 
   const starts = useStarts(project.id);
-  const failed = starts.find((one) => one.why);
-  const pending = starting ? undefined : starts.find((one) => !one.why);
-  // One that could not be started comes back into the field, but never over what is there.
+  const failed = starts.find((one) => one.draft.why);
+  const pending = starting ? undefined : starts.find((one) => !one.draft.why);
+  /** One that could not be started comes back into the field. */
+  const takeBack = (one: Start) => {
+    setDraft(one.draft);
+    setHadOptions(hasOptions(one.draft));
+    drop(one.id);
+  };
+  // Not whenever the field is empty: a key that is held down would delete it.
   useLayoutEffect(() => {
-    if (!failed || starting || draft.request.trim()) return;
-    setDraft(failed.draft);
-    setHadOptions(hasOptions(failed.draft));
-    setWhy(failed.why);
-    drop(failed.id);
-  }, [failed, starting, draft.request, setDraft]);
+    if (failed && isBlank) takeBack(failed);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- only when the screen opens
+  }, []);
 
   const under = project.threads.filter((t) => stateOf(t).group !== "Finished");
   const from = project.threads.find((t) => t.name === shown.from)?.title ?? shown.from;
@@ -90,20 +96,21 @@ export function RequestScreen({ project, running }: { project: ProjectView; runn
   const hasEnded = shown.from !== undefined && !under.some((t) => t.name === shown.from);
   // The weakest is what an agent has without a level.
   const levels = info?.levels.slice(1) ?? [];
-  const isBlank = !shown.request.trim();
+  const { recipe, level, from: base } = draft;
+  const asked = { project: project.id, request: draft.request.trim(), recipe, level, from: base };
 
   async function begin() {
     if (starting) return;
     if (isBlank) return field.current?.focus();
-    const { recipe, level, from } = draft;
-    setStarting(draft);
-    setWhy(undefined);
-    const going = start(draft, { project: project.id, request: draft.request.trim(), recipe, level, from });
+    setStarting({ ...draft, why: undefined });
+    const going = start(draft, asked);
     setDraft(BLANK);
     const answer = await going;
-    if (!answer.isDone) setStarting(undefined);
     // The user may have gone on to another screen, or to the next request.
-    else if (isHere.current) replaceWith(threadPath(answer.name));
+    if (!isHere.current) return;
+    if (typeof answer === "string") return replaceWith(threadPath(answer));
+    setStarting(undefined);
+    takeBack(answer);
   }
   const submit = (e: SubmitEvent) => {
     e.preventDefault();
@@ -111,10 +118,21 @@ export function RequestScreen({ project, running }: { project: ProjectView; runn
   };
 
   const buildOnNothing = () => {
-    change({ from: undefined });
-    if (why?.code === "not_allowed") setWhy(undefined); // that was why
+    // Not allowed: this was the reason.
+    change({ from: undefined, why: why?.code === "not_allowed" ? undefined : why });
     field.current?.focus();
   };
+
+  const bringBack = (one: Start) => {
+    takeBack(one);
+    field.current?.focus();
+  };
+  const again =
+    why?.code !== "offline"
+      ? ""
+      : isSame(draft, asked)
+        ? " Starting it again makes no second one."
+        : " Changed like this, it starts another one.";
 
   const places = info?.threads;
   return (
@@ -220,12 +238,12 @@ export function RequestScreen({ project, running }: { project: ProjectView; runn
               {`Starting ${inShort(pending.draft.request)}`}
             </p>
           ) : null}
-          {failed?.why ? (
-            <Notice>
-              {`${inShort(failed.draft.request)}: ${wordsFor("start", failed.why)} It comes back here after this one.`}
+          {failed?.draft.why ? (
+            <Notice again={isBlank ? { label: "Bring it back", onClick: () => bringBack(failed) } : undefined}>
+              {`${inShort(failed.draft.request)}: ${wordsFor("start", failed.draft.why)}${isBlank ? "" : " It comes back here after this one."}`}
             </Notice>
           ) : null}
-          {why ? <Notice>{wordsFor("start", why)}</Notice> : null}
+          {why ? <Notice>{wordsFor("start", why) + again}</Notice> : null}
           {hasEnded && !starting ? (
             <Notice again={{ label: "Build on nothing", onClick: buildOnNothing }}>
               {`This builds on ${from}, which has ended.`}

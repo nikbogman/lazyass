@@ -4,17 +4,18 @@ import { isText, oneOf, shape } from "../../factory/src/guards.ts";
 import { isChanged, take, threadNow } from "./live.ts";
 
 /**
- * `offline`: no answer came. Whether the server did it is not known, so the same is sent again with the same `id`.
- * `unknown`: the page was reloaded before the answer came. `too_long` and `logged_out` are the page's own too: the
- * server's code is the same for other reasons.
+ * `offline`: no answer came, also because the page was reloaded. Whether the server did it is not known, so the same is
+ * sent again with the same `id`. `too_long` and `logged_out` are the page's own too: the server's code is the same for
+ * other reasons.
  */
-export type Failure = { code: ErrorCode | "offline" | "unknown" | "too_long" | "logged_out"; message: string };
+export type Failure = { code: ErrorCode | "offline" | "too_long" | "logged_out"; message: string };
+export const NO_ANSWER: Failure = { code: "offline", message: "" };
 export type Answer = { isDone: true; name: string; note?: string } | { isDone: false; why: Failure };
 
 const CODES = ["invalid", "not_found", "name_taken", "not_allowed", "project_problem", "failed"] as const;
 const isRefusal = shape<ApiError>({ error: shape({ code: oneOf(CODES), message: isText }) });
 export const isFailure = shape<Failure>({
-  code: oneOf([...CODES, "offline", "unknown", "too_long", "logged_out"]),
+  code: oneOf([...CODES, "offline", "too_long", "logged_out"]),
   message: isText,
 });
 
@@ -39,7 +40,7 @@ export async function post(path: string, body: object, name?: string): Promise<A
     status = response.status;
     answer = await response.json();
   } catch {
-    return { isDone: false, why: { code: "offline", message: "" } };
+    return { isDone: false, why: NO_ANSWER };
   }
   if (isChanged(answer)) {
     take(answer.thread, before);
@@ -69,8 +70,7 @@ const NOT_ALLOWED: Record<Asked, string> = {
 
 /** What did not happen, and why. */
 export function wordsFor(asked: Asked, { code, message }: Failure): string {
-  if (code === "unknown")
-    return "The page was reloaded before the answer came, so this may have started. Starting it again makes no second one.";
+  if (asked === "start" && code === "offline") return "No answer came, so this may have started.";
   const why = () => {
     switch (code) {
       case "offline":

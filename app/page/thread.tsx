@@ -332,6 +332,8 @@ type Draft = { id: string; text: string; question?: string };
 const isDraft = shape<Draft>({ id: isText, text: isText, question: maybe(isText) });
 const NOTHING: Draft = { id: "", text: "" };
 
+const isTooLongNow = ({ progress: p }: Outgoing) => p.state === "failed" && p.why?.code === "too_long";
+
 /** What the user is writing to the thread, and what became of it while they did. */
 function useWriting(thread: Thread) {
   const [draft, setDraft] = useStored(`draft:${thread.name}`, isDraft, NOTHING);
@@ -341,14 +343,18 @@ function useWriting(thread: Thread) {
   const canSend = thread.actions.includes("message");
   const isBlank = !draft.text.trim();
 
-  // One that was too long goes back into the field, but never over what is there. Then it waits for the next one.
-  const tooLong = outbox.find(({ progress: p }) => p.state === "failed" && p.why?.code === "too_long");
-  useLayoutEffect(() => {
-    if (!tooLong || !canSend || !isBlank) return;
-    setDraft({ id: tooLong.id, text: tooLong.text });
+  /** One that was too long goes back into the field, to be made shorter. */
+  const takeBack = (message: Outgoing) => {
+    setDraft({ id: message.id, text: message.text });
     setTooLong(true);
-    remove([tooLong]);
-  }, [tooLong, canSend, isBlank, setDraft]);
+    remove([message]);
+  };
+  // Not whenever the field is empty: a key that is held down would delete it.
+  useLayoutEffect(() => {
+    const tooLong = outbox.find(isTooLongNow);
+    if (tooLong && canSend && isBlank) takeBack(tooLong);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- only when the screen opens
+  }, []);
 
   // The text of a thread that has ended goes along to a new request, unless something is in there already.
   const isLeftOver = !canSend && !isBlank;
@@ -385,6 +391,7 @@ function useWriting(thread: Thread) {
     goesAlong,
     isTooLong,
     isLate: !isBlank && draft.question !== undefined && draft.question !== asked,
+    takeBack: canSend && isBlank ? takeBack : undefined,
     clear,
     type,
     send: sendNow,
@@ -449,14 +456,22 @@ const Unsent = ({ text }: { text: string }) =>
   );
 
 /** `why`: missing after a reload, and no connection has its own message. */
-function NotSent({ thread, message, why }: { thread: Thread; message: Outgoing; why?: Failure }) {
+function NotSent(props: { thread: Thread; message: Outgoing; why?: Failure; takeBack?: (one: Outgoing) => void }) {
+  const { thread, message, why, takeBack } = props;
   const reason: Failure | undefined = thread.actions.includes("message") ? why : { code: "not_allowed", message: "" };
   const isRefused = reason && reason.code !== "offline";
+  const bringBack = () => {
+    takeBack?.(message);
+    document.querySelector<HTMLElement>(".composer input")?.focus();
+  };
+  const again =
+    !reason || canTryAgain(reason)
+      ? { label: "Send again", onClick: () => sendAgain(message) }
+      : reason.code === "too_long" && takeBack
+        ? { label: "Bring it back", onClick: bringBack }
+        : undefined;
   return (
-    <Notice
-      again={!reason || canTryAgain(reason) ? { label: "Send again", onClick: () => sendAgain(message) } : undefined}
-      onRemove={isRefused ? () => remove([message]) : undefined}
-    >
+    <Notice again={again} onRemove={isRefused ? () => remove([message]) : undefined}>
       {isRefused ? wordsFor("message", reason) : "Not sent"}
     </Notice>
   );
@@ -567,7 +582,7 @@ export function ThreadScreen({ thread, project, running }: { thread: Thread; pro
             <Fragment key={message.id}>
               <Unsent text={message.text} />
               {message.progress.state === "failed" ? (
-                <NotSent thread={thread} message={message} why={message.progress.why} />
+                <NotSent {...{ thread, message }} why={message.progress.why} takeBack={writing.takeBack} />
               ) : null}
             </Fragment>
           ))}
