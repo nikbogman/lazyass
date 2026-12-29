@@ -9,7 +9,8 @@ const literal = (text: string) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 export function maskWorktrees(): (text: string) => string {
   const [first = "", ...rest] = join(home(), "worktrees").split(/[\\/]+/);
   const drive = /^([a-z]):$/i.exec(first)?.[1];
-  const start = drive ? `(?:${drive}:|(?:/mnt)?/${drive})` : literal(first);
+  // Without a drive it starts with a slash. Trying each slash of a long row would take seconds, so only the first counts.
+  const start = drive ? `(?:${drive}:|(?:/mnt)?/${drive})` : `(?<![\\\\/])${literal(first)}`;
   const root = [start, ...rest.map(literal)].join("[\\\\/]+");
   const path = new RegExp(`${root}(?:[\\\\/]+[a-z0-9-]+)?(?![\\w-])`, process.platform === "win32" ? "gi" : "g");
   return (text) => text.replace(path, "the worktree");

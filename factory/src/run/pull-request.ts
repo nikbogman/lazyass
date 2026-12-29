@@ -1,15 +1,23 @@
 // What GitHub says about a feature's pull request.
 import { exec } from "../process.ts";
+import { ActionError } from "../state.ts";
+
+const failed = (full: string) =>
+  new ActionError(
+    "failed",
+    "GitHub could not be asked about the pull request. Check your connection, or log in with: gh auth login",
+    { full },
+  );
 
 /** `gh pr view`, parsed as JSON but not checked yet. */
 async function view(cwd: string, url: string, fields: string): Promise<unknown> {
   const gh = Bun.which("gh");
-  if (!gh) throw new Error("gh is not on PATH");
+  if (!gh) throw new ActionError("failed", "gh is not on PATH");
   const r = await exec([gh, "pr", "view", url, "--json", fields], {
     cwd,
     timeoutMs: 180_000,
   });
-  if (r.code !== 0) throw new Error(`gh pr view failed: ${r.err.trim() || r.out.trim()}`);
+  if (r.code !== 0) throw failed(`gh pr view failed: ${r.err.trim() || r.out.trim()}`);
   try {
     return JSON.parse(r.out);
   } catch {
@@ -25,7 +33,7 @@ export async function pullRequest(cwd: string, url: string): Promise<{ state: st
     const { state, headRefOid: head } = pr;
     if (typeof state === "string" && isCommit(head)) return { state, head };
   }
-  throw new Error("gh pr view gave no state and head commit");
+  throw failed("gh pr view gave no state and head commit");
 }
 
 /**
@@ -41,5 +49,5 @@ export async function mergedInto(cwd: string, url: string): Promise<{ into: stri
       if (typeof merge === "object" && "oid" in merge && isCommit(merge.oid)) return { into, commit: merge.oid };
     }
   }
-  throw new Error("gh pr view gave no base branch and merge commit");
+  throw failed("gh pr view gave no base branch and merge commit");
 }

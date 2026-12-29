@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { isTable } from "../guards.ts";
-import { alive, home, load, lockFile, messageOf, type State, update } from "../state.ts";
+import { ActionError, alive, home, load, lockFile, messageOf, type State, update } from "../state.ts";
 
 /**
  * How many features run at a time, under one LAZYASS_HOME: `features` in its config.toml, or 3, a guess that is not
@@ -14,19 +14,23 @@ import { alive, home, load, lockFile, messageOf, type State, update } from "../s
  */
 export function places(): number {
   const file = join(home(), "config.toml");
-  const bad = (why: string): never => {
-    throw new Error(`${file}: ${why.replace(/\s+/g, " ")}. Example: features = 5`);
+  /** `text`: the same without what the file says. */
+  const bad = (why: string, text = why): never => {
+    throw new ActionError("failed", `config.toml: ${text}. Example: features = 5`, {
+      full: `${file}: ${why.replace(/\s+/g, " ")}. Example: features = 5`,
+    });
   };
   const parse = (): unknown => {
     try {
       return Bun.TOML.parse(readFileSync(file, "utf8"));
     } catch (e) {
-      return bad(`not valid TOML (${messageOf(e)})`);
+      return bad(`not valid TOML (${messageOf(e)})`, "not valid TOML");
     }
   };
   const parsed = existsSync(file) ? parse() : {};
   const raw = isTable(parsed) ? parsed : {};
-  for (const key of Object.keys(raw)) if (key !== "features") bad(`unknown key "${key}"`);
+  for (const key of Object.keys(raw))
+    if (key !== "features") bad(`unknown key "${key}"`, `it may only have the key "features"`);
   const n = raw.features ?? 3;
   return typeof n === "number" && Number.isInteger(n) && n >= 1
     ? n
@@ -46,7 +50,7 @@ type Queued = Extract<State, { status: "queued" }>;
 
 function locked<T>(decide: () => T): T {
   const held = lockFile(join(home(), "queue.db"), 30_000);
-  if (!held) throw new Error("The queue is busy. Try again.");
+  if (!held) throw new ActionError("failed", "The queue is busy. Try again.");
   try {
     return decide();
   } finally {

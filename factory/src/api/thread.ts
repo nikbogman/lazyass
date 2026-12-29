@@ -1,9 +1,10 @@
 // A feature as the API shows it: a chosen view, built field by field. The state also holds the output of failed
 // commands and paths of this machine, so nothing of it is passed on whole.
 import { readdirSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 
 import { allowed, handoverFailed, isStopped } from "../actions/allowed.ts";
+import type { Project } from "../actions/projects.ts";
 import type { Details } from "../actions/status.ts";
 import { checkSpec } from "../agents/parse.ts";
 import { listFindings } from "../agents/prompt.ts";
@@ -71,7 +72,7 @@ export function screenshotsOf(name: string): string[] {
   }
 }
 
-export function threadOf({ state: s, overlaps, pending, runs }: Details): Thread {
+export function threadOf({ state: s, overlaps, pending, runs }: Details, project: Project): Thread {
   const stopped = isStopped(s);
   const limitUntil = s.status === "running" && !stopped ? s.limitUntil : undefined;
   const spec = s.spec ? checkSpec(s.spec, s.request) : undefined;
@@ -79,7 +80,8 @@ export function threadOf({ state: s, overlaps, pending, runs }: Details): Thread
   return {
     name: s.name,
     title: s.name,
-    project: basename(s.project),
+    project: project.name,
+    projectId: project.id,
     request: s.request,
     status: stopped ? "stopped" : s.status,
     step: step(s),
