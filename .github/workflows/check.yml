@@ -50,4 +50,5 @@ jobs:
         run: |
           sudo chown root:root /opt/microsoft/msedge/msedge-sandbox && sudo chmod 4755 /opt/microsoft/msedge/msedge-sandbox
           time timeout 180 microsoft-edge --headless=new --user-data-dir="$(mktemp -d)" --dump-dom about:blank
-      - run: bun test --parallel=2 --shard=${{ matrix.shard }}/3 . ../skills
+      # Bun's own 20 at once make every test wait for the others here, and the longest ones reach their time limit.
+      - run: bun test --parallel=2 --max-concurrency=6 --shard=${{ matrix.shard }}/3 . ../skills
