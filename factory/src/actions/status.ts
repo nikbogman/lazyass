@@ -46,9 +46,10 @@ export const detailsOf = (state: State, others: Overlap[]): Details => ({
   runs: agentRuns(state.name),
 });
 
-export async function statusOfAll(): Promise<Listed[]> {
+/** `find`: for a caller that asks again and again, and need not have git look each time. */
+export async function statusOfAll(find = overlaps): Promise<Listed[]> {
   const all = features();
-  const found = await overlaps(statesOf(all));
+  const found = await find(statesOf(all));
   return all.map((f) => (f.kind === "feature" ? { ...f, overlaps: found.get(f.state.name) ?? [] } : f));
 }
 

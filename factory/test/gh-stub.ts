@@ -25,6 +25,10 @@ if (existsSync(join(dir, "gh-fails"))) {
   console.error("gh: not logged in");
   process.exit(1);
 }
+if (args.includes("mergedAt") && existsSync(join(dir, "gh-time-fails"))) {
+  console.error("gh: server error");
+  process.exit(1);
+}
 // Asking about a pull request, not making one.
 const query = ["state,headRefOid", "baseRefName,mergeCommit", "mergedAt"].some((fields) => args.includes(fields));
 // No pull request can be made, and the branch has none. Asking about another one still works.

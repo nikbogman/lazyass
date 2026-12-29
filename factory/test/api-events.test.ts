@@ -1,9 +1,10 @@
 import { afterAll, afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, readFileSync, rmSync, statSync, utimesSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, readFileSync, rmSync, utimesSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 import type { LiveEvents, Projects, Thread } from "../src/api/types.ts";
 import { killTree } from "../src/process.ts";
+import { replaceFile } from "../src/state.ts";
 import { cleanup, REPO, until as untilIn, world, write } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
@@ -19,12 +20,19 @@ afterAll(cleanup);
 
 type Event = { [K in keyof LiveEvents]: { event: K; data: LiveEvents[K] } }[keyof LiveEvents];
 
-/** The server as a process of its own, from a copy of lazyass that has only the test's folders next to it. */
+/**
+ * The server as a process of its own, from a copy of lazyass that has only the test's folders next to it. Its clock is
+ * 5 minutes ahead once there is a file "later".
+ */
 async function serve(w: World, env: Record<string, string> = {}) {
   const clone = join(w.root, "lazyass", "factory");
   for (const part of ["package.json", "src", "agents", "recipes"])
     cpSync(join(REPO, "factory", part), join(clone, part), { recursive: true });
-  const code = `import { serveApi } from ${JSON.stringify(join(clone, "src", "api", "server.ts"))};
+  const later = join(w.root, "later");
+  const code = `import { existsSync } from "node:fs";
+const now = performance.now.bind(performance);
+performance.now = () => now() + (existsSync(${JSON.stringify(later)}) ? 5 * 60_000 : 0);
+import { serveApi } from ${JSON.stringify(join(clone, "src", "api", "server.ts"))};
 const { url, key } = serveApi({ port: 0 });
 console.log(JSON.stringify({ url, key }));`;
   const p = Bun.spawn([process.execPath, "-e", code], {
@@ -84,7 +92,7 @@ console.log(JSON.stringify({ url, key }));`;
     };
   }
   const get = async <T>(path: string) => (await (await fetch(server.url + path, { headers })).json()) as T;
-  return { ...server, get, listen };
+  return { ...server, get, listen, later: () => write(w.root, { later: "" }) };
 }
 
 const pr = (w: World, more: object) =>
@@ -113,12 +121,17 @@ test("a change made with the command reaches every listener within 2 seconds", a
   expect(one.picture.get("feat")).toEqual(await api.get<Thread>("/v1/threads/feat"));
   expect(one.events.slice(sent).every((e) => e.event === "thread")).toBe(true);
 
-  // Nothing more comes while nothing in the view changes, whatever happens to the files.
-  const quiet = one.events.length;
+  // Nothing more comes while nothing in the view changes, whatever happens to the files. Its time is in the view:
+  // a whole second, because Windows keeps parts of a millisecond that can't be set again.
   const file = join(w.home, "features", "feat", "state.json");
-  const { mtime } = statSync(file);
-  write(w.home, { "features/feat/state.json": JSON.stringify({ ...w.state(), lastFailure: "CHECK SAYS: no" }) });
-  utimesSync(file, mtime, mtime);
+  const time = new Date("2026-12-01T10:00:00Z");
+  utimesSync(file, time, time);
+  await until(() => one.picture.get("feat")?.updatedAt === time.getTime());
+  const quiet = one.events.length;
+  write(w.home, { "features/feat/next.json": JSON.stringify({ ...w.state(), lastFailure: "CHECK SAYS: no" }) });
+  utimesSync(join(w.home, "features", "feat", "next.json"), time, time);
+  replaceFile(join(w.home, "features", "feat", "next.json"), file); // at once: no look sees another time
+  expect(w.state().lastFailure).toBe("CHECK SAYS: no");
   await Bun.sleep(2500);
   expect(one.events.length).toBe(quiet);
 });
@@ -176,6 +189,90 @@ test("a merged pull request is shown with its time, and never asked about again"
   await Bun.sleep(2500);
   expect(asked(w)).toBe(calls);
   expect(three.picture.get("feat")?.pullRequest).toBe("merged");
+});
+
+test("GitHub is asked again after 5 minutes, and after a merge only for its time", async () => {
+  const w = world();
+  await w.feature();
+  pr(w, { state: "MERGED", mergedAt: "2026-12-01T10:00:00Z" });
+  write(w.scenario, { "gh-time-fails": "" });
+  const api = await serve(w);
+  const one = await api.listen();
+  await until(() => one.picture.get("feat")?.pullRequest === "merged");
+  await Bun.sleep(2500);
+  expect(one.picture.get("feat")?.mergedAt).toBeUndefined();
+  expect(asked(w)).toBe(1);
+
+  rmSync(join(w.scenario, "gh-time-fails"));
+  api.later();
+  await until(() => one.picture.get("feat")?.mergedAt === Date.UTC(2026, 11, 1, 10));
+  expect(asked(w)).toBe(1);
+});
+
+test("a look without a change starts no git, and new overlaps are still seen", async () => {
+  const w = world({ scenario: { dispatch: ["question"] } });
+  await w.feature();
+  const plan = (file: string) => ({ text: `## Files\n- ${file}\n`, tasks: ["Do it"] });
+  copyOf(w, "one", { plan: plan("a.ts") });
+  copyOf(w, "two", { plan: plan("b.ts") });
+  const trace = join(w.root, "git-trace");
+  const api = await serve(w, { GIT_TRACE: trace });
+  const one = await api.listen();
+  await one.first();
+  const gits = () => readFileSync(trace, "utf8").split("\n").length;
+  await Bun.sleep(1500);
+  const before = gits();
+  await Bun.sleep(3000);
+  expect(gits()).toBe(before);
+
+  copyOf(w, "two", { plan: plan("a.ts") });
+  await until(() => one.picture.get("one")?.overlaps.some((o) => o.thread === "two"));
+  expect(gits()).toBeGreaterThan(before);
+  await Bun.sleep(1500);
+  const after = gits();
+  api.later();
+  await until(() => gits() > after); // a commit alone changes no state
+});
+
+test("a listener that doesn't read is dropped, and one that is only slow is not", async () => {
+  const w = world({ scenario: { dispatch: ["question"] } });
+  await w.feature();
+  const MB = 1024 * 1024;
+  const change = (n: number) => copyOf(w, "big", { request: `${n} ${"x".repeat(5 * MB)}` });
+  change(0);
+  copyOf(w, "other", { request: "x".repeat(5 * MB) });
+  const api = await serve(w);
+  const reads = await api.listen();
+  await reads.first();
+  const changed = async (n: number) => {
+    change(n);
+    await until(() => reads.picture.get("big")?.request.startsWith(`${n} `), 5000);
+  };
+
+  let [got, isClosed] = [0, false];
+  const { hostname, port, host } = new URL(api.url);
+  const socket = await Bun.connect({
+    hostname,
+    port: Number(port),
+    socket: { data: (_, data) => void (got += data.length), close: () => void (isClosed = true) },
+  });
+  socket.pause();
+  socket.write(`GET /v1/events HTTP/1.1\r\nHost: ${host}\r\nAuthorization: Bearer ${api.key}\r\n\r\n`);
+  // Its first picture is larger than what may wait besides, and a change comes before it has read any of it.
+  await changed(1);
+  await changed(2);
+  socket.resume();
+  await until(() => got > 15 * MB);
+  await Bun.sleep(1500);
+  expect(isClosed).toBe(false);
+
+  socket.pause();
+  for (let n = 3; n < 11; n++) await changed(n);
+  got = 0;
+  socket.resume();
+  await until(() => isClosed);
+  expect(got).toBeLessThan(35 * MB); // of 40
+  expect(reads.picture.get("big")?.request).toStartWith("10 ");
 });
 
 test("without a connection to GitHub the rest works, and the last answer stays", async () => {
@@ -255,6 +352,28 @@ test("resuming a run that never came up launches one process", async () => {
   expect((await w.cli(["resume", "feat"])).out).toBe("[feat] resumed.");
   await w.atGate("g");
   await Bun.sleep(4000); // a second process gives up after 3
+  expect(readFileSync(join(w.home, "features", "feat", "run.log"), "utf8")).not.toContain("is already running");
+  w.go("g");
+  expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith("[feat] done");
+});
+
+test("resuming a run that never came up queues it when all places are taken", async () => {
+  const w = world({ scenario: { build: [gated, gated] } });
+  write(w.home, { "config.toml": "features = 1" });
+  const other = w.own("other", { build: [gated] });
+  await w.cli(["start", "--name", "feat", "add it"]);
+  await w.atGate("g");
+  await w.cli(["pause", "feat", "--now"]);
+  await other.start();
+  await other.atGate();
+  rmSync(join(w.home, "features", "feat", "run.log"));
+  rmSync(join(w.scenario, "at-g"));
+  copyOf(w, "feat", { status: "running", pid: undefined, spawnedAt: 0 });
+  expect((await w.cli(["resume", "feat"])).out).toStartWith("[feat] queued: 1 feature");
+  expect(w.state().status).toBe("queued");
+  await other.run("cancel", "other");
+  await w.atGate("g"); // it starts by itself
+  await Bun.sleep(4000);
   expect(readFileSync(join(w.home, "features", "feat", "run.log"), "utf8")).not.toContain("is already running");
   w.go("g");
   expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith("[feat] done");

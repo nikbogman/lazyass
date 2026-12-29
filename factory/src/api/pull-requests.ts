@@ -31,21 +31,25 @@ export function pullRequestOf(s: State): { pullRequest?: Answer["state"]; merged
   return { pullRequest: last.state, mergedAt: last.mergedAt };
 }
 
-/** Asks GitHub and saves the answer. Without one it throws, and the last answer stays. */
-export async function askGitHub(name: string) {
-  const s = load(name);
-  if (!s?.prUrl) return;
-  const pr = await pullRequest(s.project, s.prUrl);
-  const state = pr.state.toLowerCase();
-  if (!isPullRequestState(state)) throw new Error(`GitHub gave an unknown state: ${pr.state}`);
-  const last = lastAnswer(s);
-  if (last?.state === state || last?.state === "merged") return;
-  const answer: Answer = {
-    url: s.prUrl,
-    state,
-    mergedAt: state === "merged" ? await mergedAt(s.project, s.prUrl) : undefined,
-  };
+function saveAnswer(name: string, answer: Answer) {
   const made = `${answerFile(name)}.${process.pid}.tmp`; // another server may save its own
   writeFileSync(made, JSON.stringify(answer));
   replaceFile(made, answerFile(name));
+}
+
+/** Asks GitHub and saves the answer. Without one it throws, and the last answer stays. Merged is final. */
+export async function askGitHub(name: string) {
+  const s = load(name);
+  if (!s?.prUrl) return;
+  if (lastAnswer(s)?.state !== "merged") {
+    const pr = await pullRequest(s.project, s.prUrl);
+    const state = pr.state.toLowerCase();
+    if (!isPullRequestState(state)) throw new Error(`GitHub gave an unknown state: ${pr.state}`);
+    const last = lastAnswer(s); // another server may have asked meanwhile
+    if (last?.state !== state && last?.state !== "merged") saveAnswer(name, { url: s.prUrl, state });
+  }
+  // On its own, so that a merge is known even if its time is not. Then only the time is asked next time.
+  const now = lastAnswer(s);
+  if (now?.state === "merged" && now.mergedAt === undefined)
+    saveAnswer(name, { ...now, mergedAt: await mergedAt(s.project, s.prUrl) });
 }
