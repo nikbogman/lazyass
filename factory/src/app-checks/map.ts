@@ -70,6 +70,16 @@ export async function screensBehind(s: State): Promise<number | undefined> {
   }
 }
 
+/** How many files the map has, and how many of them are behind the code. Nothing without a map. */
+export async function mapSize(
+  project: string,
+  { verify }: Config,
+): Promise<{ files: number; behind: number } | undefined> {
+  if (!verify || !existsSync(join(project, verify.map, "README.md"))) return;
+  const { files, behind } = await drift(project, verify.map);
+  return { files: files.length, behind: behind.length };
+}
+
 function mapOf(project: string): NonNullable<Config["verify"]> & { config: Config } {
   const config = loadConfig(project);
   const { verify } = config;

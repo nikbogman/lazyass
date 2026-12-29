@@ -2,6 +2,8 @@
 // ponytail: no tables, no `_` for emphasis, no reference links: those show as text. Use a library if agents need them.
 import type { ReactNode } from "react";
 
+import { Icon } from "./icon.tsx";
+
 /** A link only opens another `https:` page. Any other address is no link. */
 export const isWebAddress = (url: string | undefined): url is string =>
   url !== undefined && URL.canParse(url) && new URL(url).protocol === "https:";
@@ -34,8 +36,18 @@ function inline(text: string, isInLink = false): ReactNode[] {
   return parts;
 }
 
+const Ticked = ({ isDone, children }: { isDone: boolean; children: ReactNode }) => (
+  <>
+    <Icon name={isDone ? "check" : "clock"} />
+    <div>
+      <span className="sr">{isDone ? "Done: " : "Not yet: "}</span>
+      {children}
+    </div>
+  </>
+);
+
 const FENCE = /^\s*(`{3,}|~{3,})/;
-const HEADING = /^#{1,6}\s+(.*?)\s*#*$/;
+const HEADING = /^(#{1,6})\s+(.*?)\s*#*$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 const isBlank = (line: string | undefined) => line === undefined || !line.trim();
 const startsBlock = (line: string) => FENCE.test(line) || HEADING.test(line) || ITEM.test(line) || line.startsWith(">");
@@ -57,7 +69,7 @@ function blocks(lines: string[], depth = 0): ReactNode[] {
     const key = at;
     const line = lines[at]!;
     const fence = FENCE.exec(line)?.[1];
-    const heading = HEADING.exec(line)?.[1];
+    const [, marks = "", heading] = HEADING.exec(line) ?? [];
     const item = ITEM.exec(line);
     if (isBlank(line)) at++;
     else if (fence) {
@@ -67,7 +79,9 @@ function blocks(lines: string[], depth = 0): ReactNode[] {
       out.push(<pre key={key}>{code.join("\n")}</pre>);
     } else if (heading !== undefined) {
       at++;
-      out.push(<h3 key={key}>{inline(heading)}</h3>);
+      // app.css makes them larger in a document, where they are its sections.
+      if (marks.length <= 2) out.push(<h2 key={key}>{inline(heading)}</h2>);
+      else out.push(<h3 key={key}>{inline(heading)}</h3>);
     } else if (line.startsWith(">")) {
       const quoted = take((l) => l.startsWith(">")).map((l) => l.replace(/^> ?/, ""));
       out.push(<blockquote key={key}>{blocks(quoted, depth + 1)}</blockquote>);
@@ -89,10 +103,11 @@ function blocks(lines: string[], depth = 0): ReactNode[] {
         const inner = rest.map((l) => l.slice(margin));
         const done = /^\[([ xX])\]\s+(.*)$/.exec(first);
         const isPlain = inner.every((l) => !isBlank(l) && !startsBlock(l));
-        const text = done ? `${done[1] === " " ? "☐" : "☑"} ${done[2]}` : first;
+        const text = done?.[2] ?? first;
+        const said = isPlain ? inline([text, ...inner].join("\n")) : blocks([text, ...inner], depth + 1);
         items.push(
-          <li key={itemKey} className={done ? "check" : undefined}>
-            {isPlain ? inline([text, ...inner].join("\n")) : blocks([text, ...inner], depth + 1)}
+          <li key={itemKey} className={done ? (done[1] === " " ? "check" : "check is-done") : undefined}>
+            {done ? <Ticked isDone={done[1] !== " "}>{said}</Ticked> : said}
           </li>,
         );
         const blank = isBlank(lines[at]) ? 1 : 0;

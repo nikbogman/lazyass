@@ -34,7 +34,7 @@ const KNOWN: [RegExp, string][] = [
   [/^Handover failed:/, "The pull request could not be made or brought up to date."],
   [/^The update from \S+ failed, and so did undoing it:/, "The update failed, and so did undoing it."],
   [/^The update from \S+ failed\./, "The update failed."],
-  [/^lazyass failed:/, "lazyass itself failed."],
+  [/^lazyass failed:/, "The factory itself failed."],
   [/^Its worktree is incomplete: a cancel did not finish\./, "A cancel did not finish. Cancel it again."],
 ];
 
@@ -50,10 +50,17 @@ export function knownReason(reason: string): string | undefined {
   }
 }
 
-/** `lastStep`: what the feature did when its last agent ran. */
-export function reasonOf(s: Extract<State, { status: "stuck" }>, lastStep: string | undefined): string {
+/**
+ * `lastStep`: what the feature did when its last agent ran. `more`: what else the thread has to read. If the reason goes on,
+ * the sentence points there.
+ */
+export function reasonOf(
+  s: Extract<State, { status: "stuck" }>,
+  { lastStep, more }: { lastStep?: string; more: ("notes" | "documents")[] },
+): string {
   // These two phases come after getting stuck, and don't say where that was.
   const at = (s.phase === "blocked" || s.phase === "handover") && lastStep ? lastStep : step(s);
   const known = knownReason(s.reason) ?? `It stopped unexpectedly at this step: ${at}.`;
-  return known === s.reason.trim() ? known : `${known} \`lazyass status ${s.name}\` tells the rest.`;
+  if (known === s.reason.trim()) return known;
+  return `${known} ${more.length ? `The ${more.join(" and ")} tell more.` : "The computer it runs on has the rest."}`;
 }

@@ -1,6 +1,6 @@
 // Asking the server to do something, and the words for when it doesn't.
 import type { ApiError, ErrorCode, ThreadAction } from "../../factory/src/api/types.ts";
-import { isText, oneOf, shape } from "../../factory/src/guards.ts";
+import { type Check, isText, oneOf, shape } from "../../factory/src/guards.ts";
 import { isChanged, take, threadNow } from "./live.ts";
 
 /**
@@ -29,30 +29,40 @@ function whyRefused(status: number, answer: unknown): Failure {
   return { code: status === 403 ? "failed" : code, message };
 }
 
-/** Never throws. `name`: the thread it is about, which is shown as changed before the live updates tell so. */
-export async function post(path: string, body: object, name?: string): Promise<Answer> {
-  const before = name === undefined ? undefined : threadNow(name);
+/** Never throws. */
+export async function ask<T>(
+  o: { method: "POST" | "PATCH"; path: string; body: object },
+  is: Check<T>,
+): Promise<{ isDone: true; said: T } | { isDone: false; why: Failure }> {
   let status: number;
   let answer: unknown;
   try {
     const headers = { "Content-Type": "application/json" };
-    const response = await fetch(`/v1/threads${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+    const response = await fetch(`/v1${o.path}`, { method: o.method, headers, body: JSON.stringify(o.body) });
     status = response.status;
     answer = await response.json();
   } catch {
     return { isDone: false, why: NO_ANSWER };
   }
-  if (isChanged(answer)) {
-    take(answer.thread, before);
-    return { isDone: true, name: answer.thread.name, note: answer.note };
-  }
-  return { isDone: false, why: whyRefused(status, answer) };
+  return is(answer) ? { isDone: true, said: answer } : { isDone: false, why: whyRefused(status, answer) };
 }
 
-export type Asked = "start" | ThreadAction;
+/** `name`: the thread it is about, which is shown as changed before the live updates tell so. */
+export async function post(path: string, body: object, name?: string): Promise<Answer> {
+  const before = name === undefined ? undefined : threadNow(name);
+  const answer = await ask({ method: "POST", path: `/threads${path}`, body }, isChanged);
+  if (!answer.isDone) return answer;
+  const { thread, note } = answer.said;
+  take(thread, before);
+  return { isDone: true, name: thread.name, note };
+}
+
+export type Asked = "start" | "clean" | "settings" | ThreadAction;
 
 const NOT: Record<Asked, string> = {
   start: "Not started",
+  clean: "Not removed",
+  settings: "Not changed",
   message: "Not sent",
   pause: "Not paused",
   resume: "Not resumed",
@@ -61,6 +71,8 @@ const NOT: Record<Asked, string> = {
 };
 const NOT_ALLOWED: Record<Asked, string> = {
   start: "the thread it builds on can't be used.",
+  clean: "nothing can be removed now.",
+  settings: "it can't be changed now.",
   message: "this thread has ended.",
   pause: "nothing is running.",
   resume: "there is nothing to resume.",
@@ -71,6 +83,7 @@ const NOT_ALLOWED: Record<Asked, string> = {
 /** What did not happen, and why. */
 export function wordsFor(asked: Asked, { code, message }: Failure): string {
   if (asked === "start" && code === "offline") return "No answer came, so this may have started.";
+  if (asked === "clean" && code === "offline") return "No answer came, so some may be removed already.";
   const why = () => {
     switch (code) {
       case "offline":

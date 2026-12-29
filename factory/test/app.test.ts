@@ -1,11 +1,22 @@
 // `lazyass app`: the real command, and its page in an installed Chromium.
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { findBrowser } from "../src/app-checks/browser.ts";
 import { killTree } from "../src/process.ts";
-import { cleanup, REPO, until, world, write } from "./helpers.ts";
+import { cleanup, CONFIG, REPO, until, world, write } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
 
@@ -290,6 +301,7 @@ async function tabs(w: World, port: number) {
     return tab;
   };
 }
+const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const pathOf = (link: URL) => link.pathname + link.search;
 
 describe.skipIf(!installed)("the page", () => {
@@ -785,6 +797,8 @@ describe.skipIf(!installed)("the page", () => {
     await tab.type(ANSWER, long);
     await tab.click(".composer button");
     await tab.wait("Bring it back");
+    await tab.reload();
+    await tab.wait("Not sent: it is too long.");
     await w.cli(["cancel", "feat"]);
     await tab.wait("Not sent: this thread has ended. New request takes it along.");
     await tab.click(".side a.act");
@@ -937,6 +951,153 @@ describe.skipIf(!installed)("the page", () => {
     expect(shown).not.toContain("**");
     expect(shown).not.toContain("title: HACKED");
     expect(await page.problems()).toBe("None.");
+  });
+
+  /** A thread that is done, with two screenshots. Its pull request is open. */
+  async function finished(w: World) {
+    write(w.scenario, { "pr.json": JSON.stringify({ state: "OPEN", headRefOid: "1".repeat(40) }) });
+    await w.feature();
+    const spec = [
+      "# Spec\n\n## Request\n> add the feature\n>\n> ## Goal\n> mine",
+      "## Recipe\nfeature: more than one screen",
+      "## Goal\nDates are written out.",
+      "## Out of scope\nThe export.",
+      "## Assumptions\n- The year only shows when it isn't this year.",
+      "## Done when\n- [ ] The list shows 3 November",
+    ].join("\n\n");
+    const app = { sha: "1", passed: true, report: { tried: "- Opened the list.", broken: "None", untested: "None" } };
+    const state = { ...w.state(), spec, app, prUrl: "https://github.example/pr/1" };
+    const dir = join(w.home, "features", "feat");
+    mkdirSync(join(dir, "screenshots"), { recursive: true });
+    for (const file of ["a-film.png", "the-list.png"])
+      writeFileSync(join(dir, "screenshots", file), Buffer.from(PIXEL, "base64"));
+    write(dir, { "state.json": JSON.stringify(state) });
+    return state;
+  }
+
+  test("opens a screenshot and a document of a finished thread, and changes how many threads run at once", async () => {
+    const w = world();
+    const state = await finished(w);
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.wait('link "feat Ready to merge');
+    await page.click(/link "feat/);
+    const done = await page.wait('heading "Dates are written out"');
+    expect(done).toContain("Tried in the app:");
+    expect(done).toContain("Opened the list.");
+    expect(done).toContain("The year only shows when it isn't this year.");
+
+    // The next picture and closing leave one step back: the list of threads.
+    const first = await page.click(/link "Open screenshot: A film"/);
+    expect(first).toMatch(/path: \/threads\/feat\?shot=a-film\.png\n/);
+    expect(first).toContain("1 of 2");
+    expect(await page.click(/button "Next"/)).toContain("2 of 2");
+    expect(await page.click(/button "Next"/)).toContain("2 of 2");
+    expect(await page.press("Escape")).toMatch(/path: \/threads\/feat\n/);
+    // One that is gone meanwhile closes.
+    await page.click(/link "Open screenshot: The list"/);
+    rmSync(join(w.home, "features", "feat", "screenshots", "the-list.png"));
+    write(w.home, { "features/feat/state.json": JSON.stringify({ ...state, updatedAt: Date.now() }) });
+    expect(await page.wait("2 of 2", "phone", { gone: true })).not.toContain("dialog");
+
+    await page.click(/"Documents and cost"/);
+    const spec = await page.click(/link "What will be built"/);
+    expect(spec).toMatch(/path: \/threads\/feat\/documents\/spec\n/);
+    const read = await page.wait('heading "Decided for you"');
+    expect(read).toContain("The list shows 3 November");
+    expect(read).not.toMatch(/mine|Recipe|\[ \]/);
+    expect(await page.click(/link "Back"/)).toMatch(/path: \/threads\/feat\n/);
+    await page.click(/link "Back"/);
+
+    await page.click(/link "Project: project/);
+    expect(await page.click(/link "Settings"/)).toMatch(/path: \/settings\n/);
+    expect(await page.wait("0 of 3 running. New ones start right away.")).toContain("Connected");
+    // Several quick taps end at the last one.
+    for (let i = 0; i < 2; i++) await page.click(/button "More threads at once"/);
+    await page.click(/button "Fewer threads at once"/);
+    await page.wait("0 of 4 running.");
+    await until(() => /features = 4/.test(readFileSync(join(w.home, "config.toml"), "utf8")));
+    await page.open("/settings");
+    await page.wait("0 of 4 running.");
+    expect(await page.problems()).toBe("None.");
+  });
+
+  test("keeps the look for every tab, and says what stays when finished working copies are removed", async () => {
+    const w = world();
+    const state = await finished(w);
+    const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: w.worktree() }).stdout.toString().trim();
+    const url = state.prUrl;
+    const merged = JSON.stringify({ state: "MERGED", headRefOid: head, mergedAt: "2026-01-02T10:00:00Z" });
+    write(w.scenario, { "pr.json": merged, "gh-auth": "The token of somebody is invalid." });
+    write(w.home, { "features/feat/pull-request.json": JSON.stringify({ url, state: "merged", mergedAt: 1 }) });
+    write(w.worktree(), { "mine.txt": "x" });
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const open = await tabs(w, port);
+    const one = await open(pathOf(link));
+    await one.wait("Finished");
+    const two = await open("/settings");
+    await one.go("/settings");
+
+    const theme = (tab: typeof one) => tab.run<string>("document.documentElement.dataset.theme");
+    await one.click(".seg button:nth-child(3)");
+    expect(await theme(one)).toBe("dark");
+    await until(async () => (await theme(two)) === "dark");
+    await one.reload();
+    expect(await theme(one)).toBe("dark");
+
+    // Only whether it is connected, nothing that gh said.
+    await one.wait("Not connected. Log in on the computer with: gh auth login");
+    expect(await one.text()).not.toContain("somebody");
+    rmSync(join(w.scenario, "gh-auth"));
+    await one.click("[aria-label='Check GitHub again']");
+    await until(async () => !(await one.text()).includes("Not connected"));
+
+    await one.wait("1 merged thread still takes up space.");
+    await one.click(".setting .btn");
+    await one.wait("Nothing was removed.");
+    await one.wait("feat stays: there are uncommitted files in its worktree.");
+    rmSync(join(w.worktree(), "mine.txt"));
+    await one.click(".setting .btn");
+    await one.wait("Removed 1 working copy.");
+    await one.wait("No merged thread takes up space now.");
+    expect(existsSync(w.worktree())).toBe(false);
+    await two.wait("No merged thread takes up space now.");
+  });
+
+  test("shows a project's details, and the details of a new one as soon as it is connected", async () => {
+    const chapter = (file: string) => `---\ncovers: ui/${file}\n---\nThe ${file}.\n`;
+    const w = world({
+      config: { ...CONFIG, deploy: "bun ship", verify: { map: "docs/map", start: "bun dev" } },
+      files: {
+        "docs/map/README.md": "The app.",
+        "docs/map/list.md": chapter("list.tsx"),
+        "docs/map/film.md": chapter("film.tsx"),
+        "ui/list.tsx": "a",
+        "ui/film.tsx": "a",
+      },
+    });
+    write(w.project, { "ui/list.tsx": "b" });
+    Bun.spawnSync(["git", "commit", "-qam", "change"], { cwd: w.project });
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.wait("No threads yet");
+    await page.click(/link "Details"/);
+    const details = await page.wait("Screens it can check");
+    expect(details).toContain("1 of 2");
+    expect(details).toContain("One screen has changed since it was last described.");
+    expect(details).toContain("bun ship");
+    expect(details).toContain('button "Copy the deploy command"');
+    expect(details).toContain('heading "project is connected"');
+
+    await page.click(/link "Project: project/);
+    await page.click(/link "Connect a project"/);
+    await page.wait("connect this project to the factory");
+    const other = join(w.root, "pantry");
+    write(other, { "lazyass.toml": 'check = ["true"]\n' });
+    Bun.spawnSync(["git", "init", "-q", other]);
+    expect(await page.wait("Environment")).toContain('link "Project: pantry"');
   });
 
   test("has a screen for no project, no thread and no connection, and connects again", async () => {

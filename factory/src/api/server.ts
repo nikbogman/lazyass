@@ -1,6 +1,7 @@
 // The API: threads over HTTP. It only listens on this computer, and only answers who has the key.
 import { join } from "node:path";
 
+import { connections } from "../actions/connections.ts";
 import { needsRevival } from "../actions/shared.ts";
 import { ROOT } from "../paths.ts";
 import { exec } from "../process.ts";
@@ -10,7 +11,7 @@ import { liveUpdates } from "./events.ts";
 import { apiKey, isKey } from "./key.ts";
 import { all, allProjects, info, ofThread, thread } from "./read.ts";
 import { documentsOf, screenshotsOf } from "./thread.ts";
-import type { Threads } from "./types.ts";
+import type { Connections, Threads } from "./types.ts";
 
 type Live = ReturnType<typeof liveUpdates>;
 type Handler = (request: Request) => Response | Promise<Response>;
@@ -98,6 +99,7 @@ function methodsAt([resource, name, kind, file, ...rest]: string[]): string[] | 
   if (rest.length) return;
   if (name === undefined) {
     const at = {
+      connections: ["GET"],
       events: ["GET"],
       info: ["GET"],
       projects: ["GET"],
@@ -115,6 +117,7 @@ function methodsAt([resource, name, kind, file, ...rest]: string[]): string[] | 
 
 async function read([resource, name, kind, file = ""]: string[]): Promise<Response> {
   if (resource === "info") return send(await info());
+  if (resource === "connections") return send((await connections()) satisfies Connections);
   if (resource === "projects") return send(await allProjects());
   reviveLost();
   if (name === undefined) return send({ threads: (await all()).threads } satisfies Threads);

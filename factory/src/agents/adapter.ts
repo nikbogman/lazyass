@@ -1,5 +1,5 @@
 // The only part that knows how to start a vendor's coding agent.
-import { isNumber, isTable, isText } from "../guards.ts";
+import { isFlag, isNumber, isTable, isText } from "../guards.ts";
 import { exec } from "../process.ts";
 import type { Level } from "../state.ts";
 
@@ -159,6 +159,15 @@ const claude: Adapter = async (r) => {
   };
 };
 
+/** Reads the login that is saved on this computer. Nothing is asked of a model. */
+async function hasClaudeLogin(o: { cwd: string; timeoutMs: number }): Promise<boolean | undefined> {
+  const bin = Bun.which("claude");
+  if (!bin) return false;
+  const { out } = await exec([bin, "auth", "status", "--json"], o);
+  const answer: unknown = JSON.parse(out);
+  return isTable(answer) && isFlag(answer.loggedIn) ? answer.loggedIn : undefined;
+}
+
 /** LAZYASS_ADAPTER=fake runs the script named by LAZYASS_FAKE instead of a real agent (for tests). */
 export async function adapter(): Promise<Adapter> {
   const name = process.env.LAZYASS_ADAPTER || "claude";
@@ -166,4 +175,9 @@ export async function adapter(): Promise<Adapter> {
   // eslint-disable-next-line @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-member-access -- a test's own module
   if (name === "fake") return (await import(process.env.LAZYASS_FAKE!)).default;
   throw new Error(`Unknown adapter "${name}".`);
+}
+
+/** Whether the agent can be used. Nothing: not known. */
+export async function isLoggedIn(o: { cwd: string; timeoutMs: number }): Promise<boolean | undefined> {
+  return process.env.LAZYASS_ADAPTER === "fake" ? true : hasClaudeLogin(o);
 }

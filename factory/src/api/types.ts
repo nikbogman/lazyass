@@ -73,6 +73,8 @@ export type Thread = {
   pullRequest?: "open" | "merged" | "closed";
   /** When it was merged. */
   mergedAt?: number;
+  /** Its working copy still takes up space on the computer. `POST /v1/clean` removes those of merged threads. */
+  hasCopy: boolean;
   updatedAt: number;
 };
 
@@ -118,7 +120,12 @@ export type Project = {
     /** The lowest level any agent runs at. Missing: each uses its usual one. */
     level?: string;
   };
+  /** The screens that its feature map describes, and how many of those changed since. Missing without a map. */
+  screens?: { all: number; changed: number };
 };
+
+/** `GET /v1/connections`: whether each can be used from this computer. Missing: not known. Asking takes some seconds. */
+export type Connections = { github?: boolean; claude?: boolean };
 
 /** `GET /v1/projects`: one per repository. */
 export type Projects = { projects: Project[] };

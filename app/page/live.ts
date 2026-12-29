@@ -42,6 +42,7 @@ const isThread = shape<Thread>({
   prUrl: maybe(isText),
   pullRequest: maybe(oneOf(["open", "merged", "closed"])),
   mergedAt: maybe(isNumber),
+  hasCopy: isFlag,
   updatedAt: isNumber,
 });
 export const isChanged = shape<Changed>({ thread: isThread, note: maybe(isText) });
@@ -63,10 +64,11 @@ const isProjects = shape<Projects>({
           level: maybe(isText),
         }),
       ),
+      screens: maybe(shape({ all: isNumber, changed: isNumber })),
     }),
   ),
 });
-const isInfo = shape<Info>({
+export const isInfo = shape<Info>({
   version: isText,
   recipes: isTexts,
   levels: isTexts,
@@ -106,7 +108,14 @@ export function take(thread: Thread, before: Thread | undefined) {
     set({ threads: new Map(live.threads).set(thread.name, thread) });
 }
 
-async function read<T>(path: string, is: Check<T>): Promise<T> {
+let infosTaken = 0;
+/** What the server said after a change to the settings. An answer that was asked for before it is older. */
+export function takeInfo(info: Info) {
+  infosTaken++;
+  set({ info });
+}
+
+export async function read<T>(path: string, is: Check<T>): Promise<T> {
   const response = await fetch(path);
   const body: unknown = await response.json();
   if (!response.ok || !is(body)) throw new Error(`${path} gave no usable answer.`);
@@ -115,10 +124,11 @@ async function read<T>(path: string, is: Check<T>): Promise<T> {
 
 /** Projects have no live updates, so they are asked for with every fresh list of threads and for each new project. */
 export async function loadProjects() {
+  const taken = infosTaken;
   try {
     await Promise.all([
       read("/v1/projects", isProjects).then(({ projects }) => set({ projects })),
-      read("/v1/info", isInfo).then((info) => set({ info })),
+      read("/v1/info", isInfo).then((info) => (taken === infosTaken ? set({ info }) : undefined)),
     ]);
   } catch (e) {
     lost(e);

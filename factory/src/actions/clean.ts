@@ -86,7 +86,10 @@ async function cleanOne(name: string): Promise<{ outcome: Cleaned; freed: number
     const pr = await pullRequest(s.project, prUrl);
     if (pr.state === "OPEN") return skipped(plain("its pull request is still open."));
     if (pr.state !== "MERGED")
-      return skipped(plain(`its pull request was closed without merging. To remove it: lazyass cancel ${name}.`));
+      return skipped({
+        why: `its pull request was closed without merging. To remove it: lazyass cancel ${name}.`,
+        text: "its pull request was closed without merging. To remove it too, cancel the thread.",
+      });
     const why = await unsaved(s, pr.head);
     if (why) return skipped(why);
     // Merged is delivered. And a stuck feature could be run again, which needs the worktree.

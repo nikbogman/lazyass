@@ -9,6 +9,7 @@ import { useLive } from "./live.ts";
 import { isWebAddress, Led, Markdown } from "./markdown.tsx";
 import { clearArrived, type Outgoing, remove, send, sendAgain, useOutbox } from "./outbox.ts";
 import { Chip, Composer, Mine, Modal, NewRequest, Notice, Offline, Says, Tasks } from "./parts.tsx";
+import { Listed, Papers, Results, Viewer } from "./results.tsx";
 import { canTryAgain, type Failure, post, wordsFor } from "./send.ts";
 import { BLANK, draftKey, isDraft as isRequest } from "./starts.ts";
 import { store, stored, useStored } from "./storage.ts";
@@ -78,21 +79,17 @@ function Stuck({ thread }: { thread: Thread }) {
     <>
       <Led>{first}</Led>
       <Markdown>{rest}</Markdown>
-      {thread.notes.length ? (
-        <Markdown>
-          {thread.notes.length > 1
-            ? ["**Notes:**", ...thread.notes.map((note) => `- ${note}`)].join("\n")
-            : `**Notes:** ${thread.notes[0]}`}
-        </Markdown>
-      ) : null}
+      <Listed label="Notes" items={thread.notes} />
       {stands ? (
         <p>
           <span className="strong">Where it stands:</span> {stands}.
         </p>
       ) : null}
+      <Results thread={thread} />
       <PullRequest url={thread.prUrl} kind="secondary">
         Open the draft
       </PullRequest>
+      <Papers thread={thread} />
     </>
   );
 }
@@ -104,10 +101,12 @@ function Done({ thread }: { thread: Thread }) {
     <>
       <Led>{thread.goal ?? "The work is done"}</Led>
       {thread.pullRequest === "closed" ? <p>Its pull request was closed without merging.</p> : null}
+      <Results thread={thread} />
       <PullRequest url={thread.prUrl} kind={isOpen ? "primary" : "secondary"}>
         Open pull request
       </PullRequest>
       {kind === "ready" && isOpen ? <p className="note muted">Merging is up to you.</p> : null}
+      <Papers thread={thread} isOpen={isMerged(thread)} />
     </>
   );
 }
@@ -161,6 +160,7 @@ function Now({ thread, running }: { thread: Thread; running: number }) {
             {thread.tasks.length ? `${doneOf(thread, "was", "were")}. ` : ""}What was done stays on its own branch on
             the computer.
           </p>
+          <Papers thread={thread} />
         </>
       );
   }
@@ -457,7 +457,7 @@ const Unsent = ({ text }: { text: string }) =>
     <Mine>{text}</Mine>
   );
 
-/** `why`: missing after a reload, and no connection has its own message. */
+/** `why`: missing if nobody knows whether it arrived. No connection has its own message. */
 function NotSent(props: { thread: Thread; message: Outgoing; why?: Failure; takeBack?: (one: Outgoing) => void }) {
   const { thread, message, why, takeBack } = props;
   const reason: Failure | undefined = thread.actions.includes("message") ? why : { code: "not_allowed", message: "" };
@@ -496,7 +496,15 @@ function useKeptFocus() {
   });
 }
 
-export function ThreadScreen({ thread, project, running }: { thread: Thread; project: string; running: number }) {
+export function ThreadScreen(props: {
+  thread: Thread;
+  project: string;
+  running: number;
+  /** The screenshot that is open. */
+  shot?: string;
+  path: string;
+}) {
+  const { thread, project, running, shot, path } = props;
   useKeptFocus();
   const controls = useControl(thread);
   const [isAsking, setAsking] = useState(false);
@@ -600,6 +608,9 @@ export function ThreadScreen({ thread, project, running }: { thread: Thread; pro
         </div>
         <Foot thread={thread} controls={controls} writing={writing} />
       </div>
+      {shot !== undefined && thread.screenshots.includes(shot) ? (
+        <Viewer thread={thread} file={shot} path={path} />
+      ) : null}
       {isAsking && canCancel(thread) ? (
         <AskBeforeCancel
           thread={thread}

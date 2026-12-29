@@ -71,12 +71,14 @@ export async function thread(name: string): Promise<Thread> {
 export async function allProjects(): Promise<Projects> {
   const found = await projects();
   return {
-    projects: found.map(({ id, name, problem: found, config }) => {
+    projects: found.map(({ id, name, problem: found, config, map }) => {
       if (found) tell(`Project ${name}`, found);
       const problem = found?.text;
+      if (map && "failed" in map) tell(`The feature map of ${name}`, map.failed);
+      const screens = map && "files" in map ? { all: map.files, changed: map.behind } : undefined;
       if (!config) return { id, name, problem };
       const { setup, check, copy, offLimits, preview, deploy, level } = config;
-      return { id, name, problem, settings: { setup, check, copy, offLimits, preview, deploy, level } };
+      return { id, name, problem, settings: { setup, check, copy, offLimits, preview, deploy, level }, screens };
     }),
   };
 }

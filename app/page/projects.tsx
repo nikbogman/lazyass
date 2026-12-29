@@ -1,16 +1,25 @@
 // Which project: its name is the frame, and the other projects are behind it.
 import { useEffect } from "react";
 
-import { leaveProjects, newPath, projectPath } from "./address.ts";
+import { CONNECT, detailsPath, newPath, type Screen, SETTINGS, uncover } from "./address.ts";
 import { Icon } from "./icon.tsx";
 import { loadProjects } from "./live.ts";
 import { AllProjects, Count, Groups, Modal, NewRequest } from "./parts.tsx";
 import type { ProjectView } from "./view.ts";
 
+const SettingsLink = ({ isOpen = false }: { isOpen?: boolean }) => (
+  <a className="item" href={SETTINGS} aria-current={isOpen ? "page" : undefined}>
+    <Icon name="gear" />
+    <span className="txt">
+      <span className="name">Settings</span>
+    </span>
+  </a>
+);
+
 type Props = { project: ProjectView; others: number };
 
 /** The narrow screen's header. */
-export const Bar = ({ project, others }: Props) => (
+export const Bar = ({ project, others, hasNew }: Props & { hasNew: boolean }) => (
   <div className="head bar">
     <a className="switch" href="?projects" aria-haspopup="dialog">
       <span className="sr">Project: </span>
@@ -18,7 +27,7 @@ export const Bar = ({ project, others }: Props) => (
       <Icon name="down" />
     </a>
     <span className="right">
-      {project.threads.length ? <NewRequest project={project.id} kind="small" /> : null}
+      {hasNew && project.threads.length ? <NewRequest project={project.id} kind="small" /> : null}
       <a className="icon-btn all" href="?projects" aria-haspopup="dialog">
         <span className="sr">All projects</span>
         <AllProjects others={others} />
@@ -28,7 +37,7 @@ export const Bar = ({ project, others }: Props) => (
 );
 
 /** The wide screen's: the project and everything in it. */
-export const Sidebar = ({ project, others, open, isNew }: Partial<Props> & { open?: string; isNew: boolean }) => (
+export const Sidebar = ({ project, others, open, at }: Partial<Props> & { open?: string; at: Screen["at"] }) => (
   <aside className="side">
     {project ? (
       <>
@@ -42,10 +51,16 @@ export const Sidebar = ({ project, others, open, isNew }: Partial<Props> & { ope
             </a>
           </div>
           <nav aria-label={project.name}>
-            <a className="item act" href={newPath(project.id)} aria-current={isNew ? "page" : undefined}>
+            <a className="item act" href={newPath(project.id)} aria-current={at === "new" ? "page" : undefined}>
               <Icon name="plus" />
               <span className="txt">
                 <span className="name">New request</span>
+              </span>
+            </a>
+            <a className="item" href={detailsPath(project.id)} aria-current={at === "details" ? "page" : undefined}>
+              <Icon name="doc" />
+              <span className="txt">
+                <span className="name">Details</span>
               </span>
             </a>
           </nav>
@@ -57,19 +72,31 @@ export const Sidebar = ({ project, others, open, isNew }: Partial<Props> & { ope
           )}
         </nav>
       </>
-    ) : null}
+    ) : (
+      <div className="tree" />
+    )}
+    <nav className="app" aria-label="App">
+      <SettingsLink isOpen={at === "settings"} />
+    </nav>
   </aside>
 );
 
 /** A sheet from below on a narrow screen, a menu under the project's name on a wide one. */
-export function ChangeProject({ projects, now, path }: { projects: ProjectView[]; now?: string; path: string }) {
+export function ChangeProject(props: {
+  projects: ProjectView[];
+  now?: string;
+  path: string;
+  /** The same screen of another project. */
+  pathOf: (id: string) => string;
+}) {
+  const { projects, now, path, pathOf } = props;
   useEffect(() => void loadProjects(), []);
   return (
-    <Modal className="sheet" label="Projects" focus="[aria-current]" onClose={() => leaveProjects(path)}>
+    <Modal className="sheet" label="Projects" focus="[aria-current]" onClose={() => uncover(path)}>
       <h2 className="heading">Projects</h2>
       <div>
         {projects.map((p) => (
-          <a key={p.id} className="item" href={projectPath(p.id)} aria-current={p.id === now || undefined}>
+          <a key={p.id} className="item" href={pathOf(p.id)} aria-current={p.id === now || undefined}>
             <span className="txt">
               <span className="name">{p.name}</span>
               <span className="sub">{p.note}</span>
@@ -78,6 +105,15 @@ export function ChangeProject({ projects, now, path }: { projects: ProjectView[]
             {p.id === now ? <Icon name="check" /> : null}
           </a>
         ))}
+        <a className="item act" href={CONNECT}>
+          <Icon name="plus" />
+          <span className="txt">
+            <span className="name">Connect a project</span>
+          </span>
+        </a>
+      </div>
+      <div className="last narrow-only">
+        <SettingsLink />
       </div>
     </Modal>
   );
