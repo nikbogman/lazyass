@@ -1,0 +1,169 @@
+// What the page knows: every thread, kept up to date by the server, and the projects.
+import { useSyncExternalStore } from "react";
+
+import type { Info, LiveEvents, Project, Projects, Thread, Threads } from "../../factory/src/api/types.ts";
+import { type Check, isFlag, isNumber, isText, listOf, maybe, oneOf, shape } from "../../factory/src/guards.ts";
+
+const isTexts = listOf(isText);
+const isThread = shape<Thread>({
+  name: isText,
+  title: isText,
+  project: isText,
+  projectId: isText,
+  request: isText,
+  status: oneOf(["queued", "running", "waiting", "paused", "done", "stuck", "cancelled", "stopped"]),
+  step: isText,
+  agent: maybe(isText),
+  actions: listOf(oneOf(["message", "pause", "resume", "update", "cancel"])),
+  question: maybe(
+    shape({
+      text: isText,
+      why: maybe(isText),
+      options: listOf(shape({ label: isText, effect: isText, example: maybe(isText) })),
+    }),
+  ),
+  reason: maybe(isText),
+  goal: maybe(isText),
+  tried: isTexts,
+  assumptions: isTexts,
+  notes: isTexts,
+  limitUntil: maybe(isNumber),
+  recipe: maybe(isText),
+  why: maybe(isText),
+  from: maybe(isText),
+  tasks: listOf(shape({ title: isText, done: isFlag })),
+  messages: listOf(shape({ id: isText, text: isText, reply: maybe(isText) })),
+  overlaps: listOf(shape({ thread: isText, files: isTexts })),
+  documents: isTexts,
+  screenshots: isTexts,
+  runs: listOf(
+    shape({ agent: isText, step: isText, model: isText, ms: isNumber, costUsd: maybe(isNumber), ok: isFlag }),
+  ),
+  prUrl: maybe(isText),
+  pullRequest: maybe(oneOf(["open", "merged", "closed"])),
+  mergedAt: maybe(isNumber),
+  updatedAt: isNumber,
+});
+const isThreads = shape<Threads>({ threads: listOf(isThread) });
+const isProjects = shape<Projects>({
+  projects: listOf(
+    shape<Project>({
+      id: isText,
+      name: isText,
+      problem: maybe(isText),
+      settings: maybe(
+        shape({
+          setup: isTexts,
+          check: isTexts,
+          copy: isTexts,
+          offLimits: isTexts,
+          preview: maybe(isText),
+          deploy: maybe(isText),
+          level: maybe(isText),
+        }),
+      ),
+    }),
+  ),
+});
+const isInfo = shape<Info>({
+  version: isText,
+  recipes: isTexts,
+  levels: isTexts,
+  threads: maybe(isNumber),
+  settingsProblem: maybe(isText),
+  damaged: isTexts,
+});
+
+export type Live = {
+  /** By name. Missing until the server has sent them. */
+  threads?: ReadonlyMap<string, Thread>;
+  /** Missing until the server has answered, which may take some seconds. */
+  projects?: Project[];
+  /** How many threads run at once. */
+  places?: number;
+  /** False from a failure until everything is there again. What was loaded last stays. */
+  isConnected: boolean;
+};
+
+let live: Live = { isConnected: true };
+const listeners = new Set<() => void>();
+function set(change: Partial<Live>) {
+  live = { ...live, ...change };
+  for (const changed of listeners) changed();
+}
+const subscribe = (changed: () => void) => {
+  listeners.add(changed);
+  return () => void listeners.delete(changed);
+};
+export const useLive = () => useSyncExternalStore(subscribe, () => live);
+
+async function read<T>(path: string, is: Check<T>): Promise<T> {
+  const response = await fetch(path);
+  const body: unknown = await response.json();
+  if (!response.ok || !is(body)) throw new Error(`${path} gave no usable answer.`);
+  return body;
+}
+
+/** Projects have no live updates, so they are asked for with every fresh list of threads and for each new project. */
+export async function loadProjects() {
+  try {
+    await Promise.all([
+      read("/v1/projects", isProjects).then(({ projects }) => set({ projects })),
+      read("/v1/info", isInfo).then(({ threads }) => set({ places: threads })),
+    ]);
+  } catch (e) {
+    lost(e);
+  }
+}
+
+const RETRY_MS = 2000;
+let source: EventSource | undefined;
+let retry: ReturnType<typeof setTimeout> | undefined;
+
+function lost(why?: unknown) {
+  if (why !== undefined) console.warn(why);
+  source?.close();
+  clearTimeout(retry);
+  retry = setTimeout(connect, RETRY_MS);
+  set({ isConnected: false });
+}
+
+export function connect() {
+  source?.close();
+  clearTimeout(retry);
+  const opened = new EventSource("/v1/events");
+  source = opened;
+  opened.onerror = () => lost();
+
+  function on<K extends keyof LiveEvents>(event: K, is: Check<LiveEvents[K]>, handle: (data: LiveEvents[K]) => void) {
+    opened.addEventListener(event, ({ data }: MessageEvent<string>) => {
+      const sent: unknown = JSON.parse(data);
+      if (is(sent)) handle(sent);
+      else lost(`The event "${event}" is not as expected.`);
+    });
+  }
+  on("threads", isThreads, ({ threads }) => {
+    set({ threads: new Map(threads.map((t) => [t.name, t])), isConnected: true });
+    if (document.hidden) opened.close();
+    void loadProjects();
+  });
+  on("thread", isThread, (thread) => {
+    const known = [
+      ...(live.projects ?? []).map((p) => p.id),
+      ...[...(live.threads?.values() ?? [])].map((t) => t.projectId),
+    ];
+    set({ threads: new Map(live.threads).set(thread.name, thread) });
+    if (!known.includes(thread.projectId)) void loadProjects();
+  });
+  on("removed", shape({ name: isText }), ({ name }) => {
+    const threads = new Map(live.threads);
+    threads.delete(name);
+    set({ threads });
+  });
+}
+
+// A browser allows 6 connections to one server, and each open tab would hold one. So a hidden tab lets go of it.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) connect();
+  else if (live.threads && live.isConnected) source?.close();
+});

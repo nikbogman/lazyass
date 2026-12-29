@@ -27,6 +27,7 @@ jobs:
         with:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
+      - run: bun install --cwd ../app --frozen-lockfile
       - run: bun run check
 
   # The tests use fake agents: no account and no secrets are needed.
@@ -44,6 +45,7 @@ jobs:
         with:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
+      - run: bun install --cwd ../app --frozen-lockfile
       # GitHub's image has Edge without the permissions its sandbox needs, and then Edge does not start.
       # Its first start on a fresh machine can take over 40 seconds, so that happens here and not in a test.
       - if: runner.os == 'Linux'

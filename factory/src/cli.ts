@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { app } from "./commands/app.ts";
 import { cancel } from "./commands/cancel.ts";
 import { clean } from "./commands/clean.ts";
 import { install } from "./commands/install.ts";
@@ -23,6 +24,7 @@ const commands: Record<string, (args: string[]) => unknown> = {
   clean,
   run,
   map,
+  app,
   install,
 };
 

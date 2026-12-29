@@ -16,6 +16,7 @@ lazyass update <name>
 lazyass clean
 lazyass map [--project <name|path>]
 lazyass map check [--project <name|path>] [file.md ...]
+lazyass app [--port <n>]
 lazyass install`;
 
 /** The folder that `--project` names, or the current one. */
