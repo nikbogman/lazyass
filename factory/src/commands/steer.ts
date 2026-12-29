@@ -1,43 +1,34 @@
 // `lazyass steer`.
 import { parseArgs } from "node:util";
 
-import { leave, mailLock } from "../run/mail.ts";
-import { places } from "../run/queue.ts";
+import { existing } from "../actions/shared.ts";
+import { steer as steerFeature, type Steered } from "../actions/steer.ts";
 import { alive } from "../state.ts";
-import { existing, handoverFailed, queuedText, restart, reviveApart, userWords } from "./shared.ts";
+import { queuedText, reviveApart, userWords } from "./shared.ts";
+
+function said(name: string, kind: Steered["kind"]): string {
+  switch (kind) {
+    case "paused":
+      return `message saved. It is applied on: lazyass resume ${name}`;
+    case "continuing":
+      return "message saved; continuing.";
+    case "queued":
+      return `message saved; queued: ${queuedText()}`;
+    case "in_queue":
+      return "message saved. It is queued, and reads it once it runs.";
+    case "running":
+      return "message saved. It is read before the next step.";
+    case "dead":
+      return `message saved, but the run stopped unexpectedly. Continue with: lazyass resume ${name}`;
+  }
+}
 
 export async function steer(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { wait: { type: "boolean" } } });
   const [first, ...rest] = positionals;
-  const { name } = existing(first);
-  const words = await userWords(rest);
-  if (!words) throw new Error(`What should [${name}] be told? lazyass steer ${name} <words | ->`);
-
-  const mail = mailLock(name);
-  let id: string;
-  try {
-    const s = existing(name);
-    if (handoverFailed(s))
-      throw new Error(
-        `[${name}] is stuck and can't be steered. Fix the problem in \`lazyass status ${name}\`, then: lazyass resume ${name}`,
-      );
-    if (s.status === "done" || s.status === "stuck" || s.status === "cancelled")
-      throw new Error(
-        `[${name}] is ${s.status} and can't be steered. Start a new feature: lazyass start --name <new-name> <what to do>`,
-      );
-    if (s.status === "waiting") places(); // an answer needs a place: a wrong config.toml refuses it unsaved
-    id = leave(name, words);
-    if (s.status === "paused") console.log(`[${name}] message saved. It is applied on: lazyass resume ${name}`);
-    else if (s.status === "waiting") {
-      const queued = restart(name, "waiting") === "queued";
-      console.log(`[${name}] message saved; ${queued ? `queued: ${queuedText()}` : "continuing."}`);
-    } else if (s.status === "queued") console.log(`[${name}] message saved. It is queued, and reads it once it runs.`);
-    else if (alive(s)) console.log(`[${name}] message saved. It is read before the next step.`);
-    else
-      console.log(`[${name}] message saved, but the run stopped unexpectedly. Continue with: lazyass resume ${name}`);
-  } finally {
-    mail.close();
-  }
+  const { name } = existing(first); // before stdin is read
+  const { id, kind } = steerFeature({ name, words: await userWords(rest) });
+  console.log(`[${name}] ${said(name, kind)}`);
 
   if (!values.wait) return;
   for (;;) {

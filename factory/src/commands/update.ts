@@ -1,5 +1,6 @@
 // `lazyass update`: brings a finished feature with an open pull request up to date with main, or for one with
 // `--from` with its base.
+import { existing, handoverFailed, launch, revive } from "../actions/shared.ts";
 import { branchOf, git, gitTry, uncommitted } from "../git.ts";
 import { type Base, baseFor } from "../run/base.ts";
 import { undoUpdate } from "../run/end.ts";
@@ -7,7 +8,7 @@ import { pullRequest } from "../run/pull-request.ts";
 import { takePlace } from "../run/queue.ts";
 import { reasonsToUpdate } from "../run/update.ts";
 import { baseName, isWhole, lock, messageOf, type State, update, worktreeDir } from "../state.ts";
-import { existing, handoverFailed, launch, queuedText, revive } from "./shared.ts";
+import { queuedText } from "./shared.ts";
 
 /** Why this feature's state does not allow an update, if it doesn't. */
 function notFinished(s: State): string | undefined {

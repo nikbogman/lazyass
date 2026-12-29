@@ -3,11 +3,12 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
+import { existing, revive } from "../actions/shared.ts";
 import { branchOf } from "../git.ts";
 import { messageText, pauseFile, pending } from "../run/mail.ts";
 import { alive, hasScreenshots, home, load, logPath, screenshotDir, type State, step, worktreeDir } from "../state.ts";
 import { type Overlap, overlaps } from "./overlap.ts";
-import { existing, queuedText, revive, reviveApart } from "./shared.ts";
+import { queuedText, reviveApart } from "./shared.ts";
 import { usage } from "./usage.ts";
 
 export function summary(s: State): string {

@@ -3,11 +3,11 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
+import { revive } from "../actions/shared.ts";
+import { removeWorktree } from "../actions/worktree.ts";
 import { branchOf, git, gitTry, uncommitted } from "../git.ts";
 import { pullRequest } from "../run/pull-request.ts";
 import { home, isWhole, load, lock, messageOf, type State, update, worktreeDir } from "../state.ts";
-import { revive } from "./shared.ts";
-import { removeWorktree } from "./worktree.ts";
 
 /** Whether a copied file is no longer the same as the project's own. */
 function edited(copy: string, original: string): boolean {
