@@ -1,14 +1,13 @@
 // A new request: what the user wants, and how it should be done if they care.
-import { type ReactNode, type SubmitEvent, useRef, useState } from "react";
+import { type ReactNode, type SubmitEvent, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
-import type { StartRequest } from "../../factory/src/api/types.ts";
-import { isText, maybe, shape } from "../../factory/src/guards.ts";
-import { newPath, projectPath, replaceWith, threadPath } from "./address.ts";
+import { projectPath, replaceWith, threadPath } from "./address.ts";
 import { Icon } from "./icon.tsx";
 import { useLive } from "./live.ts";
 import { Notice, Offline } from "./parts.tsx";
-import { type Failure, post, wordsFor } from "./send.ts";
-import { store, useStored } from "./storage.ts";
+import { type Failure, wordsFor } from "./send.ts";
+import { BLANK, type Draft, draftKey, drop, isDraft, start, useStarts } from "./starts.ts";
+import { stored, useStored } from "./storage.ts";
 import { type ProjectView, stateOf } from "./view.ts";
 
 const KINDS = new Map([
@@ -18,16 +17,6 @@ const KINDS = new Map([
   ["feature", ["Feature", "Planned and reviewed"]],
 ]);
 const capital = (word: string) => word.slice(0, 1).toUpperCase() + word.slice(1);
-
-/** `sent`: what was sent last. The same again keeps its `id`, so it starts nothing twice. */
-type Draft = Pick<StartRequest, "request" | "recipe" | "level" | "from"> & { sent?: { id: string; what: string } };
-const isDraft = shape<Draft>({
-  request: isText,
-  recipe: maybe(isText),
-  level: maybe(isText),
-  from: maybe(isText),
-  sent: maybe(shape({ id: isText, what: isText })),
-});
 
 function Kind(props: { name: string; about?: string; isOn: boolean; onPick: () => void }) {
   return (
@@ -64,49 +53,63 @@ const Picker = (props: {
   </div>
 );
 
+const inShort = (text: string) => (text.length > 40 ? `“${text.slice(0, 40).trim()}…”` : `“${text}”`);
+
 export function RequestScreen({ project, running }: { project: ProjectView; running: number }) {
   const { info } = useLive();
-  const key = `request:${project.id}`;
-  const [draft, setDraft] = useStored<Draft>(key, isDraft, { request: "" });
-  const [isStarting, setStarting] = useState(false);
+  const key = draftKey(project.id);
+  const [draft, setDraft, clearDraft] = useStored(key, isDraft, BLANK);
+  /** What this screen is starting. It stays in sight until its thread is there. */
+  const [starting, setStarting] = useState<Draft>();
   const [why, setWhy] = useState<Failure>();
   const [isWide] = useState(() => matchMedia("(min-width: 901px)").matches);
-  const [hadOptions] = useState(() => !!(draft.recipe ?? draft.level ?? draft.from));
+  const hasOptions = ({ recipe, level, from }: Draft) => !!(recipe ?? level ?? from);
+  const [hadOptions, setHadOptions] = useState(() => hasOptions(draft));
   const field = useRef<HTMLTextAreaElement>(null);
-  const change = (part: Partial<Draft>) => setDraft({ ...draft, ...part });
+  const isHere = useRef(true);
+  useEffect(() => () => void (isHere.current = false), []);
+  const shown = starting ?? draft;
+  const change = (part: Partial<Draft>) => {
+    if (!starting) setDraft({ ...draft, ...part });
+  };
+
+  const starts = useStarts(project.id);
+  const failed = starts.find((one) => !one.isSending);
+  const pending = starting ? undefined : starts.find((one) => one.isSending);
+  // One that could not be started comes back into the field, but never over what is there.
+  const takeBack = useEffectEvent(() => {
+    if (!failed || draft.request.trim() || stored(key, isDraft)?.request.trim()) return;
+    setDraft(failed.draft);
+    setHadOptions(hasOptions(failed.draft));
+    setWhy(failed.why);
+    drop(failed.id);
+  });
+  // Only when it fails and when the screen opens: a field that was just emptied stays empty.
+  useLayoutEffect(() => takeBack(), [failed?.id]);
 
   // A choice from before a reload may be gone by now.
   const under = project.threads.filter((t) => stateOf(t).group !== "Finished");
-  const from = under.find((t) => t.name === draft.from);
+  const from = under.find((t) => t.name === shown.from);
   // The weakest is what an agent has without a level.
   const levels = info?.levels.slice(1) ?? [];
-  const isBlank = !draft.request.trim();
+  const isBlank = !shown.request.trim();
 
-  async function start() {
-    if (isStarting) return;
+  async function begin() {
+    if (starting) return;
     if (isBlank) return field.current?.focus();
-    const asked = {
-      project: project.id,
-      request: draft.request.trim(),
-      recipe: draft.recipe,
-      level: draft.level,
-      from: from?.name,
-    };
-    const what = JSON.stringify(asked);
-    const sent = draft.sent?.what === what ? draft.sent : { id: crypto.randomUUID(), what };
-    change({ sent });
-    setStarting(true);
+    const { recipe, level } = draft;
+    setStarting(draft);
     setWhy(undefined);
-    const answer = await post("", { id: sent.id, ...asked } satisfies StartRequest);
-    setStarting(false);
-    if (!answer.isDone) return setWhy(answer.why);
-    store(key);
-    // The user may have gone on to another screen.
-    if (location.pathname === newPath(project.id)) replaceWith(threadPath(answer.name));
+    const going = start(draft, { project: project.id, request: draft.request.trim(), recipe, level, from: from?.name });
+    clearDraft();
+    const answer = await going;
+    if (!answer.isDone) setStarting(undefined);
+    // The user may have gone on to another screen, or to the next request.
+    else if (isHere.current) replaceWith(threadPath(answer.name));
   }
   const submit = (e: SubmitEvent) => {
     e.preventDefault();
-    void start();
+    void begin();
   };
 
   const places = info?.threads;
@@ -139,8 +142,8 @@ export function RequestScreen({ project, running }: { project: ProjectView; runn
               id="want"
               rows={isWide ? 3 : 5}
               placeholder="For example: add a button that copies the link"
-              value={draft.request}
-              readOnly={isStarting}
+              value={shown.request}
+              readOnly={!!starting}
               onChange={(e) => change({ request: e.target.value })}
             />
           </div>
@@ -159,12 +162,12 @@ export function RequestScreen({ project, running }: { project: ProjectView; runn
                     <Kind
                       name="Decide for me"
                       about="Picks one of these after reading it"
-                      isOn={draft.recipe === undefined}
+                      isOn={shown.recipe === undefined}
                       onPick={() => change({ recipe: undefined })}
                     />
                     {info?.recipes.map((recipe) => {
                       const [name = capital(recipe), about] = KINDS.get(recipe) ?? [];
-                      const isOn = draft.recipe === recipe;
+                      const isOn = shown.recipe === recipe;
                       return <Kind key={recipe} {...{ name, about, isOn }} onPick={() => change({ recipe })} />;
                     })}
                   </div>
@@ -181,7 +184,7 @@ export function RequestScreen({ project, running }: { project: ProjectView; runn
                       <button
                         key={level ?? ""}
                         type="button"
-                        aria-pressed={draft.level === level}
+                        aria-pressed={shown.level === level}
                         onClick={() => change({ level })}
                       >
                         {level === undefined ? "Usual" : capital(level)}
@@ -207,10 +210,20 @@ export function RequestScreen({ project, running }: { project: ProjectView; runn
           </details>
         </div>
         <div className="foot stack-s">
+          {pending ? (
+            <p className="note muted" role="status">
+              {`Starting ${inShort(pending.draft.request)}`}
+            </p>
+          ) : null}
+          {failed ? (
+            <Notice>
+              {`${inShort(failed.draft.request)}: ${failed.why ? wordsFor("start", failed.why) : "Not started."} It comes back here after this one.`}
+            </Notice>
+          ) : null}
           {why ? <Notice>{wordsFor("start", why)}</Notice> : null}
           <div>
-            <button type="submit" className="btn btn-primary" aria-disabled={isBlank || isStarting}>
-              {isStarting ? "Starting" : "Start"}
+            <button type="submit" className="btn btn-primary" aria-disabled={isBlank || !!starting}>
+              {starting ? "Starting" : "Start"}
             </button>
           </div>
           {why || places === undefined ? null : (

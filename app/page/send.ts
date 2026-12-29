@@ -3,8 +3,11 @@ import type { ApiError, ErrorCode, ThreadAction } from "../../factory/src/api/ty
 import { isText, oneOf, shape } from "../../factory/src/guards.ts";
 import { isChanged, take, threadNow } from "./live.ts";
 
-/** `offline`: no answer came. Whether the server did it is not known, so the same is sent again with the same `id`. */
-export type Failure = { code: ErrorCode | "offline"; message: string };
+/**
+ * `offline`: no answer came. Whether the server did it is not known, so the same is sent again with the same `id`.
+ * `too_long` and `logged_out` are the page's own: the server's code is the same for other reasons.
+ */
+export type Failure = { code: ErrorCode | "offline" | "too_long" | "logged_out"; message: string };
 export type Answer = { isDone: true; name: string; note?: string } | { isDone: false; why: Failure };
 
 const isRefusal = shape<ApiError>({
@@ -14,13 +17,25 @@ const isRefusal = shape<ApiError>({
   }),
 });
 
+function whyRefused(status: number, answer: unknown): Failure {
+  const { code, message }: Failure = isRefusal(answer)
+    ? answer.error
+    : { code: "failed", message: "Something went wrong." };
+  if (status === 413) return { code: "too_long", message };
+  if (status === 401) return { code: "logged_out", message };
+  // The request itself was refused, which says nothing about the thread.
+  return { code: status === 403 ? "failed" : code, message };
+}
+
 /** Never throws. `name`: the thread it is about, which is shown as changed before the live updates tell so. */
 export async function post(path: string, body: object, name?: string): Promise<Answer> {
   const before = name === undefined ? undefined : threadNow(name);
+  let status: number;
   let answer: unknown;
   try {
     const headers = { "Content-Type": "application/json" };
     const response = await fetch(`/v1/threads${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+    status = response.status;
     answer = await response.json();
   } catch {
     return { isDone: false, why: { code: "offline", message: "" } };
@@ -29,10 +44,7 @@ export async function post(path: string, body: object, name?: string): Promise<A
     take(answer.thread, before);
     return { isDone: true, name: answer.thread.name, note: answer.note };
   }
-  return {
-    isDone: false,
-    why: isRefusal(answer) ? answer.error : { code: "failed", message: "Something went wrong." },
-  };
+  return { isDone: false, why: whyRefused(status, answer) };
 }
 
 export type Asked = "start" | ThreadAction;
@@ -47,7 +59,7 @@ const NOT: Record<Asked, string> = {
 };
 const NOT_ALLOWED: Record<Asked, string> = {
   start: "the thread it builds on can't be used.",
-  message: "this thread takes no messages anymore.",
+  message: "this thread has ended.",
   pause: "nothing is running.",
   resume: "there is nothing to resume.",
   update: "there is nothing new for it on main, or it can't be brought in safely.",
@@ -60,6 +72,10 @@ export function wordsFor(asked: Asked, { code, message }: Failure): string {
     switch (code) {
       case "offline":
         return "no connection.";
+      case "too_long":
+        return "it is too long. Make it shorter.";
+      case "logged_out":
+        return "this browser is not logged in. Open the page again with: lazyass app";
       case "invalid":
         return "it can't be read. Try it in other words.";
       case "not_found":
@@ -78,4 +94,5 @@ export function wordsFor(asked: Asked, { code, message }: Failure): string {
 }
 
 /** Whether the same again can end differently. */
-export const canTryAgain = ({ code }: Failure) => code === "offline" || code === "failed" || code === "project_problem";
+export const canTryAgain = ({ code }: Failure) =>
+  code === "offline" || code === "failed" || code === "project_problem" || code === "logged_out";

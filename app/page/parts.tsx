@@ -1,8 +1,7 @@
 // The components of the design, with its class names.
-import { type MouseEvent, type ReactNode, useLayoutEffect, useRef } from "react";
+import { type MouseEvent, type ReactNode, type Ref, useLayoutEffect, useRef } from "react";
 
 import type { Thread } from "../../factory/src/api/types.ts";
-import { isText } from "../../factory/src/guards.ts";
 import { newPath, projectPath, threadPath } from "./address.ts";
 import builderWorking from "./characters/builder-working.svg";
 import builder from "./characters/builder.svg";
@@ -18,7 +17,6 @@ import verifierWorking from "./characters/verifier-working.svg";
 import verifier from "./characters/verifier.svg";
 import { Icon } from "./icon.tsx";
 import { connect, useLive } from "./live.ts";
-import { useStored } from "./storage.ts";
 import { type Agent, agentOf, grouped, ICONS, type ProjectView, ROLES, type State, stateOf } from "./view.ts";
 
 const FACES: Record<Agent, { still: string; working: string }> = {
@@ -135,15 +133,22 @@ export const Tasks = ({ tasks, now }: { tasks: Thread["tasks"]; now?: number }) 
 export const Notice = ({
   children,
   again,
+  onRemove,
 }: {
   children: ReactNode;
-  again?: { label: string; onClick: () => void };
+  again?: { label: string; onClick: () => void; ref?: Ref<HTMLButtonElement> };
+  onRemove?: () => void;
 }) => (
   <div className="notice" role="alert">
     <Icon name="warn" />
     <div className="txt">{children}</div>
+    {onRemove ? (
+      <button type="button" className="btn btn-tertiary btn-s" onClick={onRemove}>
+        Remove
+      </button>
+    ) : null}
     {again ? (
-      <button type="button" className="btn btn-secondary btn-s" onClick={again.onClick}>
+      <button ref={again.ref} type="button" className="btn btn-secondary btn-s" onClick={again.onClick}>
         {again.label}
       </button>
     ) : null}
@@ -161,21 +166,15 @@ export function Offline() {
   );
 }
 
-/** The one way to send. What was typed is kept as `draft` until it is sent. */
-export function Composer({ label, draft, onSend }: { label: string; draft: string; onSend: (text: string) => void }) {
-  const [text, setText] = useStored(draft, isText, "");
-  const send = () => {
-    const words = text.trim();
-    if (!words) return;
-    onSend(words);
-    setText("");
-  };
+/** The one way to send. */
+export function Composer(props: { label: string; text: string; onType: (text: string) => void; onSend: () => void }) {
+  const { label, text, onType, onSend } = props;
   return (
     <form
       className="composer"
       onSubmit={(e) => {
         e.preventDefault();
-        send();
+        if (text.trim()) onSend();
       }}
     >
       <input
@@ -185,7 +184,7 @@ export function Composer({ label, draft, onSend }: { label: string; draft: strin
         autoComplete="off"
         enterKeyHint="send"
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => onType(e.target.value)}
       />
       <button type="submit" className="icon-btn send" aria-label="Send">
         <Icon name="send" />
@@ -194,8 +193,9 @@ export function Composer({ label, draft, onSend }: { label: string; draft: strin
   );
 }
 
-export const NewRequest = ({ project, kind }: { project: string; kind: "primary" | "secondary" | "small" }) => (
-  <a className={`btn btn-${kind === "small" ? "secondary btn-s" : kind}`} href={newPath(project)}>
+type RequestLink = { project: string; kind: "primary" | "secondary" | "small"; onClick?: () => void };
+export const NewRequest = ({ project, kind, onClick }: RequestLink) => (
+  <a className={`btn btn-${kind === "small" ? "secondary btn-s" : kind}`} href={newPath(project)} onClick={onClick}>
     <Icon name="plus" />
     New request
   </a>

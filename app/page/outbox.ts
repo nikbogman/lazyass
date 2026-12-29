@@ -1,11 +1,9 @@
 // The messages the thread doesn't have yet. Each keeps its `id` until then, so sending one again leaves no second one,
 // and is kept in the browser, so that a failure or a reload doesn't lose it.
-import { useSyncExternalStore } from "react";
-
 import type { MessageRequest, Thread } from "../../factory/src/api/types.ts";
 import { isNumber, isText, shape } from "../../factory/src/guards.ts";
 import { type Failure, post } from "./send.ts";
-import { allStored, store } from "./storage.ts";
+import { allStored, shared, store } from "./storage.ts";
 
 type Message = MessageRequest & { thread: string; at: number };
 /** One from before a reload counts as failed: nobody knows whether it arrived. */
@@ -15,24 +13,17 @@ export type Outgoing = Message & { progress: Progress };
 const PREFIX = "message:";
 const isMessage = shape<Message>({ id: isText, text: isText, thread: isText, at: isNumber });
 
-let outbox: Outgoing[] = allStored(PREFIX, isMessage)
-  .sort((a, b) => a.at - b.at)
-  .map((message) => ({ ...message, progress: { state: "failed" } }));
-const listeners = new Set<() => void>();
-function set(next: Outgoing[]) {
-  outbox = next;
-  for (const changed of listeners) changed();
-}
-const subscribe = (changed: () => void) => {
-  listeners.add(changed);
-  return () => void listeners.delete(changed);
-};
+const outbox = shared<Outgoing[]>(
+  allStored(PREFIX, isMessage)
+    .sort((a, b) => a.at - b.at)
+    .map((message) => ({ ...message, progress: { state: "failed" } })),
+);
 
 /** One after the other, so that they arrive in the order they were written. */
 const turns = new Map<string, Promise<void>>();
 
 function deliver({ id, text, thread }: Message) {
-  const now = (progress: Progress) => set(outbox.map((m) => (m.id === id ? { ...m, progress } : m)));
+  const now = (progress: Progress) => outbox.set(outbox.get().map((m) => (m.id === id ? { ...m, progress } : m)));
   now({ state: "sending" });
   const turn = async () => {
     await turns.get(thread);
@@ -45,7 +36,7 @@ function deliver({ id, text, thread }: Message) {
 export function send(thread: string, text: string) {
   const message = { id: crypto.randomUUID(), text, thread, at: Date.now() };
   store(PREFIX + message.id, message);
-  set([...outbox, { ...message, progress: { state: "sending" } }]);
+  outbox.set([...outbox.get(), { ...message, progress: { state: "sending" } }]);
   deliver(message);
 }
 
@@ -56,14 +47,16 @@ const hasArrived = (thread: Thread, { id }: Message) => thread.messages.some((m)
 
 /** What was written to this thread and is not in it yet. */
 export function useOutbox(thread: Thread): Outgoing[] {
-  const all = useSyncExternalStore(subscribe, () => outbox);
-  return all.filter((m) => m.thread === thread.name && !hasArrived(thread, m));
+  return outbox.use().filter((m) => m.thread === thread.name && !hasArrived(thread, m));
+}
+
+export function remove(gone: Outgoing[]) {
+  for (const { id } of gone) store(PREFIX + id);
+  outbox.set(outbox.get().filter((m) => !gone.some(({ id }) => id === m.id)));
 }
 
 /** Forgets what the thread has by now. */
 export function clearArrived(thread: Thread) {
-  const arrived = outbox.filter((m) => m.thread === thread.name && hasArrived(thread, m));
-  if (!arrived.length) return;
-  for (const { id } of arrived) store(PREFIX + id);
-  set(outbox.filter((m) => !arrived.includes(m)));
+  const arrived = outbox.get().filter((m) => m.thread === thread.name && hasArrived(thread, m));
+  if (arrived.length) remove(arrived);
 }

@@ -198,6 +198,16 @@ body {
   .desk .talk {
     gap: var(--space-2);
   }
+  /* two buttons leave no room for the text beside them */
+  .la .notice:has(.btn + .btn) {
+    flex-wrap: wrap;
+  }
+  .notice:has(.btn + .btn) .txt {
+    flex: 1 0 calc(100% - 40px);
+  }
+  .notice .btn:has(+ .btn) {
+    margin-left: auto;
+  }
   .talk > .notice + .msgs {
     margin-top: var(--space-8);
   }

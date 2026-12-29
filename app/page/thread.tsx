@@ -1,14 +1,17 @@
 // An opened thread: what the user asked, what was said since, and how it stands now.
-import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import type { Thread, ThreadAction } from "../../factory/src/api/types.ts";
+import { isText, maybe, shape } from "../../factory/src/guards.ts";
 import { projectPath } from "./address.ts";
 import { Icon, type IconName, More } from "./icon.tsx";
 import { useLive } from "./live.ts";
 import { isWebAddress, Led, Markdown } from "./markdown.tsx";
-import { clearArrived, type Outgoing, send, sendAgain, useOutbox } from "./outbox.ts";
+import { clearArrived, type Outgoing, remove, send, sendAgain, useOutbox } from "./outbox.ts";
 import { Chip, Composer, Mine, Modal, NewRequest, Notice, Offline, Says, Tasks } from "./parts.tsx";
 import { canTryAgain, type Failure, post, wordsFor } from "./send.ts";
+import { BLANK, draftKey, isDraft as isRequest } from "./starts.ts";
+import { store, stored, useStored } from "./storage.ts";
 import { type Agent, agentOf, stateOf, taskNow, timeOf } from "./view.ts";
 
 const Lead = ({ children }: { children: ReactNode }) => <h2 className="heading">{children}</h2>;
@@ -203,6 +206,10 @@ function useControl(thread: Thread) {
 }
 type Controls = ReturnType<typeof useControl>;
 
+/** A merged thread needs nothing anymore. */
+const isMerged = (thread: Thread) => thread.pullRequest === "merged";
+const canCancel = (thread: Thread) => thread.actions.includes("cancel") && !isMerged(thread);
+
 /** A paused thread says so in the conversation, and has its button there. One that is still pausing has it in the menu. */
 const resumesInMenu = (thread: Thread) => thread.status === "running";
 
@@ -233,8 +240,10 @@ function Menu({ thread, controls, onCancel }: { thread: Thread; controls: Contro
   const shown = items.filter(
     ([control]) => thread.actions.includes(control) && (control !== "resume" || resumesInMenu(thread)),
   );
-  // A merged thread needs nothing anymore.
-  if (!shown.length || thread.pullRequest === "merged") return null;
+  // Else another action could come under the finger.
+  const now = shown.map(([control]) => control).join();
+  useLayoutEffect(close, [now]);
+  if (!shown.length || isMerged(thread)) return null;
   return (
     <details
       ref={menu}
@@ -315,8 +324,69 @@ function whyNoField(thread: Thread): string {
   return `This is ${thread.status === "stuck" ? "stuck" : "finished"}, so a change is a new request.`;
 }
 
-function Foot({ thread, controls }: { thread: Thread; controls: Controls }) {
+/** `question`: the one that was open when the user began to type, so this is meant to answer it. */
+type Draft = { text: string; question?: string };
+const isDraft = shape<Draft>({ text: isText, question: maybe(isText) });
+const NOTHING: Draft = { text: "" };
+
+/** What the user is writing to the thread, and what became of it while they did. */
+function useWriting(thread: Thread) {
+  const key = `draft:${thread.name}`;
+  const [draft, setDraft, clear] = useStored(key, isDraft, NOTHING);
+  const outbox = useOutbox(thread);
+  const [isTooLong, setTooLong] = useState(false);
+  const canSend = thread.actions.includes("message");
+  const isBlank = !draft.text.trim();
+
+  // One that was too long goes back into the field, but never over what is there. Then it waits for the next one.
+  const tooLong = outbox.find(({ progress: p }) => p.state === "failed" && p.why?.code === "too_long");
+  const newest = outbox.at(-1)?.id;
+  const takeBack = useEffectEvent(() => {
+    if (!tooLong || !canSend || !isBlank || stored(key, isDraft)?.text.trim()) return;
+    setDraft({ text: tooLong.text });
+    setTooLong(true);
+    remove([tooLong]);
+  });
+  useLayoutEffect(() => takeBack(), [tooLong?.id, newest]);
+
+  const asked = thread.status === "waiting" ? thread.question?.text : undefined;
+  // Then the user has answered, and what comes next is something else.
+  const hasAnswered = outbox.length > 0 || thread.messages.some((m) => m.reply === undefined);
+  const type = (text: string) => {
+    setTooLong(false);
+    const question = draft.text ? draft.question : hasAnswered ? undefined : asked;
+    setDraft(text ? { text, question } : NOTHING);
+  };
+  const sendNow = () => {
+    setTooLong(false);
+    send(thread.name, draft.text.trim());
+    clear();
+  };
+  return {
+    text: draft.text,
+    outbox,
+    canSend,
+    isBlank,
+    isTooLong,
+    isLate: !isBlank && draft.question !== undefined && draft.question !== asked,
+    clear,
+    type,
+    send: sendNow,
+  };
+}
+type Writing = ReturnType<typeof useWriting>;
+
+/** The request that is being written has no text yet. */
+const requestNow = (thread: Thread) => stored(draftKey(thread.projectId), isRequest) ?? BLANK;
+const canTakeAlong = (thread: Thread) => !requestNow(thread).request.trim();
+
+function Foot({ thread, controls, writing }: { thread: Thread; controls: Controls; writing: Writing }) {
   const { failed, note, doing, run } = controls;
+  const anyway = useRef<HTMLButtonElement>(null);
+  const takeAlong = () => {
+    if (writing.isBlank || !canTakeAlong(thread)) return;
+    if (store(draftKey(thread.projectId), { ...requestNow(thread), request: writing.text })) writing.clear();
+  };
   return (
     <div className="foot stack-s">
       {doing ? (
@@ -332,15 +402,26 @@ function Foot({ thread, controls }: { thread: Thread; controls: Controls }) {
           {wordsFor(failed.control, failed.why)}
         </Notice>
       ) : null}
-      {thread.actions.includes("message") ? (
-        <Composer
-          label={fieldLabel(thread)}
-          draft={`draft:${thread.name}`}
-          onSend={(text) => send(thread.name, text)}
-        />
+      {writing.canSend ? (
+        <>
+          {writing.isTooLong ? <Notice>{wordsFor("message", { code: "too_long", message: "" })}</Notice> : null}
+          {writing.isLate ? (
+            <Notice again={{ label: "Send anyway", onClick: writing.send, ref: anyway }}>
+              {thread.status === "waiting"
+                ? "There is another question now."
+                : "The question was answered already. This would ask for a change."}
+            </Notice>
+          ) : null}
+          <Composer
+            label={fieldLabel(thread)}
+            text={writing.text}
+            onType={writing.type}
+            onSend={() => (writing.isLate ? anyway.current?.focus() : writing.send())}
+          />
+        </>
       ) : (
         <>
-          <NewRequest project={thread.projectId} kind="secondary" />
+          <NewRequest project={thread.projectId} kind="secondary" onClick={takeAlong} />
           <p className="note muted">{whyNoField(thread)}</p>
         </>
       )}
@@ -348,24 +429,52 @@ function Foot({ thread, controls }: { thread: Thread; controls: Controls }) {
   );
 }
 
+/** What isn't sent may be far too long, and drawing a million letters stops the page for seconds. */
+const start = (text: string) => (text.length > 5000 ? `${text.slice(0, 5000)}…` : text);
+
 /** `why`: missing after a reload, and no connection has its own message. */
 function NotSent({ thread, message, why }: { thread: Thread; message: Outgoing; why?: Failure }) {
-  const canSend = thread.actions.includes("message") && (!why || canTryAgain(why));
-  const said = canSend && (!why || why.code === "offline");
+  const reason: Failure | undefined = thread.actions.includes("message") ? why : { code: "not_allowed", message: "" };
+  const isRefused = reason && reason.code !== "offline";
   return (
-    <Notice again={canSend ? { label: "Send again", onClick: () => sendAgain(message) } : undefined}>
-      {said ? "Not sent" : wordsFor("message", canSend && why ? why : { code: "not_allowed", message: "" })}
+    <Notice
+      again={!reason || canTryAgain(reason) ? { label: "Send again", onClick: () => sendAgain(message) } : undefined}
+      onRemove={isRefused ? () => remove([message]) : undefined}
+    >
+      {isRefused ? wordsFor("message", reason) : "Not sent"}
     </Notice>
   );
 }
 
+/**
+ * What has the focus may go away, as a button does once it did its work. Then the focus goes to what took the place of
+ * the text field, or to the heading, and not to nowhere.
+ */
+function useKeptFocus() {
+  const had = document.activeElement;
+  useLayoutEffect(() => {
+    if (!had || had.isConnected || document.activeElement !== document.body) return;
+    const instead = had.closest(".composer") ? document.querySelector<HTMLElement>(".foot > a") : null;
+    if (instead) return instead.focus();
+    const heading = document.querySelector<HTMLElement>("main h1");
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  });
+}
+
 export function ThreadScreen({ thread, project, running }: { thread: Thread; project: string; running: number }) {
+  useKeptFocus();
   const controls = useControl(thread);
   const [isAsking, setAsking] = useState(false);
-  const outbox = useOutbox(thread);
+  // It may have been merged or cancelled meanwhile.
+  if (isAsking && !canCancel(thread)) setAsking(false);
+  const writing = useWriting(thread);
+  const { outbox } = writing;
   useEffect(() => clearArrived(thread), [thread]);
   // What was just written is at the end.
-  const newest = outbox.at(-1)?.id;
+  const isLeftOver = !writing.canSend && !writing.isBlank;
+  const newest = isLeftOver ? "draft" : outbox.at(-1)?.id;
   useEffect(() => {
     if (newest) window.scrollTo({ top: document.documentElement.scrollHeight });
   }, [newest]);
@@ -441,16 +550,25 @@ export function ThreadScreen({ thread, project, running }: { thread: Thread; pro
           )}
           {outbox.map((message) => (
             <Fragment key={message.id}>
-              <Mine>{message.text}</Mine>
+              <Mine>{start(message.text)}</Mine>
               {message.progress.state === "failed" ? (
                 <NotSent thread={thread} message={message} why={message.progress.why} />
               ) : null}
             </Fragment>
           ))}
+          {isLeftOver ? (
+            <>
+              <Mine>{start(writing.text)}</Mine>
+              <Notice onRemove={writing.clear}>
+                {wordsFor("message", { code: "not_allowed", message: "" }) +
+                  (canTakeAlong(thread) ? " New request takes it along." : "")}
+              </Notice>
+            </>
+          ) : null}
         </div>
-        <Foot thread={thread} controls={controls} />
+        <Foot thread={thread} controls={controls} writing={writing} />
       </div>
-      {isAsking ? (
+      {isAsking && canCancel(thread) ? (
         <AskBeforeCancel
           thread={thread}
           onCancel={() => void controls.run("cancel")}

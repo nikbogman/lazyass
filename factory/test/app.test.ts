@@ -145,6 +145,34 @@ function browse(w: World, port: number) {
       call("type", { screen, ref: refOf(await call("look", { screen }), name), text, submit }),
   };
 }
+/** Between the page and the server: `onPost` decides what happens to what the page sends. */
+function between(
+  port: number,
+  onPost: (pass: (more?: { body?: string; cookie?: string }) => Promise<Response>, body: string) => Promise<Response>,
+) {
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 0,
+    async fetch(request) {
+      const url = new URL(request.url);
+      url.port = String(port);
+      const headers = new Headers(request.headers);
+      headers.set("host", url.host);
+      if (headers.has("origin")) headers.set("origin", url.origin);
+      const pass = ({ body, cookie }: { body?: string; cookie?: string } = {}) => {
+        if (cookie !== undefined) headers.set("cookie", cookie);
+        headers.delete("content-length");
+        return fetch(url, { method: request.method, headers, body, redirect: "manual" });
+      };
+      if (request.method !== "POST") return pass();
+      const body = await request.text();
+      return onPost((more) => pass({ body, ...more }), body);
+    },
+  });
+  running.push({ stop: () => server.stop(true) });
+  return server.port!;
+}
 const pathOf = (link: URL) => link.pathname + link.search;
 
 describe.skipIf(!installed)("the page", () => {
@@ -233,7 +261,7 @@ describe.skipIf(!installed)("the page", () => {
     await page.wait("Paused by you", on);
     await page.tabTo(/button "Resume"/, on);
     await key("Enter");
-    await page.wait("Building task 2 of 2", on);
+    expect(await page.wait("Building task 2 of 2", on)).toContain(`heading "${name}" focused`);
 
     await page.tabTo(/"More"/, on);
     await key("Enter");
@@ -249,6 +277,7 @@ describe.skipIf(!installed)("the page", () => {
     await key("Enter");
     const cancelled = await page.wait("Cancelled by you", on);
     expect(cancelled).toContain("To try again, start a new thread.");
+    expect(cancelled).toContain(`heading "${name}" focused`);
     expect(cancelled).not.toMatch(/textbox|"More"/);
     expect(w.state(name).status).toBe("cancelled");
     expect(await page.problems()).toBe("None.");
@@ -288,49 +317,201 @@ describe.skipIf(!installed)("the page", () => {
   test("starts one thread when the first answer was lost, and says why one can't be started", async () => {
     const w = world({ scenario: { dispatch: ["question", "question"] } });
     const { link, port } = await app(w, copyOf(w, { packages: true }));
-    // Between the page and the server: it does what it is asked, and loses the first answer to a start.
+    // It does what it is asked, and loses the first answer to a start.
     let lost = 0;
-    const between = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      idleTimeout: 0,
-      async fetch(request) {
-        const url = new URL(request.url);
-        url.port = String(port);
-        const headers = new Headers(request.headers);
-        headers.set("host", url.host);
-        if (headers.has("origin")) headers.set("origin", url.origin);
-        const body = request.method === "POST" ? await request.text() : undefined;
-        const answer = await fetch(url, { method: request.method, headers, body, redirect: "manual" });
-        if (request.method === "POST" && answer.ok && !lost++) return new Response("gone", { status: 502 });
-        return answer;
-      },
+    const lossy = between(port, async (pass) => {
+      const answer = await pass();
+      return answer.ok && !lost++ ? new Response("gone", { status: 502 }) : answer;
     });
-    try {
-      write(w.scenario, { "gh-auth": "The token is invalid." });
-      const page = browse(w, between.port!);
-      await page.open(pathOf(link));
-      await page.wait("No threads yet");
-      await page.click(/link "New request"/);
-      await page.type(/textbox "What do you want\?"/, "Sort films by rating");
-      await page.click(/button "Start"/);
-      const refused = await page.wait("Not started: gh can't use GitHub.");
-      expect(refused).toContain('value="Sort films by rating"');
+    write(w.scenario, { "gh-auth": "The token is invalid." });
+    const page = browse(w, lossy);
+    await page.open(pathOf(link));
+    await page.wait("No threads yet");
+    await page.click(/link "New request"/);
+    await page.type(/textbox "What do you want\?"/, "Sort films by rating");
+    await page.click(/button "Start"/);
+    const refused = await page.wait("Not started: gh can't use GitHub.");
+    expect(refused).toContain('value="Sort films by rating"');
 
-      rmSync(join(w.scenario, "gh-auth"));
-      await page.click(/button "Start"/);
-      await page.wait("Not started: no connection.");
-      expect(lost).toBe(1);
-      await page.click(/button "Start"/);
-      expect(await page.wait("Delete the old scores too?")).toContain("path: /threads/sort-films-by-rating\n");
-      expect(readdirSync(join(w.home, "features"))).toEqual(["sort-films-by-rating"]);
-      // The next request starts empty.
-      await page.click(/link "Back"/);
-      await page.click(/link "New request"/);
-      expect(await page.look()).not.toContain('value="Sort films by rating"');
-    } finally {
-      await between.stop(true);
-    }
+    rmSync(join(w.scenario, "gh-auth"));
+    await page.click(/button "Start"/);
+    await page.wait("Not started: no connection.");
+    expect(lost).toBe(1);
+    await page.click(/button "Start"/);
+    expect(await page.wait("Delete the old scores too?")).toContain("path: /threads/sort-films-by-rating\n");
+    expect(readdirSync(join(w.home, "features"))).toEqual(["sort-films-by-rating"]);
+    // The next request starts empty.
+    await page.click(/link "Back"/);
+    await page.click(/link "New request"/);
+    expect(await page.look()).not.toContain('value="Sort films by rating"');
+  });
+
+  test("keeps what is being typed when the thread ends, and takes it along into a new request", async () => {
+    const w = world({ scenario: { dispatch: ["question"] } });
+    await w.feature();
+    const feat = w.state();
+    const save = (name: string, more: object) =>
+      write(w.home, { [`features/${name}/state.json`]: JSON.stringify({ ...feat, name, ...more }) });
+    save("other", {});
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.open("/threads/feat");
+    await page.wait("Type your answer");
+    await page.type(/textbox "Type your answer"/, "Also show the year");
+    await w.cli(["cancel", "feat"]);
+    const ended = await page.wait("Not sent: this thread has ended. New request takes it along.");
+    expect(ended).toContain("Also show the year");
+    expect(ended).toMatch(/link "New request" focused/);
+    expect(await page.click(/link "New request"/)).toContain('value="Also show the year"');
+    expect(await page.open("/threads/feat")).not.toContain("Also show the year");
+
+    // What is in the request already stays, and so does the unsent text.
+    await page.open("/threads/other");
+    await page.wait("Type your answer");
+    await page.type(/textbox "Type your answer"/, "Hide the scores");
+    save("other", { status: "cancelled" });
+    expect(await page.wait("Not sent: this thread has ended.")).not.toContain("takes it along");
+    expect(await page.click(/link "New request"/)).toContain('value="Also show the year"');
+    expect(await page.open("/threads/other")).toContain("Hide the scores");
+    expect(await page.click(/button "Remove"/)).not.toContain("Hide the scores");
+    expect(await page.open("/threads/other")).not.toContain("Hide the scores");
+  });
+
+  test("a start leaves alone what was typed since, and tells later why it failed", async () => {
+    const w = world({ scenario: { dispatch: ["question", "question"] } });
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    let held = Promise.withResolvers<void>();
+    const slow = between(port, async (pass) => {
+      await held.promise;
+      return pass();
+    });
+    const page = browse(w, slow);
+    const field = /textbox "What do you want\?"/;
+    await page.open(pathOf(link));
+    await page.wait("No threads yet");
+    await page.click(/link "New request"/);
+    await page.type(field, "Sort films by rating");
+    await page.click(/button "Start"/);
+    await page.wait('button "Starting"');
+    await page.click(/link "Back"/);
+    expect(await page.click(/link "New request"/)).toContain("Starting “Sort films by rating”");
+    await page.type(field, "Show the poster");
+    held.resolve();
+    const stayed = await page.wait("Starting “", "phone", { gone: true });
+    expect(existsSync(join(w.home, "features", "sort-films-by-rating"))).toBe(true);
+    expect(stayed).toMatch(/path: \/projects\/[0-9a-f]{16}\/new\n/);
+    expect(stayed).toContain('value="Show the poster"');
+    expect(await page.open(/path: (\S+)/.exec(stayed)![1]!)).toContain('value="Show the poster"');
+
+    held = Promise.withResolvers();
+    write(w.scenario, { "gh-auth": "The token is invalid." });
+    await page.click(/button "Start"/);
+    await page.wait('button "Starting"');
+    await page.click(/link "Back"/);
+    held.resolve();
+    await Bun.sleep(3000);
+    await page.click(/link "New request"/);
+    expect(await page.wait("Not started: gh can't use GitHub.")).toContain('value="Show the poster"');
+  });
+
+  test("a message leaves alone what another tab stored since", async () => {
+    const w = world({ scenario: { dispatch: ["question"], build: [{ gate: "g" }] } });
+    await w.feature();
+    const clone = copyOf(w, { packages: true });
+    // Stands for the other tab: like there, this page isn't told.
+    const stores = `addEventListener("keydown", (e) => e.key === "End" && localStorage.setItem("draft:feat", '{"text":"from the other tab"}'));`;
+    const index = join(clone, "app", "page", "index.tsx");
+    write(clone, { "app/page/index.tsx": readFileSync(index, "utf8") + stores });
+    const { link, port } = await app(w, clone);
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.open("/threads/feat");
+    await page.wait("Type your answer");
+    await page.type(/textbox "Type your answer"/, "No, keep them");
+    await page.press("End");
+    await page.press("Enter");
+    expect(await page.wait("Will do: the new way")).not.toContain("from the other tab");
+    expect(await page.open("/threads/feat")).toContain('value="from the other tab"');
+  });
+
+  test("says why a message or start was refused, with a way on", async () => {
+    const w = world({ scenario: { dispatch: ["question"], build: [{ gate: "g" }] } });
+    await w.feature();
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    let how: "long" | "out" | "well" = "long";
+    const refusing = between(port, (pass, body) =>
+      how === "long" ? pass({ body: body + " ".repeat(1_100_000) }) : how === "out" ? pass({ cookie: "" }) : pass(),
+    );
+    const page = browse(w, refusing);
+    const field = /textbox "Type your answer"/;
+    await page.open(pathOf(link));
+    await page.wait('link "feat');
+    await page.click(/link "New request"/);
+    await page.type(/textbox "What do you want\?"/, "Sort films by rating");
+    await page.click(/button "Start"/);
+    expect(await page.wait("Not started: it is too long.")).toContain('value="Sort films by rating"');
+
+    await page.open("/threads/feat");
+    await page.wait("Type your answer");
+    await page.type(field, "No, keep them", "phone", true);
+    expect(await page.wait("Not sent: it is too long.")).toContain('value="No, keep them"');
+
+    how = "out";
+    await page.type(field, "Yes", "phone", true);
+    const out = await page.wait("Not sent: this browser is not logged in. Open the page again with: lazyass app");
+    expect(out).toContain('button "Send again"');
+    const removed = await page.click(/button "Remove"/);
+    expect(removed).not.toMatch(/Not sent|"You: "[^]*Yes/);
+    expect(removed).toMatch(/heading "feat" focused/);
+
+    await page.type(field, "No, keep them", "phone", true);
+    await page.wait("not logged in");
+    how = "well";
+    expect(await page.click(/button "Send again"/)).toMatch(/heading "feat" focused/);
+    await page.wait("Will do: the new way");
+    expect(w.state().messages.map((m: any) => m.words)).toEqual(["No, keep them"]);
+  });
+
+  test("follows what happens elsewhere while the user answers, opens the menu or is asked about cancelling", async () => {
+    const w = world({ scenario: { dispatch: ["question"], build: [{ gate: "g" }] } });
+    await w.feature();
+    const waiting = w.state();
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.open("/threads/feat");
+    await page.wait("Type your answer");
+    await page.type(/textbox "Type your answer"/, "Yes, delete them");
+    await w.cli(["steer", "feat", "No, keep them"]);
+    await page.wait("The question was answered already. This would ask for a change.");
+    expect(await page.press("Enter")).toMatch(/button "Send anyway" focused/);
+    expect(w.state().messages ?? []).toHaveLength(1);
+    await page.press("Enter");
+    await page.wait("answered already", "phone", { gone: true });
+    await w.atGate("g");
+
+    expect(await page.click(/"More"/)).toContain('button "Pause"');
+    await w.cli(["pause", "feat"]);
+    expect(await page.wait("It pauses as soon as this step is done.")).toMatch(/"More".*expanded=false/);
+
+    const url = "https://github.example/pr/1";
+    const say = (state: string) =>
+      write(w.home, { "features/ready/pull-request.json": JSON.stringify({ url, state, mergedAt: 1 }) });
+    write(w.home, {
+      "features/ready/state.json": JSON.stringify({ ...waiting, name: "ready", status: "done", prUrl: url }),
+      "worktrees/ready/.git": "",
+    });
+    say("open");
+    write(w.scenario, { "pr.json": JSON.stringify({ state: "OPEN", headRefOid: "1".repeat(40) }) });
+    await page.open("/threads/ready");
+    await page.wait("Ready to merge");
+    await page.click(/"More"/);
+    expect(await page.click(/button "Cancel thread"/)).toContain('dialog "Cancel ready?"');
+    say("merged");
+    const merged = await page.wait("This is merged");
+    expect(merged).not.toMatch(/dialog|"More"/);
+    expect(merged).toMatch(/heading "ready" focused/);
   });
 
   test("shows the project of the first thread, and offers a new request where a thread takes no message", async () => {
