@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 
 import type { Project } from "../../factory/src/api/types.ts";
-import { loadProjects, useLive } from "./live.ts";
+import { loadProjects, useFreshProjects, useLive } from "./live.ts";
 import { Copy, NewRequest, Notice, Offline } from "./parts.tsx";
 import type { ProjectView } from "./view.ts";
 
@@ -34,7 +34,8 @@ const Codes = ({ all }: { all: string[] }) =>
 
 function About({ settings, screens }: { settings: NonNullable<Project["settings"]>; screens: Project["screens"] }) {
   const { setup, check, copy, offLimits, preview, deploy, level } = settings;
-  const changed = screens?.changed ?? 0;
+  const isUnreadable = screens === "unreadable";
+  const { all, changed } = (!isUnreadable && screens) || { all: 0, changed: 0 };
   return (
     <>
       <Section title="Environment">
@@ -73,12 +74,14 @@ function About({ settings, screens }: { settings: NonNullable<Project["settings"
         <Detail
           name="Screens it can check"
           note={
-            changed
-              ? `${changed === 1 ? "One screen has changed since it was" : `${changed} screens have changed since they were`} last described.`
-              : undefined
+            isUnreadable
+              ? "The files that describe them can't be read."
+              : changed
+                ? `${changed === 1 ? "One screen has changed since it was" : `${changed} screens have changed since they were`} last described.`
+                : undefined
           }
         >
-          {screens?.all ? `${screens.all - changed} of ${screens.all}` : "None yet"}
+          {isUnreadable ? "Not known" : all ? `${all - changed} of ${all}` : "None yet"}
         </Detail>
       </Section>
       <p className="note muted">These come from a settings file in the project.</p>
@@ -88,6 +91,7 @@ function About({ settings, screens }: { settings: NonNullable<Project["settings"
 
 export function DetailsScreen({ project }: { project: ProjectView }) {
   const { projects } = useLive();
+  useFreshProjects();
   const found = projects?.find((p) => p.id === project.id);
   return (
     <main>

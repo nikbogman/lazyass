@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { branchOf, git, gitTry, uncommitted } from "../git.ts";
 import { pullRequest } from "../run/pull-request.ts";
 import { home, isWhole, load, lock, messageOf, type State, update, worktreeDir } from "../state.ts";
+import { isLive } from "./allowed.ts";
 import { revive, textOf } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";
 
@@ -78,7 +79,12 @@ async function cleanOne(name: string): Promise<{ outcome: Cleaned; freed: number
   if (!eligible()) return;
   const skipped = (why: Why) => ({ outcome: { name, kind: "skipped" as const, ...why }, freed: 0 });
   const held = lock(name, 1000);
-  if (!held) return skipped(plain("it is running."));
+  if (!held) {
+    // Another clean or any other command may hold the lock too.
+    const now = load(name);
+    const text = now && isLive(now) ? "it is running." : "something else is busy with it. Try again in a moment.";
+    return skipped({ why: "it is running.", text });
+  }
   try {
     const found = eligible();
     if (!found) return;
@@ -93,7 +99,8 @@ async function cleanOne(name: string): Promise<{ outcome: Cleaned; freed: number
     const why = await unsaved(s, pr.head);
     if (why) return skipped(why);
     // Merged is delivered. And a stuck feature could be run again, which needs the worktree.
-    if (s.status === "stuck") update(s, { status: "done", prUrl });
+    // `blocked` stays, or takes the reason: nobody checked that the work is complete.
+    if (s.status === "stuck") update(s, { status: "done", prUrl, blocked: s.blocked ?? s.reason });
     let freed = 0;
     try {
       freed = bytesIn(worktreeDir(name));
@@ -103,7 +110,7 @@ async function cleanOne(name: string): Promise<{ outcome: Cleaned; freed: number
     try {
       await removeWorktree(s);
     } catch (e) {
-      const text = "its worktree can't be removed. Close what uses it, then clean again.";
+      const text = "its working copy can't be removed. Close what uses it, then choose Remove again.";
       return {
         outcome: { name, kind: "not_finished", why: messageOf(e), text, worktree: worktreeDir(name) },
         freed: 0,

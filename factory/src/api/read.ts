@@ -75,7 +75,7 @@ export async function allProjects(): Promise<Projects> {
       if (found) tell(`Project ${name}`, found);
       const problem = found?.text;
       if (map && "failed" in map) tell(`The feature map of ${name}`, map.failed);
-      const screens = map && "files" in map ? { all: map.files, changed: map.behind } : undefined;
+      const screens = map && ("files" in map ? { all: map.files, changed: map.behind } : ("unreadable" as const));
       if (!config) return { id, name, problem };
       const { setup, check, copy, offLimits, preview, deploy, level } = config;
       return { id, name, problem, settings: { setup, check, copy, offLimits, preview, deploy, level }, screens };

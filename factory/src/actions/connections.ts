@@ -1,5 +1,6 @@
-// Whether GitHub and the coding agent can be used. Only yes, no or not known leaves this file: never whose login it is.
-import { isLoggedIn } from "../agents/adapter.ts";
+// Whether GitHub and the coding agent can be used. Only the state of the login leaves this file, never whose it is.
+import { agentLogin, type Login } from "../agents/adapter.ts";
+import { oneOf } from "../guards.ts";
 import { exec } from "../process.ts";
 import { home } from "../state.ts";
 
@@ -25,25 +26,24 @@ export async function githubLogin(
   };
 }
 
-/** Missing: not known, because it could not be asked or gave no clear answer. */
-export type Connections = { github?: boolean; claude?: boolean };
-
 const LIMIT_MS = 15_000;
 
-async function github(): Promise<boolean | undefined> {
+async function github(): Promise<Login | undefined> {
   const gh = Bun.which("gh");
-  if (!gh) return false;
+  if (!gh) return "not_installed";
   const login = await githubLogin(gh, { cwd: home(), timeoutMs: LIMIT_MS });
-  if (login.isIn) return true;
+  if (login.isIn) return "connected";
   if (login.reason) return undefined;
-  return login.isSure || /not logged in/i.test(login.said) ? false : undefined;
+  return login.isSure || /not logged in/i.test(login.said) ? "logged_out" : undefined;
 }
 
-export async function connections(): Promise<Connections> {
-  const unknown = () => undefined;
-  const [onGitHub, onClaude] = await Promise.all([
-    github().catch(unknown),
-    isLoggedIn({ cwd: home(), timeoutMs: LIMIT_MS }).catch(unknown),
-  ]);
-  return { github: onGitHub, claude: onClaude };
+export const isService = oneOf(["github", "claude"]);
+
+/** Nothing: not known, because it could not be asked or gave no clear answer. */
+export async function connection(of: "github" | "claude"): Promise<Login | undefined> {
+  try {
+    return await (of === "github" ? github() : agentLogin({ cwd: home(), timeoutMs: LIMIT_MS }));
+  } catch {
+    return undefined;
+  }
 }

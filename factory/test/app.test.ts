@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -1007,6 +1008,13 @@ describe.skipIf(!installed)("the page", () => {
     const read = await page.wait('heading "Decided for you"');
     expect(read).toContain("The list shows 3 November");
     expect(read).not.toMatch(/mine|Recipe|\[ \]/);
+    expect(read).toContain("Done:");
+    // A stuck thread whose draft was merged is done too, but nobody checked its work.
+    const blocked = "Checks still fail after 3 attempts (task 1/2).";
+    write(w.home, { "features/feat/state.json": JSON.stringify({ ...state, blocked }) });
+    const unchecked = await page.wait("Done:", "phone", { gone: true });
+    expect(unchecked).toContain("The list shows 3 November");
+    expect(unchecked).not.toMatch(/Not yet|\[ \]/);
     expect(await page.click(/link "Back"/)).toMatch(/path: \/threads\/feat\n/);
     await page.click(/link "Back"/);
 
@@ -1056,13 +1064,47 @@ describe.skipIf(!installed)("the page", () => {
     await one.wait("1 merged thread still takes up space.");
     await one.click(".setting .btn");
     await one.wait("Nothing was removed.");
-    await one.wait("feat stays: there are uncommitted files in its worktree.");
+    await one.wait("feat was not removed: there are uncommitted files in its worktree.");
     rmSync(join(w.worktree(), "mine.txt"));
     await one.click(".setting .btn");
     await one.wait("Removed 1 working copy.");
     await one.wait("No merged thread takes up space now.");
     expect(existsSync(w.worktree())).toBe(false);
     await two.wait("No merged thread takes up space now.");
+  });
+
+  test("asks for the projects again when the window with their details gets the focus", async () => {
+    const w = world();
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const tab = await (await tabs(w, port))(pathOf(link));
+    await tab.wait("No threads yet");
+    await tab.go(await tab.run<string>(`document.querySelector(".side a[href$='/details']").pathname`));
+    await tab.wait("Environment");
+    const asked = `(() => {
+      const [real, paths] = [window.fetch, []];
+      window.fetch = (path, o) => (paths.push(path), real(path, o));
+      window.dispatchEvent(new Event("focus"));
+      window.fetch = real;
+      return paths.join();
+    })()`;
+    // Not while another answer is on its way.
+    expect(await until(() => tab.run<string>(asked), 5000)).toBe("/v1/projects");
+  });
+
+  test("a project that is somewhere else is in the list after its first request, as the page says", async () => {
+    const w = world();
+    const [far, origin] = [join(w.root, "far", "trailmap"), join(w.root, "far", "trailmap.git")];
+    Bun.spawnSync(["git", "clone", "-q", "--bare", w.origin, origin]);
+    Bun.spawnSync(["git", "clone", "-q", origin, far]);
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.wait("No threads yet");
+    expect(await page.click(/link "Project: project/)).not.toContain("trailmap");
+    await page.click(/link "Connect a project"/);
+    await page.wait("Then it is in your list too.");
+    expect(await w.cli(["start", "--name", "first", "add the feature"], { cwd: far })).toMatchObject({ code: 0 });
+    expect(await page.wait("Environment")).toContain('link "Project: trailmap"');
   });
 
   test("shows a project's details, and the details of a new one as soon as it is connected", async () => {
@@ -1090,10 +1132,20 @@ describe.skipIf(!installed)("the page", () => {
     expect(details).toContain("bun ship");
     expect(details).toContain('button "Copy the deploy command"');
     expect(details).toContain('heading "project is connected"');
+    // A change of the settings file shows while the screen stays open.
+    const settings = readFileSync(join(w.project, "lazyass.toml"), "utf8");
+    write(w.project, { "lazyass.toml": settings.replace("bun ship", "bun launch") });
+    await page.wait("bun launch");
+    renameSync(join(w.project, ".git", "refs", "heads"), join(w.project, ".git", "refs", "away"));
+    write(w.project, { "docs/map/film.md": chapter("film.tsx") });
+    expect(await page.wait("The files that describe them can't be read.")).not.toContain("None yet");
+    renameSync(join(w.project, ".git", "refs", "away"), join(w.project, ".git", "refs", "heads"));
 
     await page.click(/link "Project: project/);
     await page.click(/link "Connect a project"/);
-    await page.wait("connect this project to the factory");
+    const how = await page.wait("connect this project to the factory");
+    expect(how).toContain("if its folder is next to the folder of the factory");
+    expect(how).toContain("give the factory your first request. Then it is in your list too.");
     const other = join(w.root, "pantry");
     write(other, { "lazyass.toml": 'check = ["true"]\n' });
     Bun.spawnSync(["git", "init", "-q", other]);

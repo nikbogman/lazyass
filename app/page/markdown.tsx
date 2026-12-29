@@ -36,11 +36,11 @@ function inline(text: string, isInLink = false): ReactNode[] {
   return parts;
 }
 
-const Ticked = ({ isDone, children }: { isDone: boolean; children: ReactNode }) => (
+const Ticked = ({ children }: { children: ReactNode }) => (
   <>
-    <Icon name={isDone ? "check" : "clock"} />
+    <Icon name="check" />
     <div>
-      <span className="sr">{isDone ? "Done: " : "Not yet: "}</span>
+      <span className="sr">Done: </span>
       {children}
     </div>
   </>
@@ -101,13 +101,14 @@ function blocks(lines: string[], depth = 0): ReactNode[] {
         );
         const margin = Math.min(...rest.filter((l) => !isBlank(l)).map((l) => /^\s*/.exec(l)![0].length));
         const inner = rest.map((l) => l.slice(margin));
-        const done = /^\[([ xX])\]\s+(.*)$/.exec(first);
+        // An empty box says nothing: nobody ticks these off while they work.
+        const [, box, text = first] = /^\[([ xX])\]\s+(.*)$/.exec(first) ?? [];
+        const isDone = box !== undefined && box !== " ";
         const isPlain = inner.every((l) => !isBlank(l) && !startsBlock(l));
-        const text = done?.[2] ?? first;
         const said = isPlain ? inline([text, ...inner].join("\n")) : blocks([text, ...inner], depth + 1);
         items.push(
-          <li key={itemKey} className={done ? (done[1] === " " ? "check" : "check is-done") : undefined}>
-            {done ? <Ticked isDone={done[1] !== " "}>{said}</Ticked> : said}
+          <li key={itemKey} className={isDone ? "check" : undefined}>
+            {isDone ? <Ticked>{said}</Ticked> : said}
           </li>,
         );
         const blank = isBlank(lines[at]) ? 1 : 0;

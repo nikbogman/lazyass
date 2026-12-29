@@ -8,15 +8,15 @@ import { Notice, Screen } from "./parts.tsx";
 import { titleOf } from "./results.tsx";
 
 /** The sections of a spec that are for people. The user's own words come before them, and may have headings too. */
-function forPeople(spec: string, isDone: boolean): string {
+function forPeople(spec: string, isComplete: boolean): string {
   const recipe = [...spec.matchAll(/^## Recipe[ \t]*$/gm)].at(-1);
   if (!recipe) return spec;
   const after = spec.slice(recipe.index + recipe[0].length);
   const first = after.search(/^## /m);
   if (first < 0) return spec;
   const text = after.slice(first).replace(/^## Assumptions[ \t]*$/m, "## Decided for you");
-  // Nobody ticks them off, but no thread is done before all of it is.
-  return isDone ? text.replace(/^(\s*- )\[ \]/gm, "$1[x]") : text;
+  // Nobody ticks them off, but no thread is complete before all of it is.
+  return isComplete ? text.replace(/^(\s*- )\[ \]/gm, "$1[x]") : text;
 }
 
 export function DocumentScreen({ thread, file }: { thread: Thread; file: string }) {
@@ -50,7 +50,7 @@ export function DocumentScreen({ thread, file }: { thread: Thread; file: string 
       {failed === "offline" ? <Notice again={again}>This document could not be loaded.</Notice> : null}
       {text !== undefined ? (
         <div className="doc">
-          <Markdown>{file === "spec.md" ? forPeople(text, thread.status === "done") : text}</Markdown>
+          <Markdown>{file === "spec.md" ? forPeople(text, thread.isComplete) : text}</Markdown>
         </div>
       ) : failed ? null : (
         <p className="muted" role="status">

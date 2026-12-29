@@ -1,8 +1,8 @@
 // What holds for every project: how many threads run at once, how the page looks, and what is on the computer.
 import { type ReactNode, useEffect, useState } from "react";
 
-import type { Cleaned, Connections } from "../../factory/src/api/types.ts";
-import { isFlag, maybe, shape } from "../../factory/src/guards.ts";
+import type { Cleaned, Connection } from "../../factory/src/api/types.ts";
+import { maybe, oneOf, shape } from "../../factory/src/guards.ts";
 import { CLAUDE, GITHUB } from "./brands.ts";
 import { Detail } from "./details.tsx";
 import { Icon } from "./icon.tsx";
@@ -101,7 +101,7 @@ function Outcome({ threads, freedBytes }: Cleaned) {
         <ul className="kept">
           {told.map(({ name, result, why }) => (
             <li key={name}>
-              <span className="strong">{name}</span> {result === "cleaned" ? "is removed." : "stays:"} {why}
+              <span className="strong">{name}</span> {result === "cleaned" ? "is removed." : "was not removed:"} {why}
             </li>
           ))}
         </ul>
@@ -139,18 +139,25 @@ function Copies({ merged }: { merged: number }) {
   );
 }
 
-const isConnections = shape<Connections>({ github: maybe(isFlag), claude: maybe(isFlag) });
+const isConnection = shape<Connection>({ is: maybe(oneOf(["connected", "logged_out", "not_installed"])) });
 
-function Connection(props: {
-  name: string;
-  mark: { color: string; path: string };
-  login: string;
-  /** Nothing: not known. */
-  isOn: boolean | undefined;
-  isAsking: boolean;
-  onAsk: () => void;
-}) {
-  const { name, mark, login, isOn, isAsking, onAsk } = props;
+/** Each one asks for itself, so that a slow answer keeps no other waiting. */
+function Service(props: { name: string; path: string; mark: { color: string; path: string }; login: string }) {
+  const { name, path, mark, login } = props;
+  /** Missing while it is asked. */
+  const [found, setFound] = useState<Connection>();
+  const [asks, setAsks] = useState(0);
+  useEffect(() => {
+    let isLeft = false;
+    void read(path, isConnection)
+      .catch(() => ({}))
+      .then((said) => (isLeft ? undefined : setFound(said)));
+    return () => void (isLeft = true);
+  }, [path, asks]);
+  const again = () => {
+    setFound(undefined);
+    setAsks(asks + 1);
+  };
   const brand = (
     <span className="brand">
       <svg width={24} height={24} viewBox="0 0 24 24" fill={mark.color} aria-hidden="true">
@@ -159,13 +166,13 @@ function Connection(props: {
       {name}
     </span>
   );
-  if (isAsking)
+  if (!found)
     return (
       <Detail name={brand}>
         <span className="note muted">Checking</span>
       </Detail>
     );
-  if (isOn)
+  if (found.is === "connected")
     return (
       <Detail name={brand}>
         <span className="ok">
@@ -174,49 +181,39 @@ function Connection(props: {
         </span>
       </Detail>
     );
-  const how = (
-    <span className="say">
-      <span>
-        Not connected. Log in on the computer with: <code>{login}</code>
+  const how =
+    found.is === "logged_out" ? (
+      <span className="say">
+        <span>
+          Not connected. Log in on the computer with: <code>{login}</code>
+        </span>
+        <Copy text={login} label={`Copy the login command of ${name}`} />
       </span>
-      <Copy text={login} label={`Copy the login command of ${name}`} />
-    </span>
-  );
+    ) : found.is === "not_installed" ? (
+      <>
+        <code>{login.split(" ")[0]}</code> isn't installed on the computer.
+      </>
+    ) : (
+      "It could not be asked, so this is not known."
+    );
   return (
-    <Detail name={brand} note={isOn === false ? how : "It could not be asked, so this is not known."}>
-      <button type="button" className="btn btn-secondary btn-s" aria-label={`Check ${name} again`} onClick={onAsk}>
+    <Detail name={brand} note={how}>
+      <button type="button" className="btn btn-secondary btn-s" aria-label={`Check ${name} again`} onClick={again}>
         Check again
       </button>
     </Detail>
   );
 }
 
-function ConnectionList() {
-  /** Missing while it is asked. */
-  const [found, setFound] = useState<Connections>();
-  const [asks, setAsks] = useState(0);
-  useEffect(() => {
-    let isLeft = false;
-    void read("/v1/connections", isConnections)
-      .catch(() => ({}))
-      .then((said) => (isLeft ? undefined : setFound(said)));
-    return () => void (isLeft = true);
-  }, [asks]);
-  const again = () => {
-    setFound(undefined);
-    setAsks(asks + 1);
-  };
-  const asking = { isAsking: !found, onAsk: again };
-  return (
-    <section>
-      <h2 className="heading">Connections</h2>
-      <dl>
-        <Connection name="GitHub" mark={GITHUB} login="gh auth login" isOn={found?.github} {...asking} />
-        <Connection name="Claude" mark={CLAUDE} login="claude auth login" isOn={found?.claude} {...asking} />
-      </dl>
-    </section>
-  );
-}
+const Services = () => (
+  <section>
+    <h2 className="heading">Connections</h2>
+    <dl>
+      <Service name="GitHub" path="/v1/connections/github" mark={GITHUB} login="gh auth login" />
+      <Service name="Claude" path="/v1/connections/claude" mark={CLAUDE} login="claude auth login" />
+    </dl>
+  </section>
+);
 
 export function SettingsScreen({ back, running }: { back: string; running: number }) {
   const { threads } = useLive();
@@ -227,7 +224,7 @@ export function SettingsScreen({ back, running }: { back: string; running: numbe
       <ThreadsAtOnce running={running} />
       <Look />
       <Copies merged={merged} />
-      <ConnectionList />
+      <Services />
     </Screen>
   );
 }

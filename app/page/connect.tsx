@@ -3,18 +3,13 @@ import { useEffect, useRef } from "react";
 
 import { detailsPath, replaceWith, SETTINGS } from "./address.ts";
 import { Icon } from "./icon.tsx";
-import { loadProjects, useLive } from "./live.ts";
+import { useFreshProjects, useLive } from "./live.ts";
 import { Copy, Screen } from "./parts.tsx";
 
 const SAY = "connect this project to the factory";
-const LOOK_MS = 10_000;
 
 function How() {
-  // Nothing tells the page about a new project.
-  useEffect(() => {
-    const look = setInterval(() => (document.hidden ? undefined : void loadProjects()), LOOK_MS);
-    return () => clearInterval(look);
-  }, []);
+  useFreshProjects();
   return (
     <div className="stack-m">
       <p>A project shows up here once it has a settings file. Your coding agent writes it with you.</p>
@@ -27,8 +22,15 @@ function How() {
             <Copy text={SAY} label="Copy what to say" />
           </div>
         </li>
-        <li>It tries the settings on a fresh copy of the project. When they work, the project is in your list.</li>
+        <li>
+          It tries the settings on a fresh copy of the project. When they work, the project is in your list if its
+          folder is next to the folder of the factory.
+        </li>
       </ol>
+      <p className="note muted">
+        Is it somewhere else? Tell your coding agent there to give the factory your first request. Then it is in your
+        list too.
+      </p>
     </div>
   );
 }

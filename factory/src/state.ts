@@ -156,7 +156,7 @@ type Common = {
   spawnedAt: number;
   pid?: number;
   lastFailure?: string;
-  /** Why the pull request is a draft. */
+  /** Why the pull request is a draft. A `done` feature has it if the user merged that draft. */
   blocked?: string;
   prUrl?: string;
   // Updating from main.

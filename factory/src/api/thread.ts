@@ -39,9 +39,12 @@ function stuckness(s: State, lastStep: string | undefined): { reason?: string; n
   const current = s.reviews.length > (s.roundsFrom ?? 0); // else they are from before a change of direction
   const notes = current ? lastReview(s).flatMap((f) => (f.blocking ? `${f.id}: ${f.title}` : [])) : [];
   // Stuck work whose draft could not be made either has both reasons, one after the other.
-  if (s.blocked && handoverFailed(s) && s.reason.startsWith(`${s.blocked}\n`))
-    notes.push(knownReason(s.reason.slice(s.blocked.length + 1)) ?? "Its draft pull request could not be made.");
-  const more = [notes.length ? ("notes" as const) : [], documentsOf(s).size ? ("documents" as const) : []].flat();
+  const isBoth = s.blocked && handoverFailed(s) && s.reason.startsWith(`${s.blocked}\n`);
+  if (isBoth)
+    notes.push(knownReason(s.reason.slice(s.blocked!.length + 1)) ?? "Its draft pull request could not be made.");
+  // The other documents say what to build, and the findings of a review say nothing about any other reason.
+  const isReview = current && /^(Still blocking after|The same finding was blocking)/.test(s.reason);
+  const more = isReview ? "review" : isBoth ? "notes" : undefined;
   return { reason: reasonOf(s, { lastStep, more }), notes };
 }
 
@@ -86,6 +89,7 @@ export function threadOf({ state: s, overlaps, pending, runs }: Details, project
     projectId: project.id,
     request: s.request,
     status: stopped ? "stopped" : s.status,
+    isComplete: s.status === "done" && !s.blocked,
     step: step(s),
     agent: s.status === "running" && !stopped && !limitUntil ? AGENT_OF[s.phase] : undefined,
     actions: allowed(s),

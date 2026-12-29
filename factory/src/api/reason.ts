@@ -50,17 +50,19 @@ export function knownReason(reason: string): string | undefined {
   }
 }
 
+const MORE = { notes: "The notes tell more.", review: "The review tells more." };
+
 /**
- * `lastStep`: what the feature did when its last agent ran. `more`: what else the thread has to read. If the reason goes on,
- * the sentence points there.
+ * `lastStep`: what the feature did when its last agent ran. `more`: what the thread has that tells more about the reason. If
+ * the reason goes on, the sentence points there.
  */
 export function reasonOf(
   s: Extract<State, { status: "stuck" }>,
-  { lastStep, more }: { lastStep?: string; more: ("notes" | "documents")[] },
+  { lastStep, more }: { lastStep?: string; more?: "notes" | "review" },
 ): string {
   // These two phases come after getting stuck, and don't say where that was.
   const at = (s.phase === "blocked" || s.phase === "handover") && lastStep ? lastStep : step(s);
   const known = knownReason(s.reason) ?? `It stopped unexpectedly at this step: ${at}.`;
   if (known === s.reason.trim()) return known;
-  return `${known} ${more.length ? `The ${more.join(" and ")} tell more.` : "The computer it runs on has the rest."}`;
+  return `${known} ${more ? MORE[more] : "The computer it runs on has the rest."}`;
 }

@@ -159,13 +159,16 @@ const claude: Adapter = async (r) => {
   };
 };
 
+export type Login = "connected" | "logged_out" | "not_installed";
+
 /** Reads the login that is saved on this computer. Nothing is asked of a model. */
-async function hasClaudeLogin(o: { cwd: string; timeoutMs: number }): Promise<boolean | undefined> {
+async function claudeLogin(o: { cwd: string; timeoutMs: number }): Promise<Login | undefined> {
   const bin = Bun.which("claude");
-  if (!bin) return false;
+  if (!bin) return "not_installed";
   const { out } = await exec([bin, "auth", "status", "--json"], o);
   const answer: unknown = JSON.parse(out);
-  return isTable(answer) && isFlag(answer.loggedIn) ? answer.loggedIn : undefined;
+  if (!isTable(answer) || !isFlag(answer.loggedIn)) return undefined;
+  return answer.loggedIn ? "connected" : "logged_out";
 }
 
 /** LAZYASS_ADAPTER=fake runs the script named by LAZYASS_FAKE instead of a real agent (for tests). */
@@ -178,6 +181,6 @@ export async function adapter(): Promise<Adapter> {
 }
 
 /** Whether the agent can be used. Nothing: not known. */
-export async function isLoggedIn(o: { cwd: string; timeoutMs: number }): Promise<boolean | undefined> {
-  return process.env.LAZYASS_ADAPTER === "fake" ? true : hasClaudeLogin(o);
+export async function agentLogin(o: { cwd: string; timeoutMs: number }): Promise<Login | undefined> {
+  return process.env.LAZYASS_ADAPTER === "fake" ? "connected" : claudeLogin(o);
 }

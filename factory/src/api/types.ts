@@ -33,6 +33,8 @@ export type Thread = {
   /** The user's exact words. */
   request: string;
   status: ThreadStatus;
+  /** It finished all of its work. A stuck one is `done` too once its draft was merged, but nobody checked that work. */
+  isComplete: boolean;
   /** What it is doing, or was doing when it ended. */
   step: string;
   /** Who works now. */
@@ -121,11 +123,14 @@ export type Project = {
     level?: string;
   };
   /** The screens that its feature map describes, and how many of those changed since. Missing without a map. */
-  screens?: { all: number; changed: number };
+  screens?: { all: number; changed: number } | "unreadable";
 };
 
-/** `GET /v1/connections`: whether each can be used from this computer. Missing: not known. Asking takes some seconds. */
-export type Connections = { github?: boolean; claude?: boolean };
+/**
+ * `GET /v1/connections/github` and `/claude`: whether it can be used from this computer. Without `is` that is not known.
+ * Asking takes some seconds.
+ */
+export type Connection = { is?: "connected" | "logged_out" | "not_installed" };
 
 /** `GET /v1/projects`: one per repository. */
 export type Projects = { projects: Project[] };
