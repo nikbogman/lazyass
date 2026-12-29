@@ -1,0 +1,111 @@
+// A feature as the API shows it: a chosen view, built field by field. The state also holds the output of failed
+// commands and paths of this machine, so nothing of it is passed on whole.
+import { readdirSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
+
+import { allowed, handoverFailed, isStopped } from "../actions/allowed.ts";
+import type { Details } from "../actions/status.ts";
+import { checkSpec } from "../agents/parse.ts";
+import { listFindings } from "../agents/prompt.ts";
+import { lastReview } from "../recipes/feature.ts";
+import { featureDir, hasCode, screenshotDir, type State, step, worktreeDir } from "../state.ts";
+import type { Thread } from "./types.ts";
+
+/** The agent of each phase that has one. */
+const AGENT_OF: Partial<Record<State["phase"], string>> = {
+  dispatch: "dispatcher",
+  plan: "planner",
+  cause: "explorer",
+  removals: "explorer",
+  build: "builder",
+  review: "reviewer",
+  verify: "verifier",
+};
+
+/** The items of a Markdown list. Text that is no list is one item, and "None" is no item. */
+function items(text = ""): string[] {
+  return text
+    .split(/^[-*] /m)
+    .map((item) => item.trim())
+    .filter((item) => item && !/^none\.?$/i.test(item));
+}
+
+/** The first line of why it is stuck. After it may come the output of a failed command. */
+function firstLine(s: State, text: string): string {
+  const line = text.split("\n")[0]!.replace(/:$/, ".");
+  const wt = worktreeDir(s.name);
+  return line.replaceAll(wt, "its worktree").replaceAll(wt.replaceAll("\\", "/"), "its worktree");
+}
+
+/** Why it is stuck, and where it stands. */
+function stuckness(s: State): { reason?: string; notes: string[] } {
+  if (s.status !== "stuck") return { notes: [] };
+  const current = s.reviews.length > (s.roundsFrom ?? 0); // else they are from before a change of direction
+  const notes = current ? lastReview(s).flatMap((f) => (f.blocking ? `${f.id}: ${f.title}` : [])) : [];
+  // Stuck work whose draft could not be made either has both reasons, one after the other.
+  if (s.blocked && handoverFailed(s) && s.reason.startsWith(`${s.blocked}\n`))
+    notes.push(firstLine(s, s.reason.slice(s.blocked.length + 1)));
+  return { reason: firstLine(s, s.reason), notes };
+}
+
+/** The accepted copies in the state, by file name. The files in the worktree can be changed by any agent. */
+export function documentsOf(s: State): Map<string, string> {
+  const findings = s.reviews.map((r, i) => `## Round ${i + 1}\n\n${listFindings(r) || "No findings"}`).join("\n\n");
+  const all: [string, string | undefined][] = [
+    ["spec.md", s.spec],
+    ["plan.md", s.plan?.text],
+    ["cause.md", s.cause?.text],
+    ["removals.md", s.removals?.text],
+    ["findings.md", findings],
+  ];
+  return new Map(all.flatMap(([file, text]) => (text ? [[file, text]] : [])));
+}
+
+export function screenshotsOf(name: string): string[] {
+  try {
+    return readdirSync(screenshotDir(name), { withFileTypes: true })
+      .filter((f) => f.isFile() && f.name.endsWith(".png"))
+      .map((f) => f.name)
+      .sort();
+  } catch (e) {
+    if (hasCode(e, "ENOENT")) return [];
+    throw e;
+  }
+}
+
+export function threadOf({ state: s, overlaps, pending, runs }: Details): Thread {
+  const stopped = isStopped(s);
+  const limitUntil = s.status === "running" && !stopped ? s.limitUntil : undefined;
+  const spec = s.spec ? checkSpec(s.spec, s.request) : undefined;
+  const sections = spec && "sections" in spec ? spec.sections : {};
+  return {
+    name: s.name,
+    title: s.name,
+    project: basename(s.project),
+    request: s.request,
+    status: stopped ? "stopped" : s.status,
+    step: step(s),
+    agent: s.status === "running" && !stopped && !limitUntil ? AGENT_OF[s.phase] : undefined,
+    actions: allowed(s),
+    question: s.status === "waiting" ? { text: s.question, options: [] } : undefined,
+    ...stuckness(s),
+    goal: sections["Goal"],
+    tried: s.app && "report" in s.app ? items(s.app.report.tried) : [],
+    assumptions: items(sections["Assumptions"]),
+    limitUntil,
+    recipe: s.recipe ?? s.forced,
+    why: s.why,
+    from: s.from,
+    tasks: s.plan?.tasks.map((title, i) => ({ title, done: i < s.task })) ?? [],
+    messages: [
+      ...(s.messages ?? []).map(({ id, words, reply }) => ({ id, text: words, reply })),
+      ...pending.map(({ id, words }) => ({ id, text: words })),
+    ],
+    overlaps: overlaps.map(({ other, files }) => ({ thread: other.name, files })),
+    documents: [...documentsOf(s).keys()],
+    screenshots: screenshotsOf(s.name),
+    runs: runs.map((r) => ({ agent: r.agent, step: r.step, model: r.model, ms: r.ms, costUsd: r.cost, ok: r.ok })),
+    prUrl: s.prUrl || undefined, // the first version saved an empty one
+    updatedAt: Math.round(statSync(join(featureDir(s.name), "state.json")).mtimeMs),
+  };
+}

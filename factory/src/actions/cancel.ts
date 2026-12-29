@@ -1,11 +1,12 @@
 // Stopping a feature for good. Its work stays on its branch.
-import { existsSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 
 import { branchOf, clearIndexLock, commitAll, discardNoise } from "../git.ts";
 import { exec } from "../process.ts";
 import { undoUpdate } from "../run/end.ts";
 import { pauseFile } from "../run/mail.ts";
 import { isWhole, leftNoise, update, worktreeDir } from "../state.ts";
+import { isCleanedUp } from "./allowed.ts";
 import { existing, revive, takeLock } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";
 
@@ -27,7 +28,7 @@ export async function cancel(o: { name: string }): Promise<Cancelled> {
     // A queued one must not start either.
     if (s.status === "running" || s.status === "queued") update(s, { status: "paused" });
     const wt = worktreeDir(name);
-    if (s.status === "done" && !existsSync(wt)) return { kind: "cleaned_up" };
+    if (isCleanedUp(s)) return { kind: "cleaned_up" };
     if (isWhole(name)) {
       await clearIndexLock(wt);
       // If this throws, the worktree stays: nothing is lost.

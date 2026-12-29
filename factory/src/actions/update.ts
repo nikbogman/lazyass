@@ -5,8 +5,9 @@ import { undoUpdate } from "../run/end.ts";
 import { pullRequest } from "../run/pull-request.ts";
 import { takePlace } from "../run/queue.ts";
 import { reasonsToUpdate } from "../run/update.ts";
-import { baseName, isWhole, lock, messageOf, type State, update, worktreeDir } from "../state.ts";
-import { ActionError, existing, handoverFailed, launch, revive } from "./shared.ts";
+import { baseName, lock, messageOf, type State, update, worktreeDir } from "../state.ts";
+import { notFinished, updatable } from "./allowed.ts";
+import { ActionError, existing, launch, revive } from "./shared.ts";
 
 /** `source`: the branch it is updated from. */
 export type Updated =
@@ -14,23 +15,11 @@ export type Updated =
   /** There is nothing to update, or it can't be done without losing something. `why` goes on after the name. */
   | { kind: "refused"; why: string };
 
-/** Why this feature's state does not allow an update, if it doesn't. */
-function notFinished(s: State): string | undefined {
-  if (s.status === "stuck" && s.updating) return; // the undo of a failed update did not finish
-  if (handoverFailed(s)) return `its handover failed. Fix the problem, then: lazyass resume ${s.name}`;
-  if (s.status === "done" || (s.status === "stuck" && s.updateFailed)) return;
-  if (s.status === "stuck" || s.status === "cancelled")
-    return `is ${s.status}: only a finished feature can be updated.`;
-  return `is ${s.status}: a run looks at ${baseName(s)} itself before its pull request.`;
-}
-
 /** Why there is nothing to update, or it can't be done without losing something. Else what it is updated from. */
 async function refusal(s: State): Promise<{ why: string } | { source: string }> {
-  const early = notFinished(s);
-  if (early) return { why: early };
-  if (!isWhole(s.name)) return { why: "its worktree is gone." };
-  if (!s.prUrl) return { why: "it has no pull request." };
-  const { state } = await pullRequest(s.project, s.prUrl);
+  const found = updatable(s);
+  if ("why" in found) return found;
+  const { state } = await pullRequest(s.project, found.prUrl);
   if (state !== "OPEN") return { why: `its pull request is ${state === "MERGED" ? "merged" : "closed"}.` };
 
   const wt = worktreeDir(s.name);

@@ -37,6 +37,14 @@ function features(): ({ kind: "feature"; state: State } | Extract<Listed, { kind
 
 const statesOf = (all: ReturnType<typeof features>) => all.flatMap((f) => (f.kind === "feature" ? f.state : []));
 
+/** What the other files of a feature add to its state. */
+export const detailsOf = (state: State, others: Overlap[]): Details => ({
+  state,
+  overlaps: others,
+  pending: pending(state).map((id) => ({ id, words: messageText(state.name, id) })),
+  runs: agentRuns(state.name),
+});
+
 export async function statusOfAll(): Promise<Listed[]> {
   const all = features();
   const found = await overlaps(statesOf(all));
@@ -47,10 +55,5 @@ export async function statusOf(o: { name: string }): Promise<Details> {
   const state = existing(o.name);
   const others = statesOf(features()).filter((s) => s.name !== state.name && s.project === state.project);
   const found = await overlaps([state, ...others]);
-  return {
-    state,
-    overlaps: found.get(state.name) ?? [],
-    pending: pending(state).map((id) => ({ id, words: messageText(state.name, id) })),
-    runs: agentRuns(state.name),
-  };
+  return detailsOf(state, found.get(state.name) ?? []);
 }
