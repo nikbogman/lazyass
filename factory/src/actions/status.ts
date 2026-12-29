@@ -10,7 +10,8 @@ import { existing } from "./shared.ts";
 import { type AgentRun, agentRuns } from "./usage.ts";
 
 export type Listed =
-  | { kind: "feature"; state: State; overlaps: Overlap[] }
+  /** `name`: its folder. Only a folder that was copied or renamed by hand has a state with another name. */
+  | { kind: "feature"; name: string; state: State; overlaps: Overlap[] }
   /** Its state file can't be read. */
   | { kind: "damaged"; name: string; file: string };
 
@@ -23,12 +24,12 @@ export type Details = {
 };
 
 /** Every feature, by name. A folder without a state is a start that has not finished. */
-function features(): ({ kind: "feature"; state: State } | Extract<Listed, { kind: "damaged" }>)[] {
+function features(): ({ kind: "feature"; name: string; state: State } | Extract<Listed, { kind: "damaged" }>)[] {
   const dir = join(home(), "features");
   return (existsSync(dir) ? readdirSync(dir).sort() : []).flatMap((name) => {
     try {
       const state = load(name);
-      return state ? { kind: "feature" as const, state } : [];
+      return state ? { kind: "feature" as const, name, state } : [];
     } catch {
       return { kind: "damaged" as const, name, file: join(featureDir(name), "state.json") };
     }
@@ -36,6 +37,14 @@ function features(): ({ kind: "feature"; state: State } | Extract<Listed, { kind
 }
 
 const statesOf = (all: ReturnType<typeof features>) => all.flatMap((f) => (f.kind === "feature" ? f.state : []));
+
+/** What the other files of a feature add to its state. */
+export const detailsOf = (state: State, others: Overlap[]): Details => ({
+  state,
+  overlaps: others,
+  pending: pending(state).map((id) => ({ id, words: messageText(state.name, id) })),
+  runs: agentRuns(state.name),
+});
 
 export async function statusOfAll(): Promise<Listed[]> {
   const all = features();
@@ -47,10 +56,5 @@ export async function statusOf(o: { name: string }): Promise<Details> {
   const state = existing(o.name);
   const others = statesOf(features()).filter((s) => s.name !== state.name && s.project === state.project);
   const found = await overlaps([state, ...others]);
-  return {
-    state,
-    overlaps: found.get(state.name) ?? [],
-    pending: pending(state).map((id) => ({ id, words: messageText(state.name, id) })),
-    runs: agentRuns(state.name),
-  };
+  return detailsOf(state, found.get(state.name) ?? []);
 }

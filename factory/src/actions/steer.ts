@@ -2,7 +2,8 @@
 import { leave, mailLock } from "../run/mail.ts";
 import { places } from "../run/queue.ts";
 import { alive } from "../state.ts";
-import { ActionError, existing, handoverFailed, orRefuse, restart } from "./shared.ts";
+import { whyNoMessage } from "./allowed.ts";
+import { ActionError, existing, orRefuse, restart } from "./shared.ts";
 
 /** The message is saved as `id`. `kind` says when it is read. */
 export type Steered = {
@@ -23,12 +24,13 @@ export function steer(o: { name: string; words: string }): Steered {
   const mail = orRefuse(() => mailLock(name));
   try {
     const s = existing(name);
-    if (handoverFailed(s))
+    const refused = whyNoMessage(s);
+    if (refused === "handover_failed")
       throw new ActionError(
         "not_allowed",
         `[${name}] is stuck and can't be steered. Fix the problem in \`lazyass status ${name}\`, then: lazyass resume ${name}`,
       );
-    if (s.status === "done" || s.status === "stuck" || s.status === "cancelled")
+    if (refused === "ended")
       throw new ActionError(
         "not_allowed",
         `[${name}] is ${s.status} and can't be steered. Start a new feature: lazyass start --name <new-name> <what to do>`,

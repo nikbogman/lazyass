@@ -1,10 +1,11 @@
 // Pausing a feature and continuing it.
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 
 import { mailLock, pauseFile } from "../run/mail.ts";
 import { places } from "../run/queue.ts";
 import { alive, type State, update } from "../state.ts";
-import { existing, handoverFailed, orRefuse, restart, revive, takeLock } from "./shared.ts";
+import { canRestart, isLive, isPausing } from "./allowed.ts";
+import { existing, orRefuse, restart, revive, takeLock } from "./shared.ts";
 
 export type Paused =
   | { kind: "paused" }
@@ -24,13 +25,13 @@ export async function pause(o: { name: string; now: boolean }): Promise<Paused> 
     const s = existing(name);
     if (s.status === "paused") return { kind: "already_paused" };
     if (s.status === "waiting") return { kind: "waiting" };
-    if (s.status !== "running" && s.status !== "queued") return { kind: "not_running", status: s.status };
+    if (!isLive(s)) return { kind: "not_running", status: s.status };
     // A queued feature has no task to finish. If it has begun to run by now, `takeLock` stops it.
     if (o.now || s.status === "queued" || !alive(s)) {
       const held = await takeLock(name);
       try {
         const now = existing(name);
-        if (now.status !== "running" && now.status !== "queued") return { kind: "not_running", status: now.status };
+        if (!isLive(now)) return { kind: "not_running", status: now.status };
         update(now, { status: "paused" });
         rmSync(pauseFile(name), { force: true });
       } finally {
@@ -38,7 +39,7 @@ export async function pause(o: { name: string; now: boolean }): Promise<Paused> 
       }
       return { kind: "paused" };
     }
-    if (existsSync(pauseFile(name))) return { kind: "already_pausing" };
+    if (isPausing(s)) return { kind: "already_pausing" };
     writeFileSync(pauseFile(name), "");
     return { kind: "pausing", atLimit: s.limitUntil !== undefined };
   } finally {
@@ -64,11 +65,11 @@ export function resume(o: { name: string }): Resumed {
   try {
     const s = existing(name);
     if (s.status === "queued") return { kind: "already_queued" };
-    const ended = (s.status === "running" && !alive(s)) || handoverFailed(s);
+    const ended = canRestart(s);
     if (ended) rmSync(pauseFile(name), { force: true }); // it was for the run that ended
     const got = ended || s.status === "paused" ? restart(name, s.status) : undefined;
     if (got) return { kind: got === "running" ? "resumed" : "queued" };
-    if (s.status === "running" && existsSync(pauseFile(name))) {
+    if (isPausing(s)) {
       rmSync(pauseFile(name), { force: true });
       return { kind: "pause_withdrawn" };
     }

@@ -7,6 +7,7 @@ The `lazyass` command, TypeScript on Bun. What it does and why is in [docs/spec.
 | Term | Meaning |
 |---|---|
 | **Feature** | One request and all work for it, bug fixes included. Has a name, a branch `lazyass/<name>` and a worktree. |
+| **Thread** | What the API and the page call a feature. The code and the command keep saying feature. |
 | **Recipe** | The fixed chain of agents, loop and limits for one kind of work. |
 | **Agent** | A role: what it reads, what it writes and what it may not do. |
 | **Adapter** | The only part that knows how to start a vendor's coding agent. |
@@ -26,7 +27,9 @@ The `lazyass` command, TypeScript on Bun. What it does and why is in [docs/spec.
 - `app-checks/`: the browser, starting and stopping the project's app, the Verifier's step, the feature map
 - `recipes/`: the steps of a build, bugfix, cleanup and feature
 - `run/`: one run from start to pull request, its setup, updating from main, the queue for a place to run, its messages, and how it ends. `end.ts`, `mail.ts` and `steer.ts` are lower down: agents and recipes use them to stop, wait and read messages
+- `actions/`: what a user can do with features. An action does the work and returns data; `allowed.ts` has the conditions for it
 - `commands/`: one file per command; `cli.ts` picks one
+- `api/`: the same over HTTP, only on this computer and behind a key. `types.ts` is shared with the page and imports nothing; `thread.ts` picks what of the state is shown
 
 Run from this folder:
 

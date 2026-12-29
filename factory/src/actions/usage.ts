@@ -1,10 +1,11 @@
 // What the agents of a feature used.
 import { existsSync, readFileSync } from "node:fs";
 
+import { isTable, isText } from "../guards.ts";
 import { logPath } from "../state.ts";
 
-/** One run of an agent. `cost` is in dollars at API prices, if the adapter knows it. */
-export type AgentRun = { agent: string; ms: number; cost?: number };
+/** One run of an agent. `step` is what the feature was doing. `cost` is in dollars at API prices, if the adapter knows it. */
+export type AgentRun = { agent: string; step: string; model: string; ms: number; cost?: number; ok: boolean };
 
 const amount = (v: unknown) => (typeof v === "number" && v >= 0 ? v : undefined);
 
@@ -12,11 +13,14 @@ const amount = (v: unknown) => (typeof v === "number" && v >= 0 ? v : undefined)
 function agentRun(line: string): AgentRun | undefined {
   try {
     const entry: unknown = JSON.parse(line);
-    if (!entry || typeof entry !== "object" || !("agent" in entry) || typeof entry.agent !== "string") return;
+    if (!isTable(entry) || !isText(entry.agent)) return;
     return {
       agent: entry.agent,
-      ms: ("durationMs" in entry && amount(entry.durationMs)) || 0,
-      cost: "costUsd" in entry ? amount(entry.costUsd) : undefined,
+      step: isText(entry.step) ? entry.step : "",
+      model: isText(entry.model) ? entry.model : "",
+      ms: amount(entry.durationMs) ?? 0,
+      cost: amount(entry.costUsd),
+      ok: entry.ok !== false,
     };
   } catch {
     // half-written: the run was killed

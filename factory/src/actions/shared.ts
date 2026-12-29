@@ -112,10 +112,6 @@ export async function takeLock(name: string) {
   return held;
 }
 
-/** The work is done, but its pull request could not be made. One that did get a draft has `blocked` as its reason. */
-export const handoverFailed = (s: State) =>
-  s.status === "stuck" && (s.phase === "handover" || s.phase === "update") && s.reason !== s.blocked;
-
 /** Call with the mail lock, for a feature that has no run. Says whether it runs or is queued, if either. */
 export function restart(name: string, from: State["status"]) {
   const held = lock(name, 10_000);
