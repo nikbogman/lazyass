@@ -1,5 +1,5 @@
 // What the page knows: every thread, kept up to date by the server, and the projects.
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 import type { Changed, Info, LiveEvents, Project, Projects, Thread, Threads } from "../../factory/src/api/types.ts";
 import { type Check, isFlag, isNumber, isText, listOf, maybe, oneOf, shape } from "../../factory/src/guards.ts";
@@ -12,6 +12,7 @@ const isThread = shape<Thread>({
   projectId: isText,
   request: isText,
   status: oneOf(["queued", "running", "waiting", "paused", "done", "stuck", "cancelled", "stopped"]),
+  isComplete: isFlag,
   step: isText,
   agent: maybe(isText),
   actions: listOf(oneOf(["message", "pause", "resume", "update", "cancel"])),
@@ -42,10 +43,13 @@ const isThread = shape<Thread>({
   prUrl: maybe(isText),
   pullRequest: maybe(oneOf(["open", "merged", "closed"])),
   mergedAt: maybe(isNumber),
+  hasCopy: isFlag,
   updatedAt: isNumber,
 });
 export const isChanged = shape<Changed>({ thread: isThread, note: maybe(isText) });
 const isThreads = shape<Threads>({ threads: listOf(isThread) });
+const isCount = shape<{ all: number; changed: number }>({ all: isNumber, changed: isNumber });
+const isScreens = (v: unknown): v is NonNullable<Project["screens"]> => v === "unreadable" || isCount(v);
 const isProjects = shape<Projects>({
   projects: listOf(
     shape<Project>({
@@ -63,10 +67,11 @@ const isProjects = shape<Projects>({
           level: maybe(isText),
         }),
       ),
+      screens: maybe(isScreens),
     }),
   ),
 });
-const isInfo = shape<Info>({
+export const isInfo = shape<Info>({
   version: isText,
   recipes: isTexts,
   levels: isTexts,
@@ -106,23 +111,54 @@ export function take(thread: Thread, before: Thread | undefined) {
     set({ threads: new Map(live.threads).set(thread.name, thread) });
 }
 
-async function read<T>(path: string, is: Check<T>): Promise<T> {
+let infosTaken = 0;
+/** What the server said after a change to the settings. An answer that was asked for before it is older. */
+export function takeInfo(info: Info) {
+  infosTaken++;
+  set({ info });
+}
+
+export async function read<T>(path: string, is: Check<T>): Promise<T> {
   const response = await fetch(path);
   const body: unknown = await response.json();
   if (!response.ok || !is(body)) throw new Error(`${path} gave no usable answer.`);
   return body;
 }
 
+const readProjects = () => read("/v1/projects", isProjects).then(({ projects }) => set({ projects }));
+
 /** Projects have no live updates, so they are asked for with every fresh list of threads and for each new project. */
 export async function loadProjects() {
+  const taken = infosTaken;
   try {
     await Promise.all([
-      read("/v1/projects", isProjects).then(({ projects }) => set({ projects })),
-      read("/v1/info", isInfo).then((info) => set({ info })),
+      readProjects(),
+      read("/v1/info", isInfo).then((info) => (taken === infosTaken ? set({ info }) : undefined)),
     ]);
   } catch (e) {
     lost(e);
   }
+}
+
+const LOOK_MS = 10_000;
+/** For a screen that shows what the user may change elsewhere just now. */
+export function useFreshProjects() {
+  useEffect(() => {
+    let isAsking = false;
+    const look = async () => {
+      if (isAsking || document.hidden) return;
+      isAsking = true;
+      await readProjects().catch(lost);
+      isAsking = false;
+    };
+    const onFocus = () => void look();
+    const timer = setInterval(onFocus, LOOK_MS);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, []);
 }
 
 const RETRY_MS = 2000;

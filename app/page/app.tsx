@@ -1,58 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 
-import { projectPath, replaceWith, useAddress } from "./address.ts";
-import { Icon } from "./icon.tsx";
+import { detailsPath, projectPath, replaceWith, useAddress } from "./address.ts";
+import { ConnectScreen, NoProjects } from "./connect.tsx";
+import { DetailsScreen } from "./details.tsx";
+import { DocumentScreen } from "./document.tsx";
 import { useLive } from "./live.ts";
 import { Empty, Groups, NewRequest, Offline, Tabs } from "./parts.tsx";
 import { Bar, ChangeProject, Sidebar } from "./projects.tsx";
 import { RequestScreen } from "./request.tsx";
+import { SettingsScreen } from "./settings.tsx";
 import { ThreadScreen } from "./thread.tsx";
 import { projectsOf, type ProjectView } from "./view.ts";
-
-const SAY = "connect this project to the factory";
-
-function Copy({ text, label }: { text: string; label: string }) {
-  const [isCopied, setCopied] = useState(false);
-  const copy = async () => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-  return (
-    <button type="button" className="icon-btn" aria-label={isCopied ? "Copied" : label} onClick={() => void copy()}>
-      <Icon name={isCopied ? "check" : "copy"} />
-    </button>
-  );
-}
-
-const NoProjects = () => (
-  <main>
-    <title>Projects</title>
-    <div className="stack">
-      <div className="head">
-        <h1 className="title">Projects</h1>
-      </div>
-      <Offline />
-      <div className="stack-s">
-        <h2 className="heading">No projects yet</h2>
-        <div className="stack-m">
-          <p>A project shows up here once it has a settings file. Your coding agent writes it with you.</p>
-          <ol className="steps">
-            <li>Open your coding agent in the folder of the project.</li>
-            <li>
-              Say this:
-              <div className="say">
-                <code>{SAY}</code>
-                <Copy text={SAY} label="Copy what to say" />
-              </div>
-            </li>
-            <li>It tries the settings on a fresh copy of the project. When they work, the project is in your list.</li>
-          </ol>
-        </div>
-      </div>
-    </div>
-  </main>
-);
 
 const ThreadList = ({ project }: { project: ProjectView }) => (
   <main>
@@ -104,13 +62,13 @@ const Nothing = ({ title, text }: { title?: string; text: string }) => (
 
 export function App() {
   const live = useLive();
-  const { path, screen, isChangingProject } = useAddress();
+  const { path, screen, isChangingProject, shot } = useAddress();
   const projects = projectsOf(live);
-  const thread = screen.at === "thread" ? live.threads?.get(screen.name) : undefined;
+  const thread = screen.at === "thread" || screen.at === "document" ? live.threads?.get(screen.name) : undefined;
 
   const [lastShown, setLastShown] = useState<string>();
   function current(): ProjectView | undefined {
-    if (screen.at === "project" || screen.at === "new") return projects.find((p) => p.id === screen.id);
+    if ("id" in screen) return projects.find((p) => p.id === screen.id);
     if (thread) return projects.find((p) => p.id === thread.projectId);
     const shown = projects.find((p) => p.id === lastShown);
     if (shown) return shown;
@@ -120,7 +78,7 @@ export function App() {
   }
   const project = current();
   // Before the first thread there is no news to choose by, so what is shown then is not final.
-  const isChosen = screen.at === "project" || screen.at === "new" || projects.some((p) => p.threads.length > 0);
+  const isChosen = "id" in screen || projects.some((p) => p.threads.length > 0);
   const id = isChosen ? project?.id : undefined;
   if (id && id !== lastShown) setLastShown(id);
   useEffect(() => {
@@ -141,15 +99,22 @@ export function App() {
 
   const others = projects.reduce((n, p) => n + (p === project ? 0 : p.needsYou), 0);
   const isList = !!project && (screen.at === "project" || screen.at === "start");
+  // The two screens that a narrow window changes between with the tabs.
+  const tab = isList ? "threads" : project && screen.at === "details" ? "details" : undefined;
+  const back = project ? projectPath(project.id) : "/";
 
   function content() {
     if (!live.threads) return <Nothing text="Loading your threads" />;
     const running = [...live.threads.values()].filter((t) => t.status === "running").length;
+    if (screen.at === "settings") return <SettingsScreen back={back} running={running} />;
+    if (screen.at === "connect") return <ConnectScreen back={back} />;
+    if (screen.at === "details" && project) return <DetailsScreen key={project.id} project={project} />;
     if (screen.at === "new" && project) return <RequestScreen key={project.id} project={project} running={running} />;
-    if (thread && project) {
-      return <ThreadScreen key={thread.name} thread={thread} project={project.name} running={running} />;
-    }
-    if (screen.at === "thread") return <Nothing title="No such thread" text="It may have been removed." />;
+    if (thread && screen.at === "document") return <DocumentScreen key={path} thread={thread} file={screen.file} />;
+    if (thread && project)
+      return <ThreadScreen key={thread.name} {...{ thread, running, shot, path }} project={project.name} />;
+    if (screen.at === "thread" || screen.at === "document")
+      return <Nothing title="No such thread" text="It may have been removed." />;
     if (isList) return <ThreadList key={project.id} project={project} />;
     if (screen.at !== "nowhere" && !live.projects) return <Nothing text="Looking for your projects" />;
     if (screen.at === "start") return <NoProjects />;
@@ -158,19 +123,26 @@ export function App() {
 
   return (
     <div className="la desk">
-      <Sidebar project={project} others={others} open={thread?.name} isNew={screen.at === "new"} />
-      {isList ? (
+      <Sidebar project={project} others={others} open={thread?.name} at={screen.at} />
+      {project && tab ? (
         <div className="desk-bar">
-          <Bar project={project} others={others} />
+          <Bar project={project} others={others} hasNew={tab === "threads"} />
         </div>
       ) : null}
       {content()}
-      {isList ? (
+      {project && tab ? (
         <div className="desk-tabs">
-          <Tabs project={project} />
+          <Tabs project={project} at={tab} />
         </div>
       ) : null}
-      {isChangingProject && project ? <ChangeProject projects={projects} now={project.id} path={path} /> : null}
+      {isChangingProject && project ? (
+        <ChangeProject
+          projects={projects}
+          now={project.id}
+          path={path}
+          pathOf={tab === "details" ? detailsPath : projectPath}
+        />
+      ) : null}
     </div>
   );
 }

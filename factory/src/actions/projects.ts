@@ -2,6 +2,7 @@
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
+import { mapSize } from "../app-checks/map.ts";
 import { gitTry } from "../git.ts";
 import { REPO } from "../paths.ts";
 import { type Config, home, load, messageOf } from "../state.ts";
@@ -89,8 +90,15 @@ export async function folderOf(id: string, from?: string): Promise<string | unde
   return (own.find((c) => c.folder === parent) ?? own[0])?.folder;
 }
 
-/** `problem`: why a start would be refused. Without a config, that is what is wrong. */
-export type ProjectDetails = Project & { config?: Config; problem?: ActionError };
+/**
+ * `problem`: why a start would be refused. Without a config, that is what is wrong. `map`: its feature map, or why that could
+ * not be read.
+ */
+export type ProjectDetails = Project & {
+  config?: Config;
+  problem?: ActionError;
+  map?: { files: number; behind: number } | { failed: unknown };
+};
 
 export async function projects(): Promise<ProjectDetails[]> {
   const all = (await copies()).filter((c) => c.isConnected);
@@ -100,7 +108,11 @@ export async function projects(): Promise<ProjectDetails[]> {
       const project = { id, name: basename(folder) };
       try {
         const config = configOf(folder);
-        return { ...project, config, problem: await cannotPublish(folder) };
+        const [problem, map] = await Promise.all([
+          cannotPublish(folder),
+          mapSize(folder, config).catch((failed: unknown) => ({ failed })),
+        ]);
+        return { ...project, config, problem, map };
       } catch (e) {
         if (e instanceof ActionError) return { ...project, problem: e };
         const problem = new ActionError("failed", "This project could not be checked.", {

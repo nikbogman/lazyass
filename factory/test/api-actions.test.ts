@@ -157,6 +157,11 @@ test("the command and HTTP on one thread", async () => {
   expect(await api.refused("/v1/threads/feat/update")).toEqual([409, "not_allowed"]); // main has not moved
   expect((await api.post<Cleaned>("/v1/clean")).threads).toMatchObject([{ name: "feat", result: "skipped" }]);
   pr("MERGED");
+  // Another clean, or any other command, has the lock: nothing runs.
+  const held = lockFile(join(w.home, "features", "feat", "lock.db"), 1000)!;
+  const why = "something else is busy with it. Try again in a moment.";
+  expect((await api.post<Cleaned>("/v1/clean")).threads).toEqual([{ name: "feat", result: "skipped", why }]);
+  held.close();
   const cleaned = await api.post<Cleaned>("/v1/clean");
   expect(cleaned.threads).toEqual([{ name: "feat", result: "cleaned" }]);
   expect(existsSync(w.worktree())).toBe(false);

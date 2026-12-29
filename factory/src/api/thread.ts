@@ -1,6 +1,6 @@
 // A feature as the API shows it: a chosen view, built field by field. The state also holds the output of failed
 // commands and paths of this machine, so nothing of it is passed on whole.
-import { readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { allowed, handoverFailed, isStopped } from "../actions/allowed.ts";
@@ -9,7 +9,7 @@ import type { Details } from "../actions/status.ts";
 import { checkSpec } from "../agents/parse.ts";
 import { listFindings } from "../agents/prompt.ts";
 import { lastReview } from "../recipes/feature.ts";
-import { featureDir, hasCode, screenshotDir, type State, step } from "../state.ts";
+import { featureDir, hasCode, screenshotDir, type State, step, worktreeDir } from "../state.ts";
 import { pullRequestOf } from "./pull-requests.ts";
 import { knownReason, reasonOf } from "./reason.ts";
 import type { Thread } from "./types.ts";
@@ -39,9 +39,13 @@ function stuckness(s: State, lastStep: string | undefined): { reason?: string; n
   const current = s.reviews.length > (s.roundsFrom ?? 0); // else they are from before a change of direction
   const notes = current ? lastReview(s).flatMap((f) => (f.blocking ? `${f.id}: ${f.title}` : [])) : [];
   // Stuck work whose draft could not be made either has both reasons, one after the other.
-  if (s.blocked && handoverFailed(s) && s.reason.startsWith(`${s.blocked}\n`))
-    notes.push(knownReason(s.reason.slice(s.blocked.length + 1)) ?? "Its draft pull request could not be made.");
-  return { reason: reasonOf(s, lastStep), notes };
+  const isBoth = s.blocked && handoverFailed(s) && s.reason.startsWith(`${s.blocked}\n`);
+  if (isBoth)
+    notes.push(knownReason(s.reason.slice(s.blocked!.length + 1)) ?? "Its draft pull request could not be made.");
+  // The other documents say what to build, and the findings of a review say nothing about any other reason.
+  const isReview = current && /^(Still blocking after|The same finding was blocking)/.test(s.reason);
+  const more = isReview ? "review" : isBoth ? "notes" : undefined;
+  return { reason: reasonOf(s, { lastStep, more }), notes };
 }
 
 /** A Builder that found a quick too big says why in its own words, and it has seen what the checks print. */
@@ -85,6 +89,7 @@ export function threadOf({ state: s, overlaps, pending, runs }: Details, project
     projectId: project.id,
     request: s.request,
     status: stopped ? "stopped" : s.status,
+    isComplete: s.status === "done" && !s.blocked,
     step: step(s),
     agent: s.status === "running" && !stopped && !limitUntil ? AGENT_OF[s.phase] : undefined,
     actions: allowed(s),
@@ -108,6 +113,7 @@ export function threadOf({ state: s, overlaps, pending, runs }: Details, project
     runs: runs.map((r) => ({ agent: r.agent, step: r.step, model: r.model, ms: r.ms, costUsd: r.cost, ok: r.ok })),
     prUrl: s.prUrl || undefined, // the first version saved an empty one
     ...pullRequestOf(s),
+    hasCopy: existsSync(worktreeDir(s.name)),
     updatedAt: Math.round(statSync(join(featureDir(s.name), "state.json")).mtimeMs),
   };
 }

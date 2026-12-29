@@ -133,6 +133,10 @@ describe.concurrent("clean", () => {
   test("a stuck feature merged by the user is done, also when its pull request got more commits", async () => {
     const w = world({ scenario: { build: Array(3).fill({ write: { "feature.txt": "bad" }, commit: true }) } });
     expect(await w.feature()).toStartWith("[feat] stuck: ");
+    // Not every stuck feature has `blocked`: a run that crashed has only the reason.
+    const { blocked, ...state } = w.state();
+    expect(blocked).toStartWith("Checks still fail");
+    write(join(w.home, "features", "feat"), { "state.json": JSON.stringify(state) });
     const other = join(w.root, "other");
     sh(w.root, "git", "clone", "-q", "-b", "lazyass/feat", w.origin, other);
     const id = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
@@ -143,6 +147,7 @@ describe.concurrent("clean", () => {
     expect(await clean(w)).toBe(CLEANED);
 
     expectCleaned(w);
+    expect(w.state().blocked).toBe(blocked); // nobody finished the work, so it still tells
     expect((await w.cli(["status"])).out).toBe("[feat] done: https://github.example/pr/1");
   });
 

@@ -175,6 +175,14 @@ body {
   .wide-only {
     display: none;
   }
+  .la .narrow-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
   .la .desk-bar,
   .la .top {
     position: sticky;
@@ -194,6 +202,9 @@ body {
   }
   .la.desk > main:has(.top) {
     padding-top: 0;
+  }
+  .stack > .top + * {
+    margin-top: -16px;
   }
   .desk .talk {
     gap: var(--space-2);
@@ -273,7 +284,88 @@ body {
   }
 }
 
+/* the last things of the sheet are not part of a project */
+.sheet .last {
+  margin-top: var(--space-3);
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-2);
+}
+
+/* a chosen look also counts for what the browser draws itself */
+[data-theme="light"] {
+  color-scheme: light;
+}
+
+/* buttons that can't do anything now keep the focus, so they are not disabled */
+.la .icon-btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* details: a command can be longer than the screen */
+.la .detail code {
+  white-space: normal;
+}
+.detail .codes {
+  display: flex;
+  flex-direction: column;
+}
+.detail .brand {
+  font-weight: 600;
+}
+.detail .say {
+  gap: var(--space-2);
+}
+.la .kept {
+  padding-left: 24px;
+}
+
+/* screenshots */
+.shot img {
+  display: block;
+  width: 100%;
+  height: 132px;
+  border-radius: var(--radius-control);
+  box-shadow: 0 0 0 1px var(--line);
+  object-fit: cover;
+  object-position: top left;
+}
+.la .viewer {
+  position: fixed;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border: 0;
+}
+.viewer .big {
+  min-height: 0;
+  margin: var(--space-4) 0;
+  container-type: size;
+}
+.viewer .big img {
+  display: block;
+  max-width: 100cqw;
+  max-height: 100cqh;
+  border-radius: var(--radius-control);
+}
+
 /* what agents wrote */
+.doc .md {
+  gap: var(--space-2);
+}
+.la .doc .md h2 {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+}
+.doc .md > h2:not(:first-child) {
+  margin-top: var(--space-4);
+}
+.la .doc .md ul:has(> .check) {
+  gap: var(--space-2);
+}
 .md {
   display: flex;
   flex-direction: column;
@@ -288,9 +380,25 @@ body {
   padding-left: 24px;
 }
 .la .md .check {
-  list-style: none;
-  margin-left: -20px;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-left: -24px;
 }
+.md .check svg {
+  margin-top: 2px;
+  color: var(--muted);
+}
+.doc .check {
+  color: var(--muted);
+}
+.md .check > div {
+  min-width: 0;
+}
+.la .item.act {
+  color: var(--action);
+}
+.md h2,
 .md h3 {
   font-size: 16px;
   font-weight: 600;
@@ -319,4 +427,9 @@ body {
   padding-left: var(--space-3);
   border-left: 2px solid var(--line);
   color: var(--muted);
+}
+@media (max-width: 900px) {
+  .la .viewer {
+    padding: calc(8px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+  }
 }

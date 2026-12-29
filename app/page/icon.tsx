@@ -17,6 +17,9 @@ const PATHS = {
   plus: "M12 5v14M5 12h14",
   play: "M8 5.5v13l10.5-6.5z",
   list: "M4 6h16M4 12h16M4 18h16",
+  doc: "M7 3.5h7l4 4v11.5a1.5 1.5 0 01-1.5 1.5H7A1.5 1.5 0 015.5 19V5A1.5 1.5 0 017 3.5zM9 12h6M9 16h4",
+  gear: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
+  close: "M6 6l12 12M18 6L6 18",
 };
 export type IconName = keyof typeof PATHS;
 

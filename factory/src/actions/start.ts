@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { dirname, join, resolve } from "node:path";
 
 import { baseOf, branchOf, git, gitTry } from "../git.ts";
-import { exec } from "../process.ts";
 import { startingPoint } from "../run/base.ts";
 import { places, takePlace } from "../run/queue.ts";
 import {
@@ -18,6 +17,7 @@ import {
   worktreeDir,
 } from "../state.ts";
 import { configOf } from "./config.ts";
+import { githubLogin } from "./connections.ts";
 import { ActionError, checkName, launch, refuse, relaunch, revive, SENT_OTHER, startedWith } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";
 
@@ -61,17 +61,9 @@ export async function cannotPublish(project: string): Promise<ActionError | unde
   if (url.startsWith("https:") && !URL.canParse(url))
     return problem(`the address of "origin" is not a valid one. Correct it with: git remote set-url origin <url>`);
   const known = url.startsWith("https:") ? new URL(url).hostname : /[@/]github\.com[:/]/.test(url) && "github.com";
-  const host = known ? ["--hostname", known] : [];
-  const status = (more: string[]) =>
-    exec([gh, "auth", "status", ...host, ...more], { cwd: project, timeoutMs: 60_000 });
-  // Another account with an expired login is no problem. Older versions can't leave those out.
-  let auth = await status(["--active"]);
-  if (auth.err.includes("unknown flag")) auth = await status([]);
-  if (auth.code === 0) return;
-  // Without a connection the text says "The token is invalid". Only the JSON, which older versions don't have, says why.
-  const why = await status(["--active", "--json", "hosts", "--jq", ".hosts[][].error // empty"]);
-  const reason = why.code === 0 && !why.out.includes("401 Unauthorized") && why.out.trim(); // for 401 the text is right
-  const said = reason || auth.err.trim() || auth.out.trim() || `exit code ${auth.code}`;
+  const login = await githubLogin(gh, { cwd: project, host: known || undefined, timeoutMs: 60_000 });
+  if (login.isIn) return;
+  const said = login.reason ?? login.said;
   const todo = "Check your connection, or log in with: gh auth login";
   return problem(
     `gh can't use GitHub. ${todo}`,

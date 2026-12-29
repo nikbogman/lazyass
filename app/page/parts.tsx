@@ -1,8 +1,8 @@
 // The components of the design, with its class names.
-import { type MouseEvent, type ReactNode, type Ref, useLayoutEffect, useRef } from "react";
+import { type MouseEvent, type ReactNode, type Ref, useLayoutEffect, useRef, useState } from "react";
 
 import type { Thread } from "../../factory/src/api/types.ts";
-import { newPath, projectPath, threadPath } from "./address.ts";
+import { detailsPath, newPath, projectPath, threadPath } from "./address.ts";
 import builderWorking from "./characters/builder-working.svg";
 import builder from "./characters/builder.svg";
 import dispatcherWorking from "./characters/dispatcher-working.svg";
@@ -166,6 +166,56 @@ export function Offline() {
   );
 }
 
+export function Copy({ text, label }: { text: string; label: string }) {
+  const [isCopied, setCopied] = useState(false);
+  const copy = async () => {
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <button type="button" className="icon-btn" aria-label={isCopied ? "Copied" : label} onClick={() => void copy()}>
+      <Icon name={isCopied ? "check" : "copy"} />
+    </button>
+  );
+}
+
+/** A screen that is not part of a conversation. `of`: what it belongs to. */
+export const Screen = (props: {
+  title: string;
+  of?: string;
+  /** Where a narrow window goes back to. A wide one has the sidebar. */
+  back?: string;
+  right?: ReactNode;
+  children: ReactNode;
+}) => (
+  <main>
+    <title>{props.of ? `${props.title} · ${props.of}` : props.title}</title>
+    <div className="stack">
+      <div className="top">
+        <div className="head">
+          {props.back ? (
+            <span className="back narrow-only">
+              <a className="icon-btn plain" href={props.back} aria-label="Back">
+                <Icon name="back" size={24} />
+              </a>
+            </span>
+          ) : null}
+          <h1 className="title">{props.title}</h1>
+          {props.right}
+        </div>
+        {props.of ? (
+          <div className="under">
+            <span className="muted">{props.of}</span>
+          </div>
+        ) : null}
+      </div>
+      <Offline />
+      {props.children}
+    </div>
+  </main>
+);
+
 /** The one way to send. */
 export function Composer(props: { label: string; text: string; onType: (text: string) => void; onSend: () => void }) {
   const { label, text, onType, onSend } = props;
@@ -254,14 +304,20 @@ export const AllProjects = ({ others }: { others: number }) => (
 );
 
 /** The narrow screen's way through a project. */
-export const Tabs = ({ project }: { project: ProjectView }) => (
+export const Tabs = ({ project, at }: { project: ProjectView; at: "threads" | "details" }) => (
   <nav className="tabs" aria-label="In this project">
-    <a href={projectPath(project.id)} aria-current="page">
+    <a href={projectPath(project.id)} aria-current={at === "threads" ? "page" : undefined}>
       <span className="ico">
         <Icon name="list" size={24} />
       </span>
       Threads
       <Count n={project.needsYou} what="need you" />
+    </a>
+    <a href={detailsPath(project.id)} aria-current={at === "details" ? "page" : undefined}>
+      <span className="ico">
+        <Icon name="doc" size={24} />
+      </span>
+      Details
     </a>
   </nav>
 );

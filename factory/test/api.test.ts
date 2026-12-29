@@ -147,7 +147,7 @@ test("a stuck thread says why, and nothing holds what the failed check said", as
   const stuck = await api.thread();
   expect(stuck).toMatchObject({
     status: "stuck",
-    reason: "Checks still fail after 3 attempts (task 1/2). `lazyass status feat` tells the rest.",
+    reason: "Checks still fail after 3 attempts (task 1/2). The computer it runs on has the rest.",
     actions: ["cancel"],
     tasks: [
       { title: "Write the feature", done: false },
@@ -171,7 +171,7 @@ test("a stuck thread says why, and nothing holds what the failed check said", as
   const reason = `${blocked}\nHandover failed: no connection\nThe work is on branch lazyass/feat.`;
   write(join(w.home, "features", "feat"), { "state.json": JSON.stringify({ ...w.state(), reason, prUrl: undefined }) });
   expect(await api.thread()).toMatchObject({
-    reason: "Checks still fail after 3 attempts (task 1/2). `lazyass status feat` tells the rest.",
+    reason: "Checks still fail after 3 attempts (task 1/2). The notes tell more.",
     notes: ["The pull request could not be made or brought up to date."],
     actions: ["resume", "cancel"],
   });
@@ -182,7 +182,7 @@ test("a reason never holds what a hook or an agent said, wherever that starts", 
   const failing = world({ scenario: { build: [{ fail: said }] } });
   await failing.feature();
   expect(failing.state().reason).toBe(`The Builder failed: ${said}`);
-  const rest = "`lazyass status feat` tells the rest.";
+  const rest = "The computer it runs on has the rest.";
   expect((await serve(failing).thread()).reason).toBe(`The Builder failed. ${rest}`);
 
   const w = world();
@@ -208,7 +208,7 @@ test("a reason never holds what a hook or an agent said, wherever that starts", 
     [`The Planner's plan.md was rejected twice. ${said}`, "The Planner's plan.md was rejected twice."],
     [`The Builder touched forbidden files: ${said}`, "The Builder touched forbidden files. Nothing was pushed."],
     [`Handover failed: gh pr create failed: ${said}`, "The pull request could not be made or brought up to date."],
-    [`lazyass failed: ${said}`, "lazyass itself failed."],
+    [`lazyass failed: ${said}`, "The factory itself failed."],
     [`Setup failed. ${said}`, "Setup failed."],
     [`not found: ${said}`, "The Explorer did not find the cause of the bug."],
     [`Checks still fail after 3 attempts (${said}).`, "Checks still fail after 3 attempts."],
@@ -219,6 +219,16 @@ test("a reason never holds what a hook or an agent said, wherever that starts", 
     ],
   ] as const)
     expect(await shown(reason)).toBe(`${sentence} ${rest}`);
+  // Only the review holds the findings, and only a reason about findings is about it.
+  const reviews = [[{ id: "R1", blocking: true, title: "The year is missing", body: "It drops it." }]];
+  expect(await shown(`Still blocking after 3 review rounds: ${said}`, { reviews })).toBe(
+    "Still blocking after 3 review rounds. The review tells more.",
+  );
+  expect(await shown(`The Builder failed: ${said}`, { reviews })).toBe(`The Builder failed. ${rest}`);
+  const undone = `The update from main failed and was undone: Still blocking after 3 review rounds: ${said}`;
+  expect(await shown(undone, { reviews })).toBe(
+    `The update failed and was undone. Still blocking after 3 review rounds. ${rest}`,
+  );
   // Nothing was left out, so there is no rest to tell.
   expect(await shown("The Builders changed nothing.")).toBe("The Builders changed nothing.");
   // Unknown words, and known ones that are not at the start.

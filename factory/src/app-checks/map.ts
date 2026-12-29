@@ -1,5 +1,5 @@
 // The feature map outside a feature: how far it is behind the code, and checking it against the app.
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import type { Permissions } from "../agents/adapter.ts";
@@ -68,6 +68,25 @@ export async function screensBehind(s: State): Promise<number | undefined> {
   } catch {
     // no line
   }
+}
+
+type Size = { files: number; behind: number };
+/** The last count of each project, and what it was made from: counting starts several git commands for each file. */
+const sizes = new Map<string, { of: string; size: Promise<Size> }>();
+
+/** How many files the map has, and how many of them are behind the code. Nothing without a map. */
+export async function mapSize(project: string, { verify }: Config): Promise<Size | undefined> {
+  if (!verify || !existsSync(join(project, verify.map, "README.md"))) return;
+  const { map } = verify;
+  const times = featureFiles(join(project, map)).map((f) => [f, statSync(join(project, map, f)).mtimeMs]);
+  const of = JSON.stringify([map, await git(project, ["rev-parse", "HEAD"]), times]);
+  const known = sizes.get(project);
+  if (known?.of === of) return known.size;
+  const size = drift(project, map).then(({ files, behind }) => ({ files: files.length, behind: behind.length }));
+  sizes.set(project, { of, size });
+  // A failure is not kept.
+  size.catch(() => (sizes.get(project)?.size === size ? sizes.delete(project) : undefined));
+  return size;
 }
 
 function mapOf(project: string): NonNullable<Config["verify"]> & { config: Config } {
