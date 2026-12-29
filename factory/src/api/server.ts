@@ -6,11 +6,13 @@ import { ROOT } from "../paths.ts";
 import { exec } from "../process.ts";
 import { home, screenshotDir, type State } from "../state.ts";
 import { notFound, refusal, report, safely, send } from "./answer.ts";
+import { liveUpdates } from "./events.ts";
 import { apiKey, isKey } from "./key.ts";
 import { all, allProjects, info, ofThread, thread } from "./read.ts";
 import { documentsOf, screenshotsOf } from "./thread.ts";
 import type { Threads } from "./types.ts";
 
+type Live = ReturnType<typeof liveUpdates>;
 type Handler = (request: Request) => Response | Promise<Response>;
 
 const HEADERS = {
@@ -95,7 +97,14 @@ async function bodyOf(request: Request): Promise<string | Response> {
 function methodsAt([resource, name, kind, file, ...rest]: string[]): string[] | undefined {
   if (rest.length) return;
   if (name === undefined) {
-    const at = { info: ["GET"], projects: ["GET"], threads: ["GET", "POST"], clean: ["POST"], settings: ["PATCH"] };
+    const at = {
+      events: ["GET"],
+      info: ["GET"],
+      projects: ["GET"],
+      threads: ["GET", "POST"],
+      clean: ["POST"],
+      settings: ["PATCH"],
+    };
     return new Map(Object.entries(at)).get(resource ?? "");
   }
   if (resource !== "threads") return;
@@ -113,7 +122,7 @@ async function read([resource, name, kind, file = ""]: string[]): Promise<Respon
   return ofThread(name, (s) => (kind === "documents" ? document(s, file) : screenshot(s, file)));
 }
 
-async function answer(request: Request, server: Bun.Server<undefined>): Promise<Response> {
+async function answer(request: Request, server: Bun.Server<undefined>, live: Live): Promise<Response> {
   const parts = partsOf(new URL(request.url).pathname)?.slice(1);
   const methods = parts && methodsAt(parts);
   if (!methods) return notFound();
@@ -123,6 +132,7 @@ async function answer(request: Request, server: Bun.Server<undefined>): Promise<
   if (body instanceof Response) return body;
   // An action may take minutes, and Bun gives up after 10 seconds of silence. Only now: a body has to arrive in time.
   server.timeout(request, 0);
+  if (parts[0] === "events") return live.listen(request);
   if (body === undefined) return read(parts);
   if (parts[1] !== undefined) await ofThread(parts[1], () => undefined); // it exists, and is not damaged
   return apart(parts, body);
@@ -135,6 +145,7 @@ async function answer(request: Request, server: Bun.Server<undefined>): Promise<
  */
 export function serveApi(o: { port: number; page?: Handler }) {
   const key = apiKey();
+  const live = liveUpdates(reviveLost);
 
   async function respond(request: Request, server: Bun.Server<undefined>): Promise<Response> {
     const { port } = server;
@@ -162,7 +173,7 @@ export function serveApi(o: { port: number; page?: Handler }) {
     if (!isKey(bearer, key) && !isKey(remembered, key))
       return refusal("not_allowed", "The key is missing or wrong. Open the page with: lazyass app", 401);
 
-    if (url.pathname === "/v1" || url.pathname.startsWith("/v1/")) return answer(request, server);
+    if (url.pathname === "/v1" || url.pathname.startsWith("/v1/")) return answer(request, server, live);
     return o.page ? o.page(request) : notFound();
   }
 
@@ -178,5 +189,9 @@ export function serveApi(o: { port: number; page?: Handler }) {
     },
   });
   reviveLost();
-  return { url: `http://127.0.0.1:${server.port}`, key, stop: () => server.stop(true) };
+  const stop = () => {
+    live.stop();
+    return server.stop(true);
+  };
+  return { url: `http://127.0.0.1:${server.port}`, key, stop };
 }

@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 
 import { gitTry } from "../git.ts";
 import { REPO } from "../paths.ts";
-import { type Config, home, load } from "../state.ts";
+import { type Config, home, load, messageOf } from "../state.ts";
 import { configOf } from "./config.ts";
 import { ActionError } from "./shared.ts";
 import { cannotPublish } from "./start.ts";
@@ -32,7 +32,7 @@ function repositoryOf(origin: string, folder: string): string {
 async function copyAt(folder: string): Promise<Copy> {
   const isConnected = existsSync(join(folder, "lazyass.toml"));
   // A folder in a clone, a file in a worktree.
-  const dotGit = statSync(join(folder, ".git"), { throwIfNoEntry: false });
+  const dotGit = existsSync(join(folder, ".git")) ? statSync(join(folder, ".git")) : undefined;
   const origin = dotGit && (await gitTry(folder, ["remote", "get-url", "origin"]).catch(() => undefined));
   const url = origin?.code === 0 ? origin.out.trim() : "";
   // Without a remote, or without the folder, there is nothing to tell that another copy is the same project.
@@ -103,7 +103,11 @@ export async function projects(): Promise<ProjectDetails[]> {
         return { ...project, config, problem: await cannotPublish(folder) };
       } catch (e) {
         if (e instanceof ActionError) return { ...project, problem: e };
-        throw e;
+        const problem = new ActionError("failed", "This project could not be checked.", {
+          full: messageOf(e),
+          cause: e,
+        });
+        return { ...project, problem };
       }
     }),
   );

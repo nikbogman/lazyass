@@ -10,6 +10,7 @@ import { checkSpec } from "../agents/parse.ts";
 import { listFindings } from "../agents/prompt.ts";
 import { lastReview } from "../recipes/feature.ts";
 import { featureDir, hasCode, screenshotDir, type State, step } from "../state.ts";
+import { pullRequestOf } from "./pull-requests.ts";
 import { knownReason, reasonOf } from "./reason.ts";
 import type { Thread } from "./types.ts";
 
@@ -106,6 +107,7 @@ export function threadOf({ state: s, overlaps, pending, runs }: Details, project
     screenshots: screenshotsOf(s.name),
     runs: runs.map((r) => ({ agent: r.agent, step: r.step, model: r.model, ms: r.ms, costUsd: r.cost, ok: r.ok })),
     prUrl: s.prUrl || undefined, // the first version saved an empty one
+    ...pullRequestOf(s),
     updatedAt: Math.round(statSync(join(featureDir(s.name), "state.json")).mtimeMs),
   };
 }
