@@ -3,13 +3,14 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 
+import { checkName, launch, revive } from "../actions/shared.ts";
+import { removeWorktree } from "../actions/worktree.ts";
 import { baseOf, branchOf, git, gitTry, loadConfig } from "../git.ts";
 import { exec } from "../process.ts";
 import { startingPoint } from "../run/base.ts";
 import { places, takePlace } from "../run/queue.ts";
 import { featureDir, LEVELS, lock, messageOf, RECIPES, worktreeDir } from "../state.ts";
-import { checkName, launch, projectRoot, queuedText, revive, USAGE, userWords } from "./shared.ts";
-import { removeWorktree } from "./worktree.ts";
+import { projectRoot, queuedText, USAGE, userWords } from "./shared.ts";
 
 /** Why the finished work could not become a pull request. */
 async function cannotPublish(project: string): Promise<string | undefined> {

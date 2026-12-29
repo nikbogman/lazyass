@@ -1,7 +1,6 @@
 // `lazyass run`.
-
+import { existing } from "../actions/shared.ts";
 import { run as runFeature } from "../run/run.ts";
-import { existing } from "./shared.ts";
 import { summary } from "./status.ts";
 
 /** What `launch` starts. */
