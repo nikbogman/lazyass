@@ -1,12 +1,14 @@
 // An opened thread: what the user asked, what was said since, and how it stands now.
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 
-import type { Thread } from "../../factory/src/api/types.ts";
+import type { Thread, ThreadAction } from "../../factory/src/api/types.ts";
 import { projectPath } from "./address.ts";
-import { Icon } from "./icon.tsx";
+import { Icon, type IconName, More } from "./icon.tsx";
 import { useLive } from "./live.ts";
 import { isWebAddress, Led, Markdown } from "./markdown.tsx";
-import { Chip, Mine, Offline, Says, Tasks } from "./parts.tsx";
+import { clearArrived, type Outgoing, send, sendAgain, useOutbox } from "./outbox.ts";
+import { Chip, Composer, Mine, Modal, NewRequest, Notice, Offline, Says, Tasks } from "./parts.tsx";
+import { canTryAgain, type Failure, post, wordsFor } from "./send.ts";
 import { type Agent, agentOf, stateOf, taskNow, timeOf } from "./view.ts";
 
 const Lead = ({ children }: { children: ReactNode }) => <h2 className="heading">{children}</h2>;
@@ -46,7 +48,7 @@ function Working({ thread }: { thread: Thread }) {
 }
 
 function Queued({ running }: { running: number }) {
-  const { places } = useLive();
+  const places = useLive().info?.threads;
   const isFull = places !== undefined && running >= places;
   return (
     <>
@@ -173,16 +175,215 @@ function Overlaps({ thread }: { thread: Thread }) {
   );
 }
 
+type Control = Exclude<ThreadAction, "message">;
+const DOING: Record<Control, string> = {
+  pause: "Pausing",
+  resume: "Resuming",
+  update: "Looking for what is new on main",
+  cancel: "Cancelling",
+};
+
+/** Does one thing at a time to the thread, and knows how the last one went. */
+function useControl(thread: Thread) {
+  const [doing, setDoing] = useState<Control>();
+  const [failed, setFailed] = useState<{ control: Control; why: Failure }>();
+  const [note, setNote] = useState<string>();
+  async function run(control: Control) {
+    if (doing) return;
+    setDoing(control);
+    setFailed(undefined);
+    setNote(undefined);
+    const answer = await post(`/${encodeURIComponent(thread.name)}/${control}`, {}, thread.name);
+    setDoing(undefined);
+    if (answer.isDone) setNote(answer.note);
+    else setFailed({ control, why: answer.why });
+  }
+  // What can't be done now anymore is no problem anymore either.
+  return { run, doing, note, failed: failed && thread.actions.includes(failed.control) ? failed : undefined };
+}
+type Controls = ReturnType<typeof useControl>;
+
+/** A paused thread says so in the conversation, and has its button there. One that is still pausing has it in the menu. */
+const resumesInMenu = (thread: Thread) => thread.status === "running";
+
+function Menu({ thread, controls, onCancel }: { thread: Thread; controls: Controls; onCancel: () => void }) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  const close = () => {
+    if (!menu.current?.open) return;
+    menu.current.open = false;
+    menu.current.querySelector("summary")?.focus();
+  };
+  useEffect(() => {
+    const closeOutside = ({ target }: Event) => {
+      if (menu.current?.open && !(target instanceof Node && menu.current.contains(target))) menu.current.open = false;
+    };
+    // `focusin`: it was left with the Tab key.
+    for (const event of ["pointerdown", "focusin"]) document.addEventListener(event, closeOutside);
+    return () => {
+      for (const event of ["pointerdown", "focusin"]) document.removeEventListener(event, closeOutside);
+    };
+  }, []);
+
+  const items: [Control, string, IconName][] = [
+    ["pause", "Pause", "pause"],
+    ["resume", "Resume", "play"],
+    ["update", "Update from main", "work"],
+    ["cancel", "Cancel thread", "cancel"],
+  ];
+  const shown = items.filter(
+    ([control]) => thread.actions.includes(control) && (control !== "resume" || resumesInMenu(thread)),
+  );
+  // A merged thread needs nothing anymore.
+  if (!shown.length || thread.pullRequest === "merged") return null;
+  return (
+    <details
+      ref={menu}
+      className="menu"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") close();
+      }}
+    >
+      <summary className="icon-btn" aria-label="More">
+        <More />
+      </summary>
+      <div className="items">
+        {shown.map(([control, label, icon]) => (
+          <button
+            key={control}
+            type="button"
+            className={`btn btn-${control === "cancel" ? "destructive" : "tertiary"}`}
+            aria-disabled={controls.doing !== undefined}
+            onClick={() => {
+              if (controls.doing) return;
+              close(); // first, so that the question gives the focus back to the menu
+              if (control === "cancel") onCancel();
+              else void controls.run(control);
+            }}
+          >
+            <Icon name={icon} />
+            {label}
+          </button>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function AskBeforeCancel(props: { thread: Thread; onCancel: () => void; onClose: () => void }) {
+  const { thread, onCancel, onClose } = props;
+  const isLive = thread.status !== "done" && thread.status !== "stuck";
+  const closes = thread.prUrl !== undefined && thread.pullRequest !== "closed";
+  return (
+    <Modal className="ask" label={`Cancel ${thread.title}?`} focus=".btn-secondary" onClose={onClose}>
+      <h2 className="heading">Cancel {thread.title}?</h2>
+      <p>
+        {isLive ? "The work stops now, and you can't resume it." : "You can't go on with it after this."}
+        {closes ? " It also closes its pull request." : ""} What is done so far stays on its own branch.
+      </p>
+      <div className="stack-s">
+        <button
+          type="button"
+          className="btn btn-destructive btn-wide"
+          onClick={() => {
+            onClose();
+            onCancel();
+          }}
+        >
+          <Icon name="cancel" />
+          Cancel thread
+        </button>
+        <button type="button" className="btn btn-secondary btn-wide" onClick={onClose}>
+          Keep it
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function fieldLabel(thread: Thread): string {
+  if (thread.status === "waiting")
+    return thread.question?.options.length ? "Or type your own answer" : "Type your answer";
+  if (thread.status === "paused") return "Add something for later";
+  const hasBegun = thread.status !== "queued" && thread.step !== "dispatch";
+  return hasBegun ? "Ask for a change" : "Add something to your request";
+}
+
+function whyNoField(thread: Thread): string {
+  if (thread.status === "cancelled") return "To try again, start a new thread.";
+  if (thread.pullRequest === "merged") return "This is merged, so a change is a new thread.";
+  if (thread.pullRequest === "closed") return "This is closed, so a change is a new request.";
+  return `This is ${thread.status === "stuck" ? "stuck" : "finished"}, so a change is a new request.`;
+}
+
+function Foot({ thread, controls }: { thread: Thread; controls: Controls }) {
+  const { failed, note, doing, run } = controls;
+  return (
+    <div className="foot stack-s">
+      {doing ? (
+        <p className="note muted" role="status">
+          {DOING[doing]}
+        </p>
+      ) : null}
+      {note ? <Notice>{note}</Notice> : null}
+      {failed ? (
+        <Notice
+          again={canTryAgain(failed.why) ? { label: "Try again", onClick: () => void run(failed.control) } : undefined}
+        >
+          {wordsFor(failed.control, failed.why)}
+        </Notice>
+      ) : null}
+      {thread.actions.includes("message") ? (
+        <Composer
+          label={fieldLabel(thread)}
+          draft={`draft:${thread.name}`}
+          onSend={(text) => send(thread.name, text)}
+        />
+      ) : (
+        <>
+          <NewRequest project={thread.projectId} kind="secondary" />
+          <p className="note muted">{whyNoField(thread)}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** `why`: missing after a reload, and no connection has its own message. */
+function NotSent({ thread, message, why }: { thread: Thread; message: Outgoing; why?: Failure }) {
+  const canSend = thread.actions.includes("message") && (!why || canTryAgain(why));
+  const said = canSend && (!why || why.code === "offline");
+  return (
+    <Notice again={canSend ? { label: "Send again", onClick: () => sendAgain(message) } : undefined}>
+      {said ? "Not sent" : wordsFor("message", canSend && why ? why : { code: "not_allowed", message: "" })}
+    </Notice>
+  );
+}
+
 export function ThreadScreen({ thread, project, running }: { thread: Thread; project: string; running: number }) {
+  const controls = useControl(thread);
+  const [isAsking, setAsking] = useState(false);
+  const outbox = useOutbox(thread);
+  useEffect(() => clearArrived(thread), [thread]);
+  // What was just written is at the end.
+  const newest = outbox.at(-1)?.id;
+  useEffect(() => {
+    if (newest) window.scrollTo({ top: document.documentElement.scrollHeight });
+  }, [newest]);
+
+  const isPausing = thread.status === "running" && thread.actions.includes("resume");
   const said: { key: string; mine?: string; agent?: Agent; what?: ReactNode }[] = [
     { key: "request", mine: thread.request },
-    ...thread.messages.flatMap(({ id, text, reply }) => [
-      { key: id, mine: text },
-      // A question that is still open is shown below.
-      ...(reply === undefined || (thread.status === "waiting" && reply === thread.question?.text)
+    ...thread.messages.flatMap(({ id, text, reply }) =>
+      reply === undefined
         ? []
-        : [{ key: `${id} reply`, agent: "dispatcher" as const, what: <Markdown>{reply}</Markdown> }]),
-    ]),
+        : [
+            { key: id, mine: text },
+            // A question that is still open is shown below.
+            ...(thread.status === "waiting" && reply === thread.question?.text
+              ? []
+              : [{ key: `${id} reply`, agent: "dispatcher" as const, what: <Markdown>{reply}</Markdown> }]),
+          ],
+    ),
     {
       key: "now",
       agent: agentOf(thread),
@@ -190,9 +391,23 @@ export function ThreadScreen({ thread, project, running }: { thread: Thread; pro
         <>
           <Now thread={thread} running={running} />
           <Overlaps thread={thread} />
+          {isPausing ? <p>It pauses as soon as this step is done.</p> : null}
+          {thread.actions.includes("resume") && !resumesInMenu(thread) ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              aria-disabled={controls.doing !== undefined}
+              onClick={() => void controls.run("resume")}
+            >
+              <Icon name="play" />
+              Resume
+            </button>
+          ) : null}
         </>
       ),
     },
+    // Not handled yet, so they come after how it stands.
+    ...thread.messages.flatMap(({ id, text, reply }) => (reply === undefined ? [{ key: id, mine: text }] : [])),
   ];
   return (
     <main>
@@ -206,6 +421,7 @@ export function ThreadScreen({ thread, project, running }: { thread: Thread; pro
               </a>
             </span>
             <h1 className="title">{thread.title}</h1>
+            <Menu thread={thread} controls={controls} onCancel={() => setAsking(true)} />
           </div>
           <div className="under">
             <span className="muted narrow-only">{project}</span>
@@ -223,8 +439,24 @@ export function ThreadScreen({ thread, project, running }: { thread: Thread; pro
               <Mine key={key}>{mine ?? ""}</Mine>
             ),
           )}
+          {outbox.map((message) => (
+            <Fragment key={message.id}>
+              <Mine>{message.text}</Mine>
+              {message.progress.state === "failed" ? (
+                <NotSent thread={thread} message={message} why={message.progress.why} />
+              ) : null}
+            </Fragment>
+          ))}
         </div>
+        <Foot thread={thread} controls={controls} />
       </div>
+      {isAsking ? (
+        <AskBeforeCancel
+          thread={thread}
+          onCancel={() => void controls.run("cancel")}
+          onClose={() => setAsking(false)}
+        />
+      ) : null}
     </main>
   );
 }

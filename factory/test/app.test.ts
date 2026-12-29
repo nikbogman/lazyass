@@ -1,6 +1,6 @@
 // `lazyass app`: the real command, and its page in an installed Chromium.
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 
 import { findBrowser } from "../src/app-checks/browser.ts";
@@ -116,6 +116,11 @@ function browse(w: World, port: number) {
     if (error || result.isError) throw new Error(`${name}: ${said}`);
     return said;
   }
+  const refOf = (page: string, name: RegExp) => {
+    const line = page.split("\n").find((l) => name.test(l) && l.includes("[ref="));
+    if (!line) throw new Error(`No ${name} in:\n${page}`);
+    return /\[ref=(e\d+)\]/.exec(line)![1];
+  };
   return {
     open: (path: string, on: object = { screen: "phone", width: 390, height: 844, touch: true }) =>
       call("open", { ...on, path }),
@@ -124,11 +129,20 @@ function browse(w: World, port: number) {
     problems: () => call("problems"),
     /** Clicks what has this name in the page as it is now. */
     click: async (name: RegExp, screen = "phone") => {
-      const page = await call("look", { screen });
-      const line = page.split("\n").find((l) => name.test(l) && l.includes("[ref="));
-      if (!line) throw new Error(`No ${name} in:\n${page}`);
-      return call("click", { screen, ref: /\[ref=(e\d+)\]/.exec(line)![1] });
+      return call("click", { screen, ref: refOf(await call("look", { screen }), name) });
     },
+    look: (screen = "phone") => call("look", { screen }),
+    /** Goes on with the Tab key until this has the focus, as somebody without a mouse does. */
+    tabTo: async (name: RegExp, screen = "phone") => {
+      let page = "";
+      for (let i = 0; i < 40; i++) {
+        page = await call("press", { screen, key: "Tab" });
+        if (page.split("\n").some((l) => name.test(l) && l.includes(" focused"))) return page;
+      }
+      throw new Error(`Tab never reaches ${name}:\n${page}`);
+    },
+    type: async (name: RegExp, text: string, screen = "phone", submit = false) =>
+      call("type", { screen, ref: refOf(await call("look", { screen }), name), text, submit }),
   };
 }
 const pathOf = (link: URL) => link.pathname + link.search;
@@ -172,6 +186,173 @@ describe.skipIf(!installed)("the page", () => {
     const rules = served.headers.get("content-security-policy")!.split("; ");
     expect(rules).toContain("default-src 'none'");
     expect(rules.join(" ")).not.toMatch(/https?:|wss?:|\*/);
+  });
+
+  test("starts a thread, answers it, pauses, resumes and cancels it with the keyboard alone", async () => {
+    const task = (gate: string, file: string) => ({ gate, write: { [file]: "done" }, commit: true });
+    const build = [task("one", "feature.txt"), task("two", "part.txt")];
+    const w = world({ scenario: { dispatch: ["question"], build } });
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    const [on, key] = ["desktop", (name: string) => page.press(name, "desktop")];
+    await page.open(pathOf(link), { screen: on, width: 1440, height: 900 });
+    await page.wait("No threads yet", on);
+    await page.tabTo(/link "New request"/, on);
+    expect(await key("Enter")).toMatch(/path: \/projects\/[0-9a-f]{16}\/new\n/);
+
+    // `type` also clicks the field, which has the focus by then.
+    await page.tabTo(/textbox "What do you want\?"/, on);
+    await page.type(/textbox "What do you want\?"/, "Sort films by rating", on);
+    await page.wait('radio "Feature', on);
+    await page.tabTo(/radio "Decide for me.*checked=true/, on);
+    for (let i = 0; i < 4; i++) await key("ArrowDown");
+    expect(await page.look(on)).toMatch(/radio "Feature.*checked=true/);
+    await page.tabTo(/button "Start"/, on);
+    await key("Enter");
+    const name = "sort-films-by-rating";
+    const asked = await page.wait("Delete the old scores too?", on);
+    expect(asked).toContain(`path: /threads/${name}\n`);
+    expect(w.state(name)).toMatchObject({ request: "Sort films by rating", forced: "feature" });
+
+    await page.tabTo(/textbox "Type your answer"/, on);
+    await page.type(/textbox "Type your answer"/, "No, keep them", on, true);
+    const building = await page.wait("Building task 1 of 2", on);
+    expect(building).toMatch(/No, keep them[^]*Will do: the new way/);
+    expect(building).toContain('textbox "Ask for a change"');
+
+    await page.tabTo(/"More"/, on);
+    await key("Enter");
+    // Escape closes the menu, and the focus is where it was.
+    await page.tabTo(/button "Pause"/, on);
+    expect(await key("Escape")).toMatch(/"More".*expanded=false.*focused/);
+    await key("Enter");
+    await page.tabTo(/button "Pause"/, on);
+    await key("Enter");
+    await page.wait("It pauses as soon as this step is done.", on);
+    w.go("one");
+    await page.wait("Paused by you", on);
+    await page.tabTo(/button "Resume"/, on);
+    await key("Enter");
+    await page.wait("Building task 2 of 2", on);
+
+    await page.tabTo(/"More"/, on);
+    await key("Enter");
+    await page.tabTo(/button "Cancel thread"/, on);
+    // Asked first, and what does nothing has the focus.
+    expect(await key("Enter")).toMatch(/dialog "Cancel sort-films-by-rating\?"[^]*button "Keep it" focused/);
+    expect(await key("Enter")).toMatch(/"More".*focused/);
+    expect(w.state(name).status).toBe("running");
+    await key("Enter");
+    await page.tabTo(/button "Cancel thread"/, on);
+    await key("Enter");
+    await page.tabTo(/button "Cancel thread"/, on);
+    await key("Enter");
+    const cancelled = await page.wait("Cancelled by you", on);
+    expect(cancelled).toContain("To try again, start a new thread.");
+    expect(cancelled).not.toMatch(/textbox|"More"/);
+    expect(w.state(name).status).toBe("cancelled");
+    expect(await page.problems()).toBe("None.");
+  });
+
+  test("keeps what was typed while the server is down, and sends it once", async () => {
+    const w = world({ scenario: { dispatch: ["question"], build: [{ gate: "g" }] } });
+    await w.feature();
+    const clone = copyOf(w, { packages: true });
+    const first = await app(w, clone);
+    const page = browse(w, first.port);
+    await page.open(pathOf(first.link));
+    await page.open("/threads/feat");
+    await page.wait("Type your answer");
+    await first.stop();
+    await page.type(/textbox "Type your answer"/, "No, keep them", "phone", true);
+    expect(await page.wait("Not sent")).toContain("No, keep them");
+    await page.type(/textbox "Type your answer"/, "And one more thing");
+
+    await app(w, clone, first.port);
+    await page.wait("No connection.", "phone", { gone: true });
+    // A reload loses neither the message nor what is still in the field.
+    const reloaded = await page.open("/threads/feat");
+    expect(reloaded).toContain("And one more thing");
+    expect(await page.wait("Not sent")).toContain("No, keep them");
+    expect(w.state().messages).toBeUndefined();
+    await page.click(/button "Send again"/);
+    const sent = await page.wait("Will do: the new way");
+    expect(sent.split("No, keep them")).toHaveLength(2);
+    expect(sent).not.toContain("Not sent");
+    expect(sent).toContain("And one more thing");
+    expect((await page.open("/threads/feat")).split("No, keep them")).toHaveLength(2);
+    await page.wait("Building");
+    expect(w.state().messages.map((m: any) => m.words)).toEqual(["No, keep them"]);
+  });
+
+  test("starts one thread when the first answer was lost, and says why one can't be started", async () => {
+    const w = world({ scenario: { dispatch: ["question", "question"] } });
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    // Between the page and the server: it does what it is asked, and loses the first answer to a start.
+    let lost = 0;
+    const between = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      idleTimeout: 0,
+      async fetch(request) {
+        const url = new URL(request.url);
+        url.port = String(port);
+        const headers = new Headers(request.headers);
+        headers.set("host", url.host);
+        if (headers.has("origin")) headers.set("origin", url.origin);
+        const body = request.method === "POST" ? await request.text() : undefined;
+        const answer = await fetch(url, { method: request.method, headers, body, redirect: "manual" });
+        if (request.method === "POST" && answer.ok && !lost++) return new Response("gone", { status: 502 });
+        return answer;
+      },
+    });
+    try {
+      write(w.scenario, { "gh-auth": "The token is invalid." });
+      const page = browse(w, between.port!);
+      await page.open(pathOf(link));
+      await page.wait("No threads yet");
+      await page.click(/link "New request"/);
+      await page.type(/textbox "What do you want\?"/, "Sort films by rating");
+      await page.click(/button "Start"/);
+      const refused = await page.wait("Not started: gh can't use GitHub.");
+      expect(refused).toContain('value="Sort films by rating"');
+
+      rmSync(join(w.scenario, "gh-auth"));
+      await page.click(/button "Start"/);
+      await page.wait("Not started: no connection.");
+      expect(lost).toBe(1);
+      await page.click(/button "Start"/);
+      expect(await page.wait("Delete the old scores too?")).toContain("path: /threads/sort-films-by-rating\n");
+      expect(readdirSync(join(w.home, "features"))).toEqual(["sort-films-by-rating"]);
+      // The next request starts empty.
+      await page.click(/link "Back"/);
+      await page.click(/link "New request"/);
+      expect(await page.look()).not.toContain('value="Sort films by rating"');
+    } finally {
+      await between.stop(true);
+    }
+  });
+
+  test("shows the project of the first thread, and offers a new request where a thread takes no message", async () => {
+    const w = world();
+    const other = join(w.root, "a-pantry"); // the first one by name
+    write(other, { "lazyass.toml": 'check = ["true"]\n' });
+    Bun.spawnSync(["git", "init", "-q", other]);
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    expect(await page.wait("No threads yet")).toContain('link "Project: a-pantry"');
+    write(w.scenario, { "pr.json": JSON.stringify({ state: "OPEN", headRefOid: "1".repeat(40) }) });
+    await w.feature();
+    expect(await page.wait('link "feat')).toContain('link "Project: project"');
+
+    await page.click(/link "feat/);
+    const done = await page.wait("so a change is a new request.");
+    expect(done).toContain('link "New request"');
+    expect(done).not.toContain("textbox");
+    await page.click(/"More"/);
+    await page.click(/button "Update from main"/);
+    expect(await page.wait("Not updated: there is nothing new")).not.toContain('button "Try again"');
   });
 
   test("changes project from a list that closes with Escape, and goes back", async () => {

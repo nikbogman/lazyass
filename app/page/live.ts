@@ -1,7 +1,7 @@
 // What the page knows: every thread, kept up to date by the server, and the projects.
 import { useSyncExternalStore } from "react";
 
-import type { Info, LiveEvents, Project, Projects, Thread, Threads } from "../../factory/src/api/types.ts";
+import type { Changed, Info, LiveEvents, Project, Projects, Thread, Threads } from "../../factory/src/api/types.ts";
 import { type Check, isFlag, isNumber, isText, listOf, maybe, oneOf, shape } from "../../factory/src/guards.ts";
 
 const isTexts = listOf(isText);
@@ -44,6 +44,7 @@ const isThread = shape<Thread>({
   mergedAt: maybe(isNumber),
   updatedAt: isNumber,
 });
+export const isChanged = shape<Changed>({ thread: isThread, note: maybe(isText) });
 const isThreads = shape<Threads>({ threads: listOf(isThread) });
 const isProjects = shape<Projects>({
   projects: listOf(
@@ -79,8 +80,8 @@ export type Live = {
   threads?: ReadonlyMap<string, Thread>;
   /** Missing until the server has answered, which may take some seconds. */
   projects?: Project[];
-  /** How many threads run at once. */
-  places?: number;
+  /** The kinds of work and the levels there are, and how many threads run at once. Missing until the server has answered. */
+  info?: Info;
   /** False from a failure until everything is there again. What was loaded last stays. */
   isConnected: boolean;
 };
@@ -97,6 +98,14 @@ const subscribe = (changed: () => void) => {
 };
 export const useLive = () => useSyncExternalStore(subscribe, () => live);
 
+export const threadNow = (name: string) => live.threads?.get(name);
+
+/** Shows the thread as an action left it, unless the live updates told something newer than `before` already. */
+export function take(thread: Thread, before: Thread | undefined) {
+  if (live.threads && threadNow(thread.name) === before)
+    set({ threads: new Map(live.threads).set(thread.name, thread) });
+}
+
 async function read<T>(path: string, is: Check<T>): Promise<T> {
   const response = await fetch(path);
   const body: unknown = await response.json();
@@ -109,7 +118,7 @@ export async function loadProjects() {
   try {
     await Promise.all([
       read("/v1/projects", isProjects).then(({ projects }) => set({ projects })),
-      read("/v1/info", isInfo).then(({ threads }) => set({ places: threads })),
+      read("/v1/info", isInfo).then((info) => set({ info })),
     ]);
   } catch (e) {
     lost(e);

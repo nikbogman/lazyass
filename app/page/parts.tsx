@@ -1,8 +1,9 @@
 // The components of the design, with its class names.
-import type { ReactNode } from "react";
+import { type MouseEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 
 import type { Thread } from "../../factory/src/api/types.ts";
-import { projectPath, threadPath } from "./address.ts";
+import { isText } from "../../factory/src/guards.ts";
+import { newPath, projectPath, threadPath } from "./address.ts";
 import builderWorking from "./characters/builder-working.svg";
 import builder from "./characters/builder.svg";
 import dispatcherWorking from "./characters/dispatcher-working.svg";
@@ -17,6 +18,7 @@ import verifierWorking from "./characters/verifier-working.svg";
 import verifier from "./characters/verifier.svg";
 import { Icon } from "./icon.tsx";
 import { connect, useLive } from "./live.ts";
+import { useStored } from "./storage.ts";
 import { type Agent, agentOf, grouped, ICONS, type ProjectView, ROLES, type State, stateOf } from "./view.ts";
 
 const FACES: Record<Agent, { still: string; working: string }> = {
@@ -129,18 +131,102 @@ export const Tasks = ({ tasks, now }: { tasks: Thread["tasks"]; now?: number }) 
     </ul>
   ) : null;
 
+/** The one way to say that something failed. `again` tries it once more. */
+export const Notice = ({
+  children,
+  again,
+}: {
+  children: ReactNode;
+  again?: { label: string; onClick: () => void };
+}) => (
+  <div className="notice" role="alert">
+    <Icon name="warn" />
+    <div className="txt">{children}</div>
+    {again ? (
+      <button type="button" className="btn btn-secondary btn-s" onClick={again.onClick}>
+        {again.label}
+      </button>
+    ) : null}
+  </div>
+);
+
 /** Says that there is no connection, for as long as that is so. */
 export function Offline() {
   const { isConnected, threads } = useLive();
   if (isConnected) return null;
   return (
-    <div className="notice" role="alert">
-      <Icon name="warn" />
-      <div className="txt">No connection.{threads ? " You see what was loaded last." : ""}</div>
-      <button type="button" className="btn btn-secondary btn-s" onClick={connect}>
-        Try again
+    <Notice again={{ label: "Try again", onClick: connect }}>
+      No connection.{threads ? " You see what was loaded last." : ""}
+    </Notice>
+  );
+}
+
+/** The one way to send. What was typed is kept as `draft` until it is sent. */
+export function Composer({ label, draft, onSend }: { label: string; draft: string; onSend: (text: string) => void }) {
+  const [text, setText] = useStored(draft, isText, "");
+  const send = () => {
+    const words = text.trim();
+    if (!words) return;
+    onSend(words);
+    setText("");
+  };
+  return (
+    <form
+      className="composer"
+      onSubmit={(e) => {
+        e.preventDefault();
+        send();
+      }}
+    >
+      <input
+        type="text"
+        aria-label={label}
+        placeholder={label}
+        autoComplete="off"
+        enterKeyHint="send"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button type="submit" className="icon-btn send" aria-label="Send">
+        <Icon name="send" />
       </button>
-    </div>
+    </form>
+  );
+}
+
+export const NewRequest = ({ project, kind }: { project: string; kind: "primary" | "secondary" | "small" }) => (
+  <a className={`btn btn-${kind === "small" ? "secondary btn-s" : kind}`} href={newPath(project)}>
+    <Icon name="plus" />
+    New request
+  </a>
+);
+
+/** Lies over the page until it is closed: with Escape, with a tap outside, or by what is in it. */
+export function Modal(props: {
+  className: string;
+  label: string;
+  /** What has the focus at first. */
+  focus: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const { className, label, focus, onClose, children } = props;
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const opened = dialog.current;
+    opened?.showModal();
+    opened?.querySelector<HTMLElement>(focus)?.focus(); // `autoFocus` comes before the dialog is open
+    return () => opened?.close(); // gives the focus back to what opened it
+  }, [focus]);
+  const closeOutside = (e: MouseEvent<HTMLDialogElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const isInside = e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
+    if (e.target === e.currentTarget && !isInside) e.currentTarget.close();
+  };
+  return (
+    <dialog ref={dialog} className={className} aria-label={label} onClick={closeOutside} onClose={onClose}>
+      {children}
+    </dialog>
   );
 }
 

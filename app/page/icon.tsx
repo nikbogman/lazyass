@@ -13,9 +13,20 @@ const PATHS = {
   warn: "M12 4L2.8 20h18.4zM12 10v4.5M12 17.4v.1",
   clock: "M12 7v5l3.2 2M12 3.5a8.5 8.5 0 100 17 8.5 8.5 0 000-17z",
   cancel: "M12 3a9 9 0 100 18 9 9 0 000-18zM9 9l6 6M15 9l-6 6",
+  send: "M12 19V5M6 11l6-6 6 6",
+  plus: "M12 5v14M5 12h14",
+  play: "M8 5.5v13l10.5-6.5z",
   list: "M4 6h16M4 12h16M4 18h16",
 };
 export type IconName = keyof typeof PATHS;
+
+export const More = () => (
+  <svg width={24} height={24} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <circle cx="5" cy="12" r="2" />
+    <circle cx="12" cy="12" r="2" />
+    <circle cx="19" cy="12" r="2" />
+  </svg>
+);
 
 export const Icon = ({ name, size = 20 }: { name: IconName; size?: number }) => (
   <svg

@@ -3,16 +3,23 @@
 import { useSyncExternalStore } from "react";
 
 export type Screen =
-  { at: "start" } | { at: "project"; id: string } | { at: "thread"; name: string } | { at: "nowhere" };
+  | { at: "start" }
+  | { at: "project"; id: string }
+  | { at: "new"; id: string }
+  | { at: "thread"; name: string }
+  | { at: "nowhere" };
 
 export const projectPath = (id: string) => `/projects/${encodeURIComponent(id)}`;
+export const newPath = (id: string) => `${projectPath(id)}/new`;
 export const threadPath = (name: string) => `/threads/${encodeURIComponent(name)}`;
 
 function screenAt(pathname: string): Screen {
   if (pathname === "/") return { at: "start" };
-  const [, kind, part, more] = pathname.split("/");
-  if (!part || more !== undefined) return { at: "nowhere" };
+  const [, kind, part, ...more] = pathname.split("/");
+  if (!part) return { at: "nowhere" };
   try {
+    if (kind === "projects" && more.join("/") === "new") return { at: "new", id: decodeURIComponent(part) };
+    if (more.length) return { at: "nowhere" };
     if (kind === "projects") return { at: "project", id: decodeURIComponent(part) };
     if (kind === "threads") return { at: "thread", name: decodeURIComponent(part) };
   } catch {
