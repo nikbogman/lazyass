@@ -1,9 +1,9 @@
 // An opened thread: what the user asked, what was said since, and how it stands now.
-import { Fragment, type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { Thread, ThreadAction } from "../../factory/src/api/types.ts";
 import { isText, maybe, shape } from "../../factory/src/guards.ts";
-import { projectPath } from "./address.ts";
+import { newPath, projectPath } from "./address.ts";
 import { Icon, type IconName, More } from "./icon.tsx";
 import { useLive } from "./live.ts";
 import { isWebAddress, Led, Markdown } from "./markdown.tsx";
@@ -324,15 +324,18 @@ function whyNoField(thread: Thread): string {
   return `This is ${thread.status === "stuck" ? "stuck" : "finished"}, so a change is a new request.`;
 }
 
-/** `question`: the one that was open when the user began to type, so this is meant to answer it. */
-type Draft = { text: string; question?: string };
-const isDraft = shape<Draft>({ text: isText, question: maybe(isText) });
-const NOTHING: Draft = { text: "" };
+/**
+ * `id`: a new one with each change, and the one it is sent with. `question`: the one that was open when the user began to
+ * type, so this is meant to answer it.
+ */
+type Draft = { id: string; text: string; question?: string };
+const isDraft = shape<Draft>({ id: isText, text: isText, question: maybe(isText) });
+const NOTHING: Draft = { id: "", text: "" };
 
 /** What the user is writing to the thread, and what became of it while they did. */
 function useWriting(thread: Thread) {
-  const key = `draft:${thread.name}`;
-  const [draft, setDraft, clear] = useStored(key, isDraft, NOTHING);
+  const [draft, setDraft] = useStored(`draft:${thread.name}`, isDraft, NOTHING);
+  const clear = () => setDraft(NOTHING);
   const outbox = useOutbox(thread);
   const [isTooLong, setTooLong] = useState(false);
   const canSend = thread.actions.includes("message");
@@ -340,14 +343,26 @@ function useWriting(thread: Thread) {
 
   // One that was too long goes back into the field, but never over what is there. Then it waits for the next one.
   const tooLong = outbox.find(({ progress: p }) => p.state === "failed" && p.why?.code === "too_long");
-  const newest = outbox.at(-1)?.id;
-  const takeBack = useEffectEvent(() => {
-    if (!tooLong || !canSend || !isBlank || stored(key, isDraft)?.text.trim()) return;
-    setDraft({ text: tooLong.text });
+  useLayoutEffect(() => {
+    if (!tooLong || !canSend || !isBlank) return;
+    setDraft({ id: tooLong.id, text: tooLong.text });
     setTooLong(true);
     remove([tooLong]);
+  }, [tooLong, canSend, isBlank, setDraft]);
+
+  // The text of a thread that has ended goes along to a new request, unless something is in there already.
+  const isLeftOver = !canSend && !isBlank;
+  const request = isLeftOver ? (stored(draftKey(thread.projectId), isRequest) ?? BLANK) : undefined;
+  const goesAlong = window.navigation && request && !request.request.trim();
+  useEffect(() => {
+    if (!goesAlong) return;
+    const takeAlong = ({ destination }: NavigateEvent) => {
+      if (new URL(destination.url).pathname !== newPath(thread.projectId)) return;
+      if (store(draftKey(thread.projectId), { ...request, id: draft.id, request: draft.text })) setDraft(NOTHING);
+    };
+    window.navigation?.addEventListener("navigate", takeAlong);
+    return () => window.navigation?.removeEventListener("navigate", takeAlong);
   });
-  useLayoutEffect(() => takeBack(), [tooLong?.id, newest]);
 
   const asked = thread.status === "waiting" ? thread.question?.text : undefined;
   // Then the user has answered, and what comes next is something else.
@@ -355,18 +370,19 @@ function useWriting(thread: Thread) {
   const type = (text: string) => {
     setTooLong(false);
     const question = draft.text ? draft.question : hasAnswered ? undefined : asked;
-    setDraft(text ? { text, question } : NOTHING);
+    setDraft(text ? { id: crypto.randomUUID(), text, question } : NOTHING);
   };
   const sendNow = () => {
     setTooLong(false);
-    send(thread.name, draft.text.trim());
+    send(thread.name, { id: draft.id, text: draft.text.trim() });
     clear();
   };
   return {
     text: draft.text,
     outbox,
     canSend,
-    isBlank,
+    isLeftOver,
+    goesAlong,
     isTooLong,
     isLate: !isBlank && draft.question !== undefined && draft.question !== asked,
     clear,
@@ -376,17 +392,9 @@ function useWriting(thread: Thread) {
 }
 type Writing = ReturnType<typeof useWriting>;
 
-/** The request that is being written has no text yet. */
-const requestNow = (thread: Thread) => stored(draftKey(thread.projectId), isRequest) ?? BLANK;
-const canTakeAlong = (thread: Thread) => !requestNow(thread).request.trim();
-
 function Foot({ thread, controls, writing }: { thread: Thread; controls: Controls; writing: Writing }) {
   const { failed, note, doing, run } = controls;
   const anyway = useRef<HTMLButtonElement>(null);
-  const takeAlong = () => {
-    if (writing.isBlank || !canTakeAlong(thread)) return;
-    if (store(draftKey(thread.projectId), { ...requestNow(thread), request: writing.text })) writing.clear();
-  };
   return (
     <div className="foot stack-s">
       {doing ? (
@@ -421,7 +429,7 @@ function Foot({ thread, controls, writing }: { thread: Thread; controls: Control
         </>
       ) : (
         <>
-          <NewRequest project={thread.projectId} kind="secondary" onClick={takeAlong} />
+          <NewRequest project={thread.projectId} kind="secondary" />
           <p className="note muted">{whyNoField(thread)}</p>
         </>
       )}
@@ -429,8 +437,16 @@ function Foot({ thread, controls, writing }: { thread: Thread; controls: Control
   );
 }
 
-/** What isn't sent may be far too long, and drawing a million letters stops the page for seconds. */
-const start = (text: string) => (text.length > 5000 ? `${text.slice(0, 5000)}…` : text);
+/** It may be far too long, and drawing a million letters stops the page for seconds. */
+const Unsent = ({ text }: { text: string }) =>
+  text.length > 5000 ? (
+    <>
+      <Mine>{`${text.slice(0, 5000)}…`}</Mine>
+      <p className="note muted">Only the beginning is shown. All of it is kept.</p>
+    </>
+  ) : (
+    <Mine>{text}</Mine>
+  );
 
 /** `why`: missing after a reload, and no connection has its own message. */
 function NotSent({ thread, message, why }: { thread: Thread; message: Outgoing; why?: Failure }) {
@@ -470,10 +486,9 @@ export function ThreadScreen({ thread, project, running }: { thread: Thread; pro
   // It may have been merged or cancelled meanwhile.
   if (isAsking && !canCancel(thread)) setAsking(false);
   const writing = useWriting(thread);
-  const { outbox } = writing;
+  const { outbox, isLeftOver } = writing;
   useEffect(() => clearArrived(thread), [thread]);
   // What was just written is at the end.
-  const isLeftOver = !writing.canSend && !writing.isBlank;
   const newest = isLeftOver ? "draft" : outbox.at(-1)?.id;
   useEffect(() => {
     if (newest) window.scrollTo({ top: document.documentElement.scrollHeight });
@@ -550,7 +565,7 @@ export function ThreadScreen({ thread, project, running }: { thread: Thread; pro
           )}
           {outbox.map((message) => (
             <Fragment key={message.id}>
-              <Mine>{start(message.text)}</Mine>
+              <Unsent text={message.text} />
               {message.progress.state === "failed" ? (
                 <NotSent thread={thread} message={message} why={message.progress.why} />
               ) : null}
@@ -558,10 +573,10 @@ export function ThreadScreen({ thread, project, running }: { thread: Thread; pro
           ))}
           {isLeftOver ? (
             <>
-              <Mine>{start(writing.text)}</Mine>
+              <Unsent text={writing.text} />
               <Notice onRemove={writing.clear}>
                 {wordsFor("message", { code: "not_allowed", message: "" }) +
-                  (canTakeAlong(thread) ? " New request takes it along." : "")}
+                  (writing.goesAlong ? " New request takes it along." : "")}
               </Notice>
             </>
           ) : null}

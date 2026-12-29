@@ -1,5 +1,5 @@
 // A new request: what the user wants, and how it should be done if they care.
-import { type ReactNode, type SubmitEvent, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type SubmitEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { projectPath, replaceWith, threadPath } from "./address.ts";
 import { Icon } from "./icon.tsx";
@@ -7,7 +7,7 @@ import { useLive } from "./live.ts";
 import { Notice, Offline } from "./parts.tsx";
 import { type Failure, wordsFor } from "./send.ts";
 import { BLANK, type Draft, draftKey, drop, isDraft, start, useStarts } from "./starts.ts";
-import { stored, useStored } from "./storage.ts";
+import { useStored } from "./storage.ts";
 import { type ProjectView, stateOf } from "./view.ts";
 
 const KINDS = new Map([
@@ -57,8 +57,7 @@ const inShort = (text: string) => (text.length > 40 ? `“${text.slice(0, 40).tr
 
 export function RequestScreen({ project, running }: { project: ProjectView; running: number }) {
   const { info } = useLive();
-  const key = draftKey(project.id);
-  const [draft, setDraft, clearDraft] = useStored(key, isDraft, BLANK);
+  const [draft, setDraft] = useStored(draftKey(project.id), isDraft, BLANK);
   /** What this screen is starting. It stays in sight until its thread is there. */
   const [starting, setStarting] = useState<Draft>();
   const [why, setWhy] = useState<Failure>();
@@ -70,26 +69,25 @@ export function RequestScreen({ project, running }: { project: ProjectView; runn
   useEffect(() => () => void (isHere.current = false), []);
   const shown = starting ?? draft;
   const change = (part: Partial<Draft>) => {
-    if (!starting) setDraft({ ...draft, ...part });
+    if (!starting) setDraft({ ...draft, ...part, id: crypto.randomUUID() });
   };
 
   const starts = useStarts(project.id);
-  const failed = starts.find((one) => !one.isSending);
-  const pending = starting ? undefined : starts.find((one) => one.isSending);
+  const failed = starts.find((one) => one.why);
+  const pending = starting ? undefined : starts.find((one) => !one.why);
   // One that could not be started comes back into the field, but never over what is there.
-  const takeBack = useEffectEvent(() => {
-    if (!failed || draft.request.trim() || stored(key, isDraft)?.request.trim()) return;
+  useLayoutEffect(() => {
+    if (!failed || starting || draft.request.trim()) return;
     setDraft(failed.draft);
     setHadOptions(hasOptions(failed.draft));
     setWhy(failed.why);
     drop(failed.id);
-  });
-  // Only when it fails and when the screen opens: a field that was just emptied stays empty.
-  useLayoutEffect(() => takeBack(), [failed?.id]);
+  }, [failed, starting, draft.request, setDraft]);
 
-  // A choice from before a reload may be gone by now.
   const under = project.threads.filter((t) => stateOf(t).group !== "Finished");
-  const from = under.find((t) => t.name === shown.from);
+  const from = project.threads.find((t) => t.name === shown.from)?.title ?? shown.from;
+  // Chosen before it ended. Left out without a word, the request would be another one, and could start twice.
+  const hasEnded = shown.from !== undefined && !under.some((t) => t.name === shown.from);
   // The weakest is what an agent has without a level.
   const levels = info?.levels.slice(1) ?? [];
   const isBlank = !shown.request.trim();
@@ -97,11 +95,11 @@ export function RequestScreen({ project, running }: { project: ProjectView; runn
   async function begin() {
     if (starting) return;
     if (isBlank) return field.current?.focus();
-    const { recipe, level } = draft;
+    const { recipe, level, from } = draft;
     setStarting(draft);
     setWhy(undefined);
-    const going = start(draft, { project: project.id, request: draft.request.trim(), recipe, level, from: from?.name });
-    clearDraft();
+    const going = start(draft, { project: project.id, request: draft.request.trim(), recipe, level, from });
+    setDraft(BLANK);
     const answer = await going;
     if (!answer.isDone) setStarting(undefined);
     // The user may have gone on to another screen, or to the next request.
@@ -110,6 +108,12 @@ export function RequestScreen({ project, running }: { project: ProjectView; runn
   const submit = (e: SubmitEvent) => {
     e.preventDefault();
     void begin();
+  };
+
+  const buildOnNothing = () => {
+    change({ from: undefined });
+    if (why?.code === "not_allowed") setWhy(undefined); // that was why
+    field.current?.focus();
   };
 
   const places = info?.threads;
@@ -194,11 +198,12 @@ export function RequestScreen({ project, running }: { project: ProjectView; runn
                 </section>
                 <Picker
                   label="Builds on"
-                  value={from?.name ?? ""}
-                  shown={from?.title ?? "Nothing"}
+                  value={shown.from ?? ""}
+                  shown={from ?? "Nothing"}
                   onPick={(name) => change({ from: name || undefined })}
                 >
                   <option value="">Nothing</option>
+                  {hasEnded ? <option value={shown.from}>{from}</option> : null}
                   {under.map((t) => (
                     <option key={t.name} value={t.name}>
                       {t.title}
@@ -215,12 +220,17 @@ export function RequestScreen({ project, running }: { project: ProjectView; runn
               {`Starting ${inShort(pending.draft.request)}`}
             </p>
           ) : null}
-          {failed ? (
+          {failed?.why ? (
             <Notice>
-              {`${inShort(failed.draft.request)}: ${failed.why ? wordsFor("start", failed.why) : "Not started."} It comes back here after this one.`}
+              {`${inShort(failed.draft.request)}: ${wordsFor("start", failed.why)} It comes back here after this one.`}
             </Notice>
           ) : null}
           {why ? <Notice>{wordsFor("start", why)}</Notice> : null}
+          {hasEnded && !starting ? (
+            <Notice again={{ label: "Build on nothing", onClick: buildOnNothing }}>
+              {`This builds on ${from}, which has ended.`}
+            </Notice>
+          ) : null}
           <div>
             <button type="submit" className="btn btn-primary" aria-disabled={isBlank || !!starting}>
               {starting ? "Starting" : "Start"}

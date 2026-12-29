@@ -1,5 +1,5 @@
 // The messages the thread doesn't have yet. Each keeps its `id` until then, so sending one again leaves no second one,
-// and is kept in the browser, so that a failure or a reload doesn't lose it.
+// and is kept in the tab, so that a failure or a reload doesn't lose it.
 import type { MessageRequest, Thread } from "../../factory/src/api/types.ts";
 import { isNumber, isText, shape } from "../../factory/src/guards.ts";
 import { type Failure, post } from "./send.ts";
@@ -33,8 +33,8 @@ function deliver({ id, text, thread }: Message) {
   turns.set(thread, turn());
 }
 
-export function send(thread: string, text: string) {
-  const message = { id: crypto.randomUUID(), text, thread, at: Date.now() };
+export function send(thread: string, { id, text }: MessageRequest) {
+  const message = { id, text, thread, at: Date.now() };
   store(PREFIX + message.id, message);
   outbox.set([...outbox.get(), { ...message, progress: { state: "sending" } }]);
   deliver(message);

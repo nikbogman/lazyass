@@ -173,6 +173,110 @@ function between(
   running.push({ stop: () => server.stop(true) });
   return server.port!;
 }
+const [ANSWER, WANT, START] = [".composer input", "#want", ".request button[type=submit]"];
+/** Real tabs of one browser, wide enough for the sidebar. The Verifier's browser gives each screen storage of its own. */
+async function tabs(w: World, port: number) {
+  const profile = join(w.root, "tabs");
+  const flags = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1440,900"];
+  const quiet = [
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-background-networking",
+    "--no-proxy-server",
+  ];
+  const p = Bun.spawn([findBrowser(), ...flags, ...quiet, "about:blank"], {
+    stdio: ["ignore", "ignore", "ignore"],
+    windowsHide: true,
+  });
+  running.push({
+    stop: async () => {
+      await killTree(p.pid);
+      await p.exited;
+    },
+  });
+  const file = join(profile, "DevToolsActivePort");
+  const at = `http://127.0.0.1:${await until(() => existsSync(file) && readFileSync(file, "utf8").split("\n")[1] && readFileSync(file, "utf8").split("\n")[0])}/json`;
+  type Target = { id: string; type: string; webSocketDebuggerUrl: string };
+  const targets = async () => ((await (await fetch(`${at}/list`)).json()) as Target[]).filter((t) => t.type === "page");
+
+  async function control({ webSocketDebuggerUrl }: Target) {
+    const socket = new WebSocket(webSocketDebuggerUrl);
+    const answers = new Map<number, any>();
+    socket.onmessage = ({ data }) => {
+      const message = JSON.parse(String(data));
+      answers.set(message.id, message);
+    };
+    await until(() => socket.readyState === WebSocket.OPEN);
+    let id = 0;
+    async function send(method: string, params: object = {}) {
+      const n = ++id;
+      socket.send(JSON.stringify({ id: n, method, params }));
+      const { result, error } = await until(() => answers.get(n));
+      if (error || result.exceptionDetails) throw new Error(JSON.stringify(error ?? result.exceptionDetails));
+      return result;
+    }
+    const run = async <T>(expression: string): Promise<T> => {
+      const o = { expression, awaitPromise: true, returnByValue: true, userGesture: true };
+      return (await send("Runtime.evaluate", o)).result.value;
+    };
+    const text = () => run<string>("document.body?.innerText ?? ''");
+    const wait = async (wanted: string) => {
+      await send("Page.bringToFront"); // one in the background has no live updates
+      try {
+        await until(async () => (await text()).includes(wanted), 30_000);
+      } catch {
+        throw new Error(`No "${wanted}" in:\n${await text()}`);
+      }
+    };
+    const there = (selector: string) =>
+      until(() => run(`!!document.querySelector(${JSON.stringify(selector)})`), 30_000);
+    const loaded = () => there("main h1, main h2");
+    return {
+      run,
+      text,
+      wait,
+      go: async (path: string) => {
+        await send("Page.navigate", { url: `http://127.0.0.1:${port}${path}` });
+        await until(() => run(`document.readyState === "complete" && location.href !== "about:blank"`));
+        await loaded();
+      },
+      reload: async () => {
+        await run("window.isOld = true");
+        await send("Page.reload");
+        await until(() => run("!window.isOld"));
+        await loaded();
+      },
+      click: async (selector: string) => {
+        await there(selector);
+        await run(`document.querySelector(${JSON.stringify(selector)}).click()`);
+      },
+      type: async (selector: string, words: string) => {
+        await there(selector);
+        await run(`document.querySelector(${JSON.stringify(selector)}).select()`);
+        await send("Input.insertText", { text: words });
+      },
+      value: async (selector: string) => {
+        await there(selector);
+        return run<string>(`document.querySelector(${JSON.stringify(selector)}).value`);
+      },
+      /** What "Duplicate" in the browser makes: like there, the new tab gets a copy of what this one has stored. */
+      copy: async () => {
+        const before = (await targets()).map((t) => t.id);
+        await run("void window.open(location.href)");
+        const opened = await until(async () => (await targets()).find((t) => !before.includes(t.id)));
+        const tab = await control(opened);
+        await until(() => tab.run(`document.readyState === "complete" && location.href !== "about:blank"`));
+        await tab.value(await run(`document.querySelector("#want") ? "#want" : ".composer input"`));
+        return tab;
+      },
+    };
+  }
+  return async (path: string) => {
+    const tab = await control((await (await fetch(`${at}/new?about:blank`, { method: "PUT" })).json()) as Target);
+    await tab.go(path);
+    return tab;
+  };
+}
 const pathOf = (link: URL) => link.pathname + link.search;
 
 describe.skipIf(!installed)("the page", () => {
@@ -415,24 +519,166 @@ describe.skipIf(!installed)("the page", () => {
     expect(await page.wait("Not started: gh can't use GitHub.")).toContain('value="Show the poster"');
   });
 
-  test("a message leaves alone what another tab stored since", async () => {
-    const w = world({ scenario: { dispatch: ["question"], build: [{ gate: "g" }] } });
+  test("keeps the text of each tab apart, whichever sends first", async () => {
+    const w = world({ scenario: { dispatch: ["question", "question"], build: [{ gate: "g" }] } });
     await w.feature();
-    const clone = copyOf(w, { packages: true });
-    // Stands for the other tab: like there, this page isn't told.
-    const stores = `addEventListener("keydown", (e) => e.key === "End" && localStorage.setItem("draft:feat", '{"text":"from the other tab"}'));`;
-    const index = join(clone, "app", "page", "index.tsx");
-    write(clone, { "app/page/index.tsx": readFileSync(index, "utf8") + stores });
-    const { link, port } = await app(w, clone);
-    const page = browse(w, port);
-    await page.open(pathOf(link));
-    await page.open("/threads/feat");
-    await page.wait("Type your answer");
-    await page.type(/textbox "Type your answer"/, "No, keep them");
-    await page.press("End");
-    await page.press("Enter");
-    expect(await page.wait("Will do: the new way")).not.toContain("from the other tab");
-    expect(await page.open("/threads/feat")).toContain('value="from the other tab"');
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    let held = Promise.withResolvers<void>();
+    held.resolve();
+    const slow = between(port, async (pass) => {
+      await held.promise;
+      return pass();
+    });
+    const open = await tabs(w, slow);
+    const one = await open(pathOf(link));
+    await one.wait("feat");
+    const two = await open("/threads/feat");
+    await one.go("/threads/feat");
+
+    await two.type(ANSWER, "Wish of tab two");
+    await one.type(ANSWER, "Wish of tab one");
+    await one.click(".composer button");
+    await one.wait("Will do: the new way");
+    await two.reload();
+    expect(await two.value(ANSWER)).toBe("Wish of tab two");
+    await one.type(ANSWER, "Another of tab one");
+    await two.click(".composer button"); // the question was answered meanwhile
+    await two.click(".foot .notice button");
+    await two.wait("Wish of tab two");
+    await one.reload();
+    expect(await one.value(ANSWER)).toBe("Another of tab one");
+
+    const path = await one.run<string>(`document.querySelector(".side a.act").pathname`);
+    await Promise.all([one.go(path), two.go(path)]);
+    await two.type(WANT, "Request of tab two");
+    await one.type(WANT, "Request of tab one");
+    held = Promise.withResolvers();
+    write(w.scenario, { "gh-auth": "The token is invalid." });
+    await one.click(START);
+    await one.wait("Starting");
+    // Another tab that opens the screen meanwhile takes nothing over.
+    const three = await open(path);
+    expect(await three.value(WANT)).toBe("");
+    held.resolve();
+    await one.wait("Not started: gh can't use GitHub.");
+    await Promise.all([one, two, three].map((tab) => tab.reload()));
+    expect(await one.value(WANT)).toBe("Request of tab one");
+    expect(await two.value(WANT)).toBe("Request of tab two");
+    expect(await three.value(WANT)).toBe("");
+
+    // While another one is typed it waits, and comes back as soon as the field is empty.
+    held = Promise.withResolvers();
+    await one.click(START);
+    await one.wait("Starting");
+    await one.click(".side .tree a.row");
+    await one.click(".side a.act");
+    await one.type(WANT, "Hide the scores");
+    held.resolve();
+    await one.wait("It comes back here after this one.");
+    await one.type(WANT, "");
+    expect(await one.value(WANT)).toBe("Request of tab one");
+    expect(await one.text()).not.toContain("It comes back here");
+
+    rmSync(join(w.scenario, "gh-auth"));
+    await one.click(START);
+    await one.wait("Delete the old scores too?");
+    await two.reload();
+    expect(await two.value(WANT)).toBe("Request of tab two");
+  });
+
+  test("sends and starts once from a tab and its copy, also when the page is reloaded meanwhile", async () => {
+    const w = world({ scenario: { dispatch: ["question", "question"], build: [{ gate: "g" }] } });
+    await w.feature();
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    let held = Promise.withResolvers<void>();
+    held.resolve();
+    const slow = between(port, async (pass) => {
+      await held.promise;
+      return pass();
+    });
+    const open = await tabs(w, slow);
+    const one = await open(pathOf(link));
+    await one.wait("feat");
+    await one.go("/threads/feat");
+    await one.type(ANSWER, "No, keep them");
+    const copy = await one.copy();
+    expect(await copy.value(ANSWER)).toBe("No, keep them");
+    await Promise.all([one, copy].map((tab) => tab.click(".composer button")));
+    for (const tab of [one, copy]) await tab.wait("Will do: the new way");
+    expect(w.state().messages.map((m: any) => m.words)).toEqual(["No, keep them"]);
+
+    const path = await one.run<string>(`document.querySelector(".side a.act").pathname`);
+    await one.go(path);
+    await one.type(WANT, "Sort films by rating");
+    const before = await one.copy();
+    held = Promise.withResolvers();
+    await one.click(START);
+    await one.wait("Starting");
+    const during = await one.copy();
+    await one.reload();
+    for (const tab of [one, during]) {
+      expect(await tab.value(WANT)).toBe("Sort films by rating");
+      expect(await tab.text()).toMatch(/this may have started\. Starting it again makes no second one\./);
+      expect(await tab.text()).not.toContain("Not started");
+    }
+    held.resolve();
+    for (const tab of [one, during, before]) {
+      await tab.click(START);
+      await tab.wait("Delete the old scores too?");
+    }
+    expect(readdirSync(join(w.home, "features")).sort()).toEqual(["feat", "sort-films-by-rating"]);
+  });
+
+  test("says that the thread to build on has ended, and never starts the request twice for it", async () => {
+    const w = world({ scenario: { dispatch: ["question", "question", "question"] } });
+    await w.feature();
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    let lost = 0;
+    const lossy = between(port, async (pass) => {
+      const answer = await pass();
+      return answer.ok && !lost++ ? new Response("gone", { status: 502 }) : answer;
+    });
+    const tab = await (await tabs(w, lossy))(pathOf(link));
+    const buildOn = (name: string) =>
+      tab.run(`(() => {
+        const list = document.querySelector("select");
+        list.value = "${name}";
+        list.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`);
+    await tab.wait("feat");
+    await tab.click(".side a.act");
+    await tab.type(WANT, "Sort films by rating");
+    await buildOn("feat");
+    await tab.click(START);
+    await tab.wait("Not started: no connection.");
+    await w.cli(["cancel", "feat"]);
+    await tab.wait("This builds on feat, which has ended.");
+    expect(await tab.value("select")).toBe("feat");
+    await tab.click(START);
+    await tab.wait("Delete the old scores too?");
+    expect(readdirSync(join(w.home, "features")).sort()).toEqual(["feat", "sort-films-by-rating"]);
+
+    // Another one is refused, until the user lets go of the ended thread.
+    const thread = await tab.run<string>("location.pathname");
+    await tab.type(ANSWER, "x".repeat(6000));
+    await tab.click(".side a.act");
+    await tab.type(WANT, "Show the poster");
+    await buildOn("sort-films-by-rating");
+    await w.cli(["cancel", "sort-films-by-rating"]);
+    await tab.wait("This builds on sort-films-by-rating, which has ended.");
+    await tab.click(START);
+    await tab.wait("Not started: the thread it builds on can't be used.");
+    await tab.click(".foot .notice button");
+    expect(await tab.text()).not.toMatch(/which has ended|can't be used/);
+    expect(await tab.value("select")).toBe("");
+    await tab.type(WANT, "");
+
+    // The unsent text of a thread that has ended goes along with the button in the sidebar too.
+    await tab.go(thread);
+    await tab.wait("Not sent: this thread has ended. New request takes it along.");
+    expect(await tab.text()).toContain("Only the beginning is shown. All of it is kept.");
+    await tab.click(".side a.act");
+    expect(await tab.value(WANT)).toBe("x".repeat(6000));
   });
 
   test("says why a message or start was refused, with a way on", async () => {

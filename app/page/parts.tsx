@@ -193,9 +193,8 @@ export function Composer(props: { label: string; text: string; onType: (text: st
   );
 }
 
-type RequestLink = { project: string; kind: "primary" | "secondary" | "small"; onClick?: () => void };
-export const NewRequest = ({ project, kind, onClick }: RequestLink) => (
-  <a className={`btn btn-${kind === "small" ? "secondary btn-s" : kind}`} href={newPath(project)} onClick={onClick}>
+export const NewRequest = ({ project, kind }: { project: string; kind: "primary" | "secondary" | "small" }) => (
+  <a className={`btn btn-${kind === "small" ? "secondary btn-s" : kind}`} href={newPath(project)}>
     <Icon name="plus" />
     New request
   </a>

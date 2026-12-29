@@ -5,16 +5,17 @@ import { isChanged, take, threadNow } from "./live.ts";
 
 /**
  * `offline`: no answer came. Whether the server did it is not known, so the same is sent again with the same `id`.
- * `too_long` and `logged_out` are the page's own: the server's code is the same for other reasons.
+ * `unknown`: the page was reloaded before the answer came. `too_long` and `logged_out` are the page's own too: the
+ * server's code is the same for other reasons.
  */
-export type Failure = { code: ErrorCode | "offline" | "too_long" | "logged_out"; message: string };
+export type Failure = { code: ErrorCode | "offline" | "unknown" | "too_long" | "logged_out"; message: string };
 export type Answer = { isDone: true; name: string; note?: string } | { isDone: false; why: Failure };
 
-const isRefusal = shape<ApiError>({
-  error: shape({
-    code: oneOf(["invalid", "not_found", "name_taken", "not_allowed", "project_problem", "failed"]),
-    message: isText,
-  }),
+const CODES = ["invalid", "not_found", "name_taken", "not_allowed", "project_problem", "failed"] as const;
+const isRefusal = shape<ApiError>({ error: shape({ code: oneOf(CODES), message: isText }) });
+export const isFailure = shape<Failure>({
+  code: oneOf([...CODES, "offline", "unknown", "too_long", "logged_out"]),
+  message: isText,
 });
 
 function whyRefused(status: number, answer: unknown): Failure {
@@ -68,6 +69,8 @@ const NOT_ALLOWED: Record<Asked, string> = {
 
 /** What did not happen, and why. */
 export function wordsFor(asked: Asked, { code, message }: Failure): string {
+  if (code === "unknown")
+    return "The page was reloaded before the answer came, so this may have started. Starting it again makes no second one.";
   const why = () => {
     switch (code) {
       case "offline":
@@ -75,7 +78,7 @@ export function wordsFor(asked: Asked, { code, message }: Failure): string {
       case "too_long":
         return "it is too long. Make it shorter.";
       case "logged_out":
-        return "this browser is not logged in. Open the page again with: lazyass app";
+        return "this browser is not logged in. Open the page again with: lazyass app. Then try again here.";
       case "invalid":
         return "it can't be read. Try it in other words.";
       case "not_found":
