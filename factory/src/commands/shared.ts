@@ -2,7 +2,6 @@
 import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { gitTry } from "../git.ts";
 import { REPO, ROOT } from "../paths.ts";
 import { places } from "../run/queue.ts";
 import { LEVELS, messageOf, RECIPES } from "../state.ts";
@@ -19,17 +18,14 @@ lazyass map [--project <name|path>]
 lazyass map check [--project <name|path>] [file.md ...]
 lazyass install`;
 
-export async function projectRoot(arg: string | undefined): Promise<string> {
-  let dir = process.cwd();
-  if (arg) {
-    const sibling = join(dirname(REPO), arg);
-    dir = !/[\\/]|^\./.test(arg) && existsSync(sibling) ? sibling : resolve(arg);
-    if (!existsSync(dir) || !statSync(dir).isDirectory())
-      throw new Error(`No project "${arg}": not a folder, and not next to lazyass.`);
-  }
-  const r = await gitTry(dir, ["rev-parse", "--show-toplevel"]);
-  if (r.code !== 0) throw new Error(`${dir} is not in a git repository. Name the project with --project.`);
-  return resolve(r.out.trim());
+/** The folder that `--project` names, or the current one. */
+export function projectFolder(arg: string | undefined): string {
+  if (!arg) return process.cwd();
+  const sibling = join(dirname(REPO), arg);
+  const dir = !/[\\/]|^\./.test(arg) && existsSync(sibling) ? sibling : resolve(arg);
+  if (!existsSync(dir) || !statSync(dir).isDirectory())
+    throw new Error(`No project "${arg}": not a folder, and not next to lazyass.`);
+  return dir;
 }
 
 /** The user's words from the arguments, or stdin with `-`. */

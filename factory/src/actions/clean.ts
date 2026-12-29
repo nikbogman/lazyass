@@ -1,0 +1,124 @@
+// Removing the worktrees and branches of features whose pull request is merged.
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { branchOf, git, gitTry, uncommitted } from "../git.ts";
+import { pullRequest } from "../run/pull-request.ts";
+import { home, isWhole, load, lock, messageOf, type State, update, worktreeDir } from "../state.ts";
+import { revive } from "./shared.ts";
+import { removeWorktree } from "./worktree.ts";
+
+export type Cleaned = { name: string } &
+  /** `keptBranch`: its branch, if that could not be deleted. */
+  (
+    | { kind: "cleaned"; keptBranch?: string }
+    | { kind: "skipped"; why: string }
+    /** A program has the worktree open. Cleaning again finishes it. */
+    | { kind: "not_finished"; why: string; worktree: string }
+  );
+
+/** Whether a copied file is no longer the same as the project's own. */
+function edited(copy: string, original: string): boolean {
+  if (!existsSync(copy)) return false;
+  return !existsSync(original) || !readFileSync(copy).equals(readFileSync(original));
+}
+
+/** Why removing the worktree and the branch would lose work, if it would. */
+async function unsaved(s: State, merged: string): Promise<string | undefined> {
+  const wt = worktreeDir(s.name);
+  const tips = [
+    (await gitTry(s.project, ["rev-parse", "-q", "--verify", `refs/heads/${branchOf(s.name)}`])).out.trim(),
+  ];
+  if (isWhole(s.name)) {
+    const files = await uncommitted(s);
+    for (const p of s.copied) if (edited(join(wt, p), join(s.project, p))) files.push(p);
+    if (files.length)
+      return `uncommitted files in ${wt}: ${files.slice(0, 3).join(", ")}${files.length > 3 ? ", ..." : ""}`;
+    tips.push((await git(wt, ["rev-parse", "HEAD"])).trim()); // not on the branch, if the user checked out something else
+  }
+  for (const tip of new Set(tips)) {
+    if (!tip || tip === merged) continue;
+    // The pull request may have got commits elsewhere, such as GitHub's "Update branch".
+    if ((await gitTry(s.project, ["cat-file", "-e", `${merged}^{commit}`])).code !== 0)
+      await gitTry(s.project, ["fetch", "--quiet", "origin", merged]);
+    if ((await gitTry(s.project, ["merge-base", "--is-ancestor", tip, merged])).code !== 0)
+      return `branch ${branchOf(s.name)} has commits that are not in the merged pull request`;
+  }
+}
+
+/** What removing a folder frees. A file with other hard links, as `bun install` makes them, frees nothing. */
+function bytesIn(dir: string): number {
+  let sum = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) sum += bytesIn(path);
+    else {
+      const { size, nlink } = lstatSync(path);
+      if (nlink === 1) sum += size;
+    }
+  }
+  return sum;
+}
+
+/** Returns nothing for a feature that has nothing to clean. */
+async function cleanOne(name: string): Promise<{ outcome: Cleaned; freed: number } | undefined> {
+  const eligible = () => {
+    const s = load(name);
+    if (!s?.prUrl || !(s.status === "done" || s.status === "stuck") || !existsSync(worktreeDir(name))) return;
+    return { s, prUrl: s.prUrl };
+  };
+  if (!eligible()) return;
+  const skipped = (why: string) => ({ outcome: { name, kind: "skipped" as const, why: `${why}.` }, freed: 0 });
+  const held = lock(name, 1000);
+  if (!held) return skipped("it is running");
+  try {
+    const found = eligible();
+    if (!found) return;
+    const { s, prUrl } = found;
+    const pr = await pullRequest(s.project, prUrl);
+    if (pr.state === "OPEN") return skipped("its pull request is still open");
+    if (pr.state !== "MERGED")
+      return skipped(`its pull request was closed without merging. To remove it: lazyass cancel ${name}`);
+    const why = await unsaved(s, pr.head);
+    if (why) return skipped(why);
+    // Merged is delivered. And a stuck feature could be run again, which needs the worktree.
+    if (s.status === "stuck") update(s, { status: "done", prUrl });
+    let freed = 0;
+    try {
+      freed = bytesIn(worktreeDir(name));
+    } catch {
+      // only for the total
+    }
+    try {
+      await removeWorktree(s);
+    } catch (e) {
+      return { outcome: { name, kind: "not_finished", why: messageOf(e), worktree: worktreeDir(name) }, freed: 0 };
+    }
+    const branch = branchOf(name);
+    const kept =
+      (await gitTry(s.project, ["rev-parse", "-q", "--verify", `refs/heads/${branch}`])).code === 0 &&
+      (await gitTry(s.project, ["branch", "-D", branch])).code !== 0;
+    return { outcome: { name, kind: "cleaned", keptBranch: kept ? branch : undefined }, freed };
+  } finally {
+    held.close();
+  }
+}
+
+/** The outcome of every feature that had something to clean, and the bytes this freed. */
+export async function clean(): Promise<{ outcomes: Cleaned[]; freed: number }> {
+  revive();
+  const dir = join(home(), "features");
+  const outcomes: Cleaned[] = [];
+  let freed = 0;
+  for (const name of existsSync(dir) ? readdirSync(dir).sort() : []) {
+    try {
+      const done = await cleanOne(name);
+      if (!done) continue;
+      outcomes.push(done.outcome);
+      freed += done.freed;
+    } catch (e) {
+      outcomes.push({ name, kind: "skipped", why: messageOf(e) });
+    }
+  }
+  return { outcomes, freed };
+}

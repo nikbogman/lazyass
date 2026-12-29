@@ -22,12 +22,19 @@ export class ActionError extends Error {
   }
 }
 
+/** Turns a plain error from lower down into a refusal. For `catch`. */
+export const refuse =
+  (code: ActionCode, before = "") =>
+  (e: unknown): never => {
+    throw new ActionError(code, before + messageOf(e), { cause: e });
+  };
+
 /** For a check lower down that refuses with a plain error, such as a wrong config.toml or a busy lock. */
-export function orRefuse<T>(check: () => T): T {
+export function orRefuse<T>(check: () => T, code: ActionCode = "failed"): T {
   try {
     return check();
   } catch (e) {
-    throw new ActionError("failed", messageOf(e), { cause: e });
+    return refuse(code)(e);
   }
 }
 

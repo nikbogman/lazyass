@@ -1,13 +1,13 @@
 // `lazyass status`.
-import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 
+import type { Overlap } from "../actions/overlap.ts";
 import { existing, revive } from "../actions/shared.ts";
+import { type Details, statusOf, statusOfAll } from "../actions/status.ts";
 import { branchOf } from "../git.ts";
-import { messageText, pauseFile, pending } from "../run/mail.ts";
-import { alive, hasScreenshots, home, load, logPath, screenshotDir, type State, step, worktreeDir } from "../state.ts";
-import { type Overlap, overlaps } from "./overlap.ts";
+import { pauseFile } from "../run/mail.ts";
+import { alive, hasScreenshots, logPath, screenshotDir, type State, step, worktreeDir } from "../state.ts";
 import { queuedText, reviveApart } from "./shared.ts";
 import { usage } from "./usage.ts";
 
@@ -25,18 +25,6 @@ export function summary(s: State): string {
   return `[${s.name}] running: ${step(s)}`;
 }
 
-/** Every feature, by name. One whose state can't be read has none. */
-function features(): { name: string; s?: State; damaged?: boolean }[] {
-  const dir = join(home(), "features");
-  return (existsSync(dir) ? readdirSync(dir).sort() : []).map((name) => {
-    try {
-      return { name, s: load(name) };
-    } catch {
-      return { name, damaged: true };
-    }
-  });
-}
-
 /** The warning about one other feature. The one to leave paused is one that already is. */
 function warning(s: State, { other, files }: Overlap): string {
   const paused = [other, s].find((f) => f.status === "paused");
@@ -46,12 +34,12 @@ function warning(s: State, { other, files }: Overlap): string {
   return `Overlap: [${other.name}] also touches ${files.join(", ")}. Run one after the other: ${advice}`;
 }
 
-const details = (s: State, others: Overlap[]) =>
+const details = ({ state: s, overlaps: others, pending, runs }: Details) =>
   [
     summary(s),
     ...others.map((o) => warning(s, o)),
     s.status === "stuck" && s.reason,
-    ...pending(s).map((id) => `Message not handled yet: ${messageText(s.name, id)}`),
+    ...pending.map((m) => `Message not handled yet: ${m.words}`),
     s.why && `Recipe: ${s.why}`,
     s.config.level && `Level: ${s.config.level}`,
     s.from && `Builds on: ${s.from}`,
@@ -59,7 +47,7 @@ const details = (s: State, others: Overlap[]) =>
     s.status === "done" &&
       s.mapDrift &&
       `Map: ${s.mapDrift} screen${s.mapDrift > 1 ? "s" : ""} changed since the map last described ${s.mapDrift > 1 ? "them" : "it"}. After merging, see which: lazyass map --project "${s.project}"`,
-    usage(s.name),
+    usage(runs),
     `Project: ${s.project}`,
     (s.status !== "done" || existsSync(worktreeDir(s.name))) && `Branch: ${branchOf(s.name)}`, // `clean` removes both
     existsSync(worktreeDir(s.name)) && `Worktree: ${worktreeDir(s.name)}`,
@@ -80,20 +68,14 @@ export async function status(args: string[]) {
       await Bun.sleep(500);
       s = existing(name);
     }
-    // The run may have finished between reading the state and probing the lock.
-    s = existing(name);
-    const all = features().flatMap((f) => (f.s && f.name !== name ? [f.s] : []));
-    const found = await overlaps([s, ...all.filter((o) => o.project === s.project)]);
-    return console.log(details(s, found.get(s.name) ?? []));
+    // Reads the state again: the run may have finished between reading it and probing the lock.
+    return console.log(details(await statusOf({ name })));
   }
   if (values.wait) throw new Error("--wait needs a feature name.");
-  const all = features();
-  const found = await overlaps(all.flatMap((f) => f.s ?? []));
-  const lines = all.flatMap(({ name: n, s, damaged }) => {
-    if (damaged) return `[${n}] can't be read: ${join(home(), "features", n, "state.json")}`;
-    if (!s) return [];
-    const others = found.get(s.name)?.map((o) => o.other.name);
-    return summary(s) + (others ? ` (overlaps with ${others.join(", ")})` : "");
+  const lines = (await statusOfAll()).map((f) => {
+    if (f.kind === "damaged") return `[${f.name}] can't be read: ${f.file}`;
+    const others = f.overlaps.map((o) => o.other.name);
+    return summary(f.state) + (others.length ? ` (overlaps with ${others.join(", ")})` : "");
   });
   console.log(lines.join("\n") || "No features yet.");
 }

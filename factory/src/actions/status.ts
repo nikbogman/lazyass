@@ -1,0 +1,56 @@
+// Reading how features stand. This changes nothing and starts nothing: a caller that can be the parent of a run
+// calls `revive` first.
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+import { messageText, pending } from "../run/mail.ts";
+import { featureDir, home, load, type State } from "../state.ts";
+import { type Overlap, overlaps } from "./overlap.ts";
+import { existing } from "./shared.ts";
+import { type AgentRun, agentRuns } from "./usage.ts";
+
+export type Listed =
+  | { kind: "feature"; state: State; overlaps: Overlap[] }
+  /** Its state file can't be read. */
+  | { kind: "damaged"; name: string; file: string };
+
+export type Details = {
+  state: State;
+  overlaps: Overlap[];
+  /** The messages not handled yet, oldest first. */
+  pending: { id: string; words: string }[];
+  runs: AgentRun[];
+};
+
+/** Every feature, by name. A folder without a state is a start that has not finished. */
+function features(): ({ kind: "feature"; state: State } | Extract<Listed, { kind: "damaged" }>)[] {
+  const dir = join(home(), "features");
+  return (existsSync(dir) ? readdirSync(dir).sort() : []).flatMap((name) => {
+    try {
+      const state = load(name);
+      return state ? { kind: "feature" as const, state } : [];
+    } catch {
+      return { kind: "damaged" as const, name, file: join(featureDir(name), "state.json") };
+    }
+  });
+}
+
+const statesOf = (all: ReturnType<typeof features>) => all.flatMap((f) => (f.kind === "feature" ? f.state : []));
+
+export async function statusOfAll(): Promise<Listed[]> {
+  const all = features();
+  const found = await overlaps(statesOf(all));
+  return all.map((f) => (f.kind === "feature" ? { ...f, overlaps: found.get(f.state.name) ?? [] } : f));
+}
+
+export async function statusOf(o: { name: string }): Promise<Details> {
+  const state = existing(o.name);
+  const others = statesOf(features()).filter((s) => s.name !== state.name && s.project === state.project);
+  const found = await overlaps([state, ...others]);
+  return {
+    state,
+    overlaps: found.get(state.name) ?? [],
+    pending: pending(state).map((id) => ({ id, words: messageText(state.name, id) })),
+    runs: agentRuns(state.name),
+  };
+}

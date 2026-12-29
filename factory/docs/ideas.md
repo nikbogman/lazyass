@@ -2,32 +2,6 @@
 
 **Nothing on this page is built.** What exists is in [spec.md](spec.md).
 
-## Good first contribution
-
-### Requests in any language
-
-`lazyass start` without `--name` fails when the request has no Latin letters or digits:
-
-```
-$ lazyass start "добави сортиране"
-Invalid feature name "": use a-z, 0-9 and "-", up to 50 characters.
-```
-
-**Why:** `start` makes the name from the request by keeping only `a-z` and `0-9`. Here nothing is left. Today's way around it is `--name add-sorting`.
-
-**Wanted:**
-
-- If nothing is left, the name comes from the date and time, such as `request-20260131-154210`.
-- The request keeps the user's exact words.
-- A request with some Latin letters gets its name as before.
-- A wrong `--name`, also an empty one, is still refused.
-
-**Where:** the function `start` in [factory/src/commands/start.ts](../src/commands/start.ts), where `checkName` gets `values.name ?? request...`. The name must match `NAME` in [shared.ts](../src/commands/shared.ts), because it becomes a folder and a branch.
-
-**Test:** in [factory/test/cli.test.ts](../test/cli.test.ts), in `describe.concurrent("start", ...)`. The first test there, which "makes a name", is a good example. Start with a Cyrillic request and no `--name`, read the name from the output (`[<name>] started in ...`), and check that `w.state(name).request` is the original text.
-
-From `factory/`, run `bun install` once, then `bun test test/cli.test.ts` and `bun run check`. The rules for the code are in [AGENTS.md](../AGENTS.md).
-
 ## Recipes
 
 - **design:** a Designer makes 2 or 3 mockups, the user picks one, then Builder and Reviewer in a loop, with a visual checklist at phone and desktop widths.
