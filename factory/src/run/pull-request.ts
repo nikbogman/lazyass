@@ -1,4 +1,5 @@
 // What GitHub says about a feature's pull request.
+import { isTable, isText } from "../guards.ts";
 import { exec } from "../process.ts";
 import { ActionError } from "../state.ts";
 
@@ -50,4 +51,12 @@ export async function mergedInto(cwd: string, url: string): Promise<{ into: stri
     }
   }
   throw failed("gh pr view gave no base branch and merge commit");
+}
+
+/** When a merged pull request was merged, in milliseconds. */
+export async function mergedAt(cwd: string, url: string): Promise<number> {
+  const pr = await view(cwd, url, "mergedAt");
+  const time = isTable(pr) && isText(pr.mergedAt) ? Date.parse(pr.mergedAt) : NaN;
+  if (Number.isNaN(time)) throw failed("gh pr view gave no time of the merge");
+  return time;
 }

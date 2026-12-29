@@ -69,11 +69,21 @@ export type Thread = {
   /** `costUsd` is at API prices, if it is known. */
   runs: { agent: string; step: string; model: string; ms: number; costUsd?: number; ok: boolean }[];
   prUrl?: string;
+  /** What GitHub said last about it. Missing until it was asked, which happens once the thread is done or stuck. */
+  pullRequest?: "open" | "merged" | "closed";
+  /** When it was merged. */
+  mergedAt?: number;
   updatedAt: number;
 };
 
 /** `GET /v1/threads` */
 export type Threads = { threads: Thread[] };
+
+/**
+ * `GET /v1/events`: server-sent events, by name. `threads` comes first and after each reconnect, and replaces all that
+ * was known. Then comes each `thread` that is new or changed, and each one `removed`, also when it can't be read.
+ */
+export type LiveEvents = { threads: Threads; thread: Thread; removed: { name: string } };
 
 /** `GET /v1/info` */
 export type Info = {

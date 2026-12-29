@@ -63,8 +63,8 @@ export function resume(o: { name: string }): Resumed {
   revive();
   const mail = mailLock(name);
   try {
+    if (!canRestart(existing(name))) relaunch(name); // else `restart` launches it, below
     const s = existing(name);
-    relaunch(name);
     if (s.status === "queued") return { kind: "already_queued" };
     const ended = canRestart(s);
     if (ended) rmSync(pauseFile(name), { force: true }); // it was for the run that ended

@@ -1,5 +1,6 @@
 // What the API reads. It changes nothing and starts nothing.
 import { version } from "../../package.json";
+import type { overlaps } from "../actions/overlap.ts";
 import { projectNames, projects } from "../actions/projects.ts";
 import { ActionError, existing } from "../actions/shared.ts";
 import { detailsOf, statusOf, statusOfAll } from "../actions/status.ts";
@@ -11,17 +12,19 @@ import type { Info, Projects, Thread, Threads } from "./types.ts";
 
 /** Reports each problem once: the page asks for the same lists again and again. */
 const told = new Map<string, string>();
-function tell(what: string, e: unknown) {
+export function tell(what: string, e: unknown) {
   if (told.get(what) === messageOf(e)) return;
   told.set(what, messageOf(e));
   report(`${what}: ${messageOf(e)}`);
 }
 
 /** Every thread that can be shown, and the names of the others: one of those must not take the list with it. */
-export async function all(): Promise<Threads & Pick<Info, "damaged">> {
+export async function all(
+  o: { names?: Awaited<ReturnType<typeof projectNames>>; findOverlaps?: typeof overlaps } = {},
+): Promise<Threads & Pick<Info, "damaged">> {
   const threads: Thread[] = [];
   const damaged: string[] = [];
-  const [listed, projectOf] = await Promise.all([statusOfAll(), projectNames()]);
+  const [listed, projectOf] = await Promise.all([statusOfAll(o.findOverlaps), o.names ?? projectNames()]);
   for (const f of listed) {
     try {
       if (f.kind === "damaged") throw new Error(`${f.file} can't be read.`);

@@ -12,12 +12,16 @@ const STATUS: Record<ActionCode, number> = {
   failed: 500,
 };
 
-/** The only way out for text: all of it is masked, JSON by each string in it. */
-export function send(body: string | object, init?: ResponseInit): Response {
+/** JSON with each string in it masked. */
+export function jsonOf(body: object): string {
   const mask = maskWorktrees();
-  if (typeof body === "string") return new Response(mask(body), init);
-  const json = JSON.stringify(body, (_, value: unknown) => (typeof value === "string" ? mask(value) : value));
-  return new Response(json, { ...init, headers: { "Content-Type": "application/json; charset=utf-8" } });
+  return JSON.stringify(body, (_, value: unknown) => (typeof value === "string" ? mask(value) : value));
+}
+
+/** The way out for text, except for live updates, which use `jsonOf` too: all of it is masked. */
+export function send(body: string | object, init?: ResponseInit): Response {
+  if (typeof body === "string") return new Response(maskWorktrees()(body), init);
+  return new Response(jsonOf(body), { ...init, headers: { "Content-Type": "application/json; charset=utf-8" } });
 }
 
 export const refusal = (code: ActionCode, message: string, status = STATUS[code]) =>
