@@ -1,5 +1,16 @@
 import { afterAll, afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { maskWorktrees } from "../src/api/mask.ts";
@@ -49,6 +60,8 @@ console.log(JSON.stringify({ url, key }));`;
     return JSON.parse(text) as T;
   };
   const server = {
+    url,
+    key,
     get,
     send,
     post,
@@ -66,6 +79,7 @@ console.log(JSON.stringify({ url, key }));`;
     errors: () => readFileSync(errors, "utf8"),
     stop: async () => {
       await killTree(p.pid);
+      p.kill("SIGKILL"); // if taskkill could not
       await p.exited;
     },
   };
@@ -126,6 +140,14 @@ test("the command and HTTP on one thread", async () => {
   expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith("[feat] done");
   expect((await api.thread()).messages.map((m) => m.reply)).toEqual(["Will do: the new way", "Will do: the new way"]);
 
+  // With a wrong config.toml, which an update only needs if there is something to do.
+  write(w.home, { "config.toml": "featurs = 5" });
+  write(w.scenario, {
+    "pr.json": JSON.stringify({ state: "OPEN", headRefOid: sh(w.origin, "git", "rev-parse", "lazyass/feat") }),
+  });
+  expect(await w.cli(["update", "feat"])).toEqual({ code: 0, out: "[feat] main has not moved.", err: "" });
+  write(w.home, { "config.toml": "" });
+
   // Main moves on, and the pull request is merged in the end.
   const pr = (state: string) =>
     write(w.scenario, {
@@ -181,33 +203,177 @@ test("a start and a message sent twice count once", async () => {
   ]);
 });
 
-test("what was saved by a server that was killed right then goes on when it is sent again", async () => {
+/** A thread that waits for an answer, and what it takes to make it look like a killed action left it. */
+async function waiting() {
   const w = world({ scenario: { dispatch: ["question"] } });
   const api = await serve(w);
   const request = { id: uuid(), project: await api.project(), request: "add it", name: "feat" };
   await api.post("/v1/threads", request);
   await api.reaches("waiting");
-  const file = join("features", "feat", "state.json");
-  // Saved, but never launched.
-  write(w.home, {
-    [file]: JSON.stringify({ ...w.state(), status: "running", pid: undefined, spawnedAt: 0, question: undefined }),
-  });
-  expect((await api.thread()).status).toBe("stopped");
-  await api.post("/v1/threads", request);
-  await api.reaches("done");
-
-  // The message is there, but the thread still waits.
-  const asking = world({ scenario: { dispatch: ["question"] } });
-  const other = await serve(asking);
-  await other.post("/v1/threads", { ...request, project: await other.project() });
-  await other.reaches("waiting");
   const message = { id: uuid(), text: "keep them" };
-  write(asking.home, {
-    [`features/feat/messages/${String(Date.now()).padStart(15, "0")}-${message.id}`]: message.text,
+  const mail = `features/feat/messages/${String(Date.now()).padStart(15, "0")}-${message.id}`;
+  return {
+    w,
+    api,
+    request,
+    message,
+    leaveMessage: () => write(w.home, { [mail]: message.text }),
+    /** Saved as running, with nothing launched. `alive` gives a new run 30 seconds to come up. */
+    saveRunning: (spawnedAt: number, more = {}) => {
+      const state = { ...w.state(), status: "running", pid: undefined, spawnedAt, ...more };
+      write(w.home, { "features/feat/state.json": JSON.stringify(state) });
+    },
+  };
+}
+
+for (const [when, spawnedAt] of [
+  ["at once", () => Date.now()],
+  ["much later", () => 0],
+] as const)
+  test(`a start that was killed before it launched the run goes on when it is sent again ${when}`, async () => {
+    const { api, request, saveRunning } = await waiting();
+    saveRunning(spawnedAt(), { question: undefined });
+    expect((await api.post("/v1/threads", request)).thread.status).toBe("running");
+    await until(async () => (await api.thread()).status === "done", 25_000);
   });
-  await other.post("/v1/threads/feat/messages", message);
-  await other.reaches("done");
-  expect((await other.thread()).messages).toHaveLength(1);
+
+test("a message that was killed before it launched the run goes on when it is sent again at once", async () => {
+  const { api, message, leaveMessage, saveRunning } = await waiting();
+  leaveMessage();
+  saveRunning(Date.now());
+  expect((await api.post("/v1/threads/feat/messages", message)).thread.status).toBe("running");
+  await until(async () => (await api.thread()).status === "done", 25_000);
+  expect((await api.thread()).messages).toHaveLength(1);
+});
+
+test("a message that was left, while the thread still waits, is handled when it is sent again", async () => {
+  const { api, message, leaveMessage } = await waiting();
+  leaveMessage();
+  await api.post("/v1/threads/feat/messages", message);
+  await api.reaches("done");
+  expect((await api.thread()).messages).toHaveLength(1);
+});
+
+test("a run that is only slow to come up is not launched twice", async () => {
+  const { w, api, request, saveRunning } = await waiting();
+  const now = Date.now();
+  saveRunning(now, { question: undefined });
+  write(w.home, { "features/feat/launched": `${now} ${process.pid}` }); // this test stands for its process
+  expect((await api.post("/v1/threads", request)).thread.status).toBe("running");
+  await Bun.sleep(3000);
+  expect(w.state().pid).toBeUndefined();
+  expect(w.calls()).toHaveLength(1);
+});
+
+test("an id stands for one request", async () => {
+  const w = world({ scenario: { build: [gated] } });
+  const api = await serve(w);
+  const request = { id: uuid(), project: await api.project(), request: "add it", name: "feat" };
+  await api.post("/v1/threads", request);
+  for (const other of [{ request: "remove it" }, { name: "other" }, { level: "max" }])
+    expect(await api.refused("/v1/threads", { ...request, ...other })).toEqual([409, "not_allowed"]);
+  const message = { id: uuid(), text: "make it blue" };
+  await api.post("/v1/threads/feat/messages", message);
+  expect(await api.refused("/v1/threads/feat/messages", { ...message, text: "make it red" })).toEqual([
+    409,
+    "not_allowed",
+  ]);
+  expect(await api.names()).toEqual(["feat"]);
+  expect((await api.thread()).messages.map((m) => m.text)).toEqual(["make it blue"]);
+});
+
+test("a refusal says what to do, and nothing that came from outside", async () => {
+  const w = world();
+  const second = join(w.root, "second");
+  sh(w.root, "git", "clone", "-q", w.origin, second);
+  sh(second, "git", "remote", "set-url", "origin", "https://github.com/somebody/second");
+  await w.feature();
+  const api = await serve(w);
+  const own = sh(w.project, "git", "remote", "get-url", "origin");
+  const texts: string[] = [];
+  const says = async (path: string, body: object, message: string, method = "POST") => {
+    const text = await (await api.send(method, path, JSON.stringify(body))).text();
+    texts.push(text);
+    expect((JSON.parse(text) as ApiError).error.message).toBe(message);
+  };
+  const details = "The details are where the server was started.";
+  const start = async (message: string, more = {}, project = "project") =>
+    says(
+      "/v1/threads",
+      { id: uuid(), project: await api.project(project), request: "x", name: "new", ...more },
+      message,
+    );
+
+  const hook = join(w.project, ".git", "hooks", "post-checkout");
+  write(w.project, { ".git/hooks/post-checkout": "#!/bin/sh\necho 'HOOK SAYS: hunter2' >&2\nexit 1\n" });
+  chmodSync(hook, 0o755);
+  await start(`[new] not started: git could not make its worktree. A git hook or a full disk can be why. ${details}`);
+  rmSync(hook);
+  expect(api.errors()).toContain("HOOK SAYS: hunter2"); // the user can find it there
+
+  // A password with a slash in it: git doesn't recognize it as one, and quotes the whole address.
+  sh(w.project, "git", "remote", "set-url", "origin", "http://me:pass/w0rd@127.0.0.1:1/a/project.git");
+  await start(
+    `[new] not started: origin could not be fetched. Check your connection and the address of origin. ${details}`,
+  );
+  expect(api.errors()).toContain("git fetch --quiet origin failed");
+  sh(w.project, "git", "remote", "set-url", "origin", "https://me:pass#w0rd@github.com/a/project.git");
+  const { projects } = await api.get<Projects>("/v1/projects");
+  const problem = 'the address of "origin" is not a valid one. Correct it with: git remote set-url origin <url>';
+  expect(projects.find((p) => p.name === "project")?.problem).toBe(problem);
+  await start(`[new] not started: ${problem}`);
+  sh(w.project, "git", "remote", "set-url", "origin", own);
+
+  write(w.scenario, { "gh-auth": "hunter2 is not logged in" });
+  const login = "gh can't use GitHub. Check your connection, or log in with: gh auth login.";
+  await start(`[new] not started: ${login} ${details}`);
+  rmSync(join(w.scenario, "gh-auth"));
+
+  write(w.home, { "features/broken/state.json": "{hunter2" });
+  await start(`[broken] is damaged: its state can't be read. ${details}`, { from: "broken" });
+  rmSync(join(w.home, "features", "broken"), { recursive: true });
+  await start(`[new] not started: "feat" belongs to another project. ${details}`, { from: "feat" }, "second");
+
+  write(w.scenario, { "pr.json": "hunter2" });
+  const github =
+    "GitHub could not be asked about the pull request. Check your connection, or log in with: gh auth login";
+  await says("/v1/threads/feat/update", {}, `${github}. ${details}`);
+  write(w.scenario, { "pr.json": JSON.stringify({ state: "OPEN", headRefOid: "0".repeat(40) }) });
+  write(w.worktree(), { "hunter2.txt": "x" });
+  await says(
+    "/v1/threads/feat/update",
+    {},
+    `[feat] there are uncommitted files in its worktree. Commit or remove them. ${details}`,
+  );
+  write(w.scenario, { "pr.json": JSON.stringify({ state: "MERGED", headRefOid: "0".repeat(40) }) });
+  const cleaned = await api.post<Cleaned>("/v1/clean");
+  expect(cleaned.threads).toEqual([
+    { name: "feat", result: "skipped", why: "there are uncommitted files in its worktree." },
+  ]);
+
+  write(w.home, { "config.toml": "hunter2 = 5" });
+  const settings = 'config.toml: it may only have the key "features". Example: features = 5';
+  await says("/v1/settings", { threads: 3 }, `${settings}. ${details}`, "PATCH");
+  await start(`${settings}. ${details}`);
+  texts.push(JSON.stringify(await api.get<Info>("/v1/info")));
+  write(w.home, { "config.toml": "" });
+  for (const [toml, message] of [
+    ["hunter2 = 5", "lazyass.toml has a key that lazyass doesn't know. Correct it in the project."],
+    ["check = [hunter2]", "lazyass.toml is not valid TOML. Correct it in the project."],
+    [
+      'check = ["x"]\ncopy = ["../hunter2"]',
+      'lazyass.toml: "copy" must list paths inside the project, without "!" and "{}".',
+    ],
+    ["check = 3", 'lazyass.toml: "check" must be an array of non-empty strings.'],
+  ] as const) {
+    write(w.project, { "lazyass.toml": toml });
+    await start(`${message} ${details}`);
+    texts.push(JSON.stringify(await api.get<Projects>("/v1/projects")));
+  }
+
+  for (const text of texts) expect(text).not.toMatch(/hunter2|w0rd|la-test-/);
+  expect(api.errors()).toContain("hunter2 is not logged in");
+  expect(api.errors()).not.toMatch(/w0rd/);
 });
 
 test("a run survives the server, and a queued thread gets its process back", async () => {
@@ -245,6 +411,17 @@ test("a lock that somebody holds stops only the request that needs it", async ()
   await api.post("/v1/threads", { id: uuid(), project: await api.project(), request: "add it", name: "feat" });
   await w.atGate("g");
   const held = lockFile(join(w.home, "features", "feat", "mail.db"), 5000)!;
+  // A body that never ends, which must not stay open for ever.
+  let isOpen = true;
+  const { host, port } = new URL(api.url);
+  const socket = await Bun.connect({
+    hostname: "127.0.0.1",
+    port: Number(port),
+    socket: { data() {}, close: () => void (isOpen = false) },
+  });
+  const head = ["POST /v1/clean HTTP/1.1", `Host: ${host}`, `Authorization: Bearer ${api.key}`];
+  socket.write([...head, "Content-Type: application/json", "Content-Length: 50", "", "{"].join("\r\n"));
+
   let answered = false;
   const pausing = api.post("/v1/threads/feat/pause", { now: true }).finally(() => (answered = true));
   try {
@@ -257,6 +434,7 @@ test("a lock that somebody holds stops only the request that needs it", async ()
     held.close();
   }
   expect((await pausing).thread.status).toBe("paused");
+  await until(() => !isOpen, 15_000);
 });
 
 test("two clones and a worktree of one repository are one project", async () => {
@@ -328,6 +506,41 @@ test("threads at once is changed in the file, which keeps its comments", async (
   expect(await api.refused("/v1/settings", { threads: 3 }, "PATCH")).toEqual([500, "failed"]);
   expect(readFileSync(file, "utf8")).toBe("featurs = 5 # oops");
   expect(readdirSync(w.home).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+});
+
+test("a config.toml that another program has open is changed once it is free, and nothing is left behind", async () => {
+  const w = world();
+  const api = await serve(w);
+  const file = join(w.home, "config.toml");
+  write(w.home, { "config.toml": "features = 3 # mine\n" });
+  const set = async (threads: number) => (await api.send("PATCH", "/v1/settings", JSON.stringify({ threads }))).status;
+  const leftovers = () => readdirSync(w.home).filter((f) => f.endsWith(".tmp"));
+
+  const held = openSync(file, "r");
+  try {
+    const changing = set(4);
+    await until(() => leftovers().length || readFileSync(file, "utf8").includes("4"));
+    await Bun.sleep(200);
+    closeSync(held);
+    expect(await changing).toBe(200);
+  } finally {
+    try {
+      closeSync(held);
+    } catch {
+      // closed above
+    }
+  }
+  expect(readFileSync(file, "utf8")).toBe("features = 4 # mine\n");
+  // Only Windows refuses it, and then it gives up after a while.
+  const again = openSync(file, "r");
+  try {
+    expect(await set(5)).toBe(process.platform === "win32" ? 500 : 200);
+  } finally {
+    closeSync(again);
+  }
+  expect(leftovers()).toEqual([]);
+  for (let i = 0; i < 10; i++) expect(await Promise.all([set(6), set(7)])).toEqual([200, 200]);
+  expect(leftovers()).toEqual([]);
 });
 
 test("refuses what is not a request, and says nothing about what it did not expect", async () => {

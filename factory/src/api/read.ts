@@ -1,21 +1,20 @@
 // What the API reads. It changes nothing and starts nothing.
-import { join } from "node:path";
-
 import { version } from "../../package.json";
 import { projectNames, projects } from "../actions/projects.ts";
 import { ActionError, existing } from "../actions/shared.ts";
 import { detailsOf, statusOf, statusOfAll } from "../actions/status.ts";
 import { places } from "../run/queue.ts";
-import { home, LEVELS, messageOf, RECIPES, type State } from "../state.ts";
+import { LEVELS, messageOf, RECIPES, type State } from "../state.ts";
+import { report } from "./answer.ts";
 import { threadOf } from "./thread.ts";
 import type { Info, Projects, Thread, Threads } from "./types.ts";
 
-/** Why a thread can't be shown, once in the server's own output: the page asks for the list again and again. */
+/** Reports each problem once: the page asks for the same lists again and again. */
 const told = new Map<string, string>();
-function tell(name: string, e: unknown) {
-  if (told.get(name) === messageOf(e)) return;
-  told.set(name, messageOf(e));
-  console.error(`[${name}] can't be shown:`, e);
+function tell(what: string, e: unknown) {
+  if (told.get(what) === messageOf(e)) return;
+  told.set(what, messageOf(e));
+  report(`${what}: ${messageOf(e)}`);
 }
 
 /** Every thread that can be shown, and the names of the others: one of those must not take the list with it. */
@@ -30,7 +29,7 @@ export async function all(): Promise<Threads & Pick<Info, "damaged">> {
       threads.push(threadOf(detailsOf(f.state, f.overlaps), projectOf(f.state.project)));
     } catch (e) {
       damaged.push(f.name);
-      tell(f.name, e);
+      tell(`[${f.name}] can't be shown`, e);
     }
   }
   return { threads, damaged };
@@ -44,7 +43,7 @@ export async function ofThread<T>(name: string, read: (s: State) => T | Promise<
     return await read(s);
   } catch (e) {
     if (e instanceof ActionError && e.code !== "failed") throw e; // that code is for a damaged state
-    console.error(e);
+    report(e);
     throw new ActionError("failed", `[${name}] is damaged: its files can't be read.`, { cause: e });
   }
 }
@@ -55,7 +54,9 @@ export async function info(): Promise<Info> {
   try {
     return { ...base, threads: places() };
   } catch (e) {
-    return { ...base, settingsProblem: messageOf(e).replaceAll(join(home(), "config.toml"), "config.toml") };
+    if (!(e instanceof ActionError)) throw e;
+    tell("Settings", e);
+    return { ...base, settingsProblem: e.text };
   }
 }
 
@@ -67,7 +68,9 @@ export async function thread(name: string): Promise<Thread> {
 export async function allProjects(): Promise<Projects> {
   const found = await projects();
   return {
-    projects: found.map(({ id, name, problem, config }) => {
+    projects: found.map(({ id, name, problem: found, config }) => {
+      if (found) tell(`Project ${name}`, found);
+      const problem = found?.text;
       if (!config) return { id, name, problem };
       const { setup, check, copy, offLimits, preview, deploy, level } = config;
       return { id, name, problem, settings: { setup, check, copy, offLimits, preview, deploy, level } };

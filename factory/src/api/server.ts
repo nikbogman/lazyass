@@ -5,7 +5,7 @@ import { needsRevival } from "../actions/shared.ts";
 import { ROOT } from "../paths.ts";
 import { exec } from "../process.ts";
 import { home, screenshotDir, type State } from "../state.ts";
-import { notFound, refusal, safely, send } from "./answer.ts";
+import { notFound, refusal, report, safely, send } from "./answer.ts";
 import { apiKey, isKey } from "./key.ts";
 import { all, allProjects, info, ofThread, thread } from "./read.ts";
 import { documentsOf, screenshotsOf } from "./thread.ts";
@@ -52,7 +52,7 @@ function partsOf(pathname: string): string[] | undefined {
 async function apart(parts: string[], body = "{}"): Promise<Response> {
   const cmd = [process.execPath, join(ROOT, "src", "api", "act.ts"), ...parts];
   const r = await exec(cmd, { cwd: home(), input: body, timeoutMs: 30 * 60_000 });
-  if (r.err.trim()) console.error(r.err.trim());
+  if (r.err.trim()) report(r.err.trim());
   const [, status, json] = /^(\d{3})\n([^]*)$/.exec(r.out) ?? [];
   if (!status) throw new Error(`${parts.join(" ")} ended without an answer, with exit code ${r.code}.`);
   return new Response(json, {
@@ -67,7 +67,7 @@ function reviveLost() {
   if (reviving || !needsRevival()) return;
   reviving = true;
   void apart(["revive"])
-    .catch(console.error)
+    .catch(report)
     .finally(() => (reviving = false));
 }
 
@@ -113,15 +113,17 @@ async function read([resource, name, kind, file = ""]: string[]): Promise<Respon
   return ofThread(name, (s) => (kind === "documents" ? document(s, file) : screenshot(s, file)));
 }
 
-async function answer(request: Request): Promise<Response> {
+async function answer(request: Request, server: Bun.Server<undefined>): Promise<Response> {
   const parts = partsOf(new URL(request.url).pathname)?.slice(1);
   const methods = parts && methodsAt(parts);
   if (!methods) return notFound();
   if (!methods.includes(request.method))
     return refusal("invalid", `Only ${methods.join(" and ")} works at this address.`, 405);
-  if (request.method === "GET") return read(parts);
-  const body = await bodyOf(request);
-  if (typeof body !== "string") return body;
+  const body = request.method === "GET" ? undefined : await bodyOf(request);
+  if (body instanceof Response) return body;
+  // An action may take minutes, and Bun gives up after 10 seconds of silence. Only now: a body has to arrive in time.
+  server.timeout(request, 0);
+  if (body === undefined) return read(parts);
   if (parts[1] !== undefined) await ofThread(parts[1], () => undefined); // it exists, and is not damaged
   return apart(parts, body);
 }
@@ -160,10 +162,7 @@ export function serveApi(o: { port: number; page?: Handler }) {
     if (!isKey(bearer, key) && !isKey(remembered, key))
       return refusal("not_allowed", "The key is missing or wrong. Open the page with: lazyass app", 401);
 
-    if (url.pathname === "/v1" || url.pathname.startsWith("/v1/")) {
-      server.timeout(request, 0); // an action may take minutes, and Bun gives up after 10 seconds
-      return answer(request);
-    }
+    if (url.pathname === "/v1" || url.pathname.startsWith("/v1/")) return answer(request, server);
     return o.page ? o.page(request) : notFound();
   }
 

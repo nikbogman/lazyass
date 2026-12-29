@@ -24,13 +24,29 @@ export const refusal = (code: ActionCode, message: string, status = STATUS[code]
   send({ error: { code, message } } satisfies ApiError, { status });
 export const notFound = () => refusal("not_found", "There is nothing at this address.");
 
+/**
+ * The server's own output. What a program said may quote an address with a password in it, and a password may hold
+ * anything, so all between the first "://" of a line and its last "@" is left out.
+ */
+export const report = (what: unknown) =>
+  console.error((typeof what === "string" ? what : Bun.inspect(what)).replace(/:\/\/.*@/g, "://***@"));
+
+const DETAILS = "The details are where the server was started.";
+
+/** What goes out of a refusal. If there is more to it, that is reported. */
+export function textOf(e: ActionError): string {
+  if (e.message === e.text) return e.text;
+  report(e.message);
+  return `${e.text.replace(/([^.])$/, "$1.")} ${DETAILS}`;
+}
+
 /** Everything that goes wrong becomes an answer. What the user can't act on is only in the server's own output. */
 export async function safely(respond: () => Response | Promise<Response>): Promise<Response> {
   try {
     return await respond();
   } catch (e) {
-    if (e instanceof ActionError) return refusal(e.code, e.message);
-    console.error(e);
-    return refusal("failed", "Something went wrong. The details are where the server was started.");
+    if (e instanceof ActionError) return refusal(e.code, textOf(e));
+    report(e);
+    return refusal("failed", `Something went wrong. ${DETAILS}`);
   }
 }

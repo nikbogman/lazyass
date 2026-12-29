@@ -104,8 +104,8 @@ export type Status =
 
 type Common = {
   name: string;
-  /** The `id` its sender gave the start, so that sending it again starts nothing new. */
-  startId?: string;
+  /** The `id` its sender gave the start and a hash of what was asked, so that sending it again starts nothing new. */
+  sent?: { id: string; hash: string };
   project: string;
   /** Snapshot taken at start. Never re-read, so agents can't widen their own permissions. */
   config: Config;
@@ -223,7 +223,7 @@ const isStatus: { [K in Status["status"]]: Check<Extract<Status, { status: K }>>
 
 const isCommon = shape<Common>({
   name: isText,
-  startId: maybe(isText),
+  sent: maybe(shape({ id: isText, hash: isText })),
   project: isText,
   config: shape<Config>({
     setup: isTexts,
@@ -315,14 +315,18 @@ export const hasScreenshots = (name: string) =>
 
 export type ActionCode = "invalid" | "not_found" | "name_taken" | "not_allowed" | "project_problem" | "failed";
 
-/** A refusal: what was asked can't be done, and the message tells the user why. Any other error is unexpected. */
+/**
+ * A refusal: what was asked can't be done, and why. Any other error is unexpected.
+ * `text` goes to whoever asked over HTTP, so it holds only words of lazyass itself: no output of a program, no path of
+ * this machine and no address. With any of those there is a `full` message too, which the command prints instead.
+ */
 export class ActionError extends Error {
   constructor(
     readonly code: ActionCode,
-    message: string,
-    options?: ErrorOptions,
+    readonly text: string,
+    options: ErrorOptions & { full?: string } = {},
   ) {
-    super(message, options);
+    super(options.full ?? text, options);
     this.name = "ActionError";
   }
 }
@@ -342,16 +346,23 @@ export function load(name: string): State | undefined {
   try {
     return parseState(text);
   } catch (e) {
-    throw new ActionError("failed", `${file} is damaged: ${messageOf(e)}`, { cause: e });
+    throw new ActionError("failed", `[${name}] is damaged: its state can't be read.`, {
+      full: `${file} is damaged: ${messageOf(e)}`,
+      cause: e,
+    });
   }
 }
 
 export function save(s: State) {
   const file = join(featureDir(s.name), "state.json");
   writeFileSync(file + ".tmp", JSON.stringify(s, null, 2));
+  replaceFile(file + ".tmp", file);
+}
+
+export function replaceFile(from: string, to: string) {
   for (let i = 0; ; i++) {
     try {
-      return renameSync(file + ".tmp", file);
+      return renameSync(from, to);
     } catch (e) {
       // Windows refuses the rename while a reader has the file open.
       if (i > 50) throw e;
@@ -446,7 +457,8 @@ function isLocked(name: string, file: string): boolean {
   }
 }
 
-/** Whether the feature has its process: the run, or for a queued one the process that waits for a place. */
-export const alive = (s: State) =>
-  isLocked(s.name, s.status === "queued" ? "waiter.db" : "lock.db") ||
-  (s.pid === undefined && Date.now() - s.spawnedAt < 30_000); // not locked yet: still starting
+/** Whether its process is up: the run, or for a queued one the process that waits for a place. */
+export const isUp = (s: State) => isLocked(s.name, s.status === "queued" ? "waiter.db" : "lock.db");
+
+/** Whether the feature has its process, or will in a moment. */
+export const alive = (s: State) => isUp(s) || (s.pid === undefined && Date.now() - s.spawnedAt < 30_000); // not locked yet: still starting

@@ -5,7 +5,7 @@ import { mailLock, pauseFile } from "../run/mail.ts";
 import { places } from "../run/queue.ts";
 import { alive, type State, update } from "../state.ts";
 import { canRestart, isLive, isPausing } from "./allowed.ts";
-import { existing, orRefuse, restart, revive, takeLock } from "./shared.ts";
+import { existing, relaunch, restart, revive, takeLock } from "./shared.ts";
 
 export type Paused =
   | { kind: "paused" }
@@ -20,7 +20,7 @@ export type Paused =
 export async function pause(o: { name: string; now: boolean }): Promise<Paused> {
   const { name } = existing(o.name);
   revive(name);
-  const mail = orRefuse(() => mailLock(name));
+  const mail = mailLock(name);
   try {
     const s = existing(name);
     if (s.status === "paused") return { kind: "already_paused" };
@@ -59,11 +59,12 @@ export type Resumed =
 
 export function resume(o: { name: string }): Resumed {
   const { name } = existing(o.name);
-  orRefuse(places); // a wrong config.toml is refused before anything is changed
+  places(); // a wrong config.toml is refused before anything is changed
   revive();
-  const mail = orRefuse(() => mailLock(name));
+  const mail = mailLock(name);
   try {
     const s = existing(name);
+    relaunch(name);
     if (s.status === "queued") return { kind: "already_queued" };
     const ended = canRestart(s);
     if (ended) rmSync(pauseFile(name), { force: true }); // it was for the run that ended

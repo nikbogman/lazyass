@@ -14,19 +14,23 @@ import { ActionError, alive, home, load, lockFile, messageOf, type State, update
  */
 export function places(): number {
   const file = join(home(), "config.toml");
-  const bad = (why: string): never => {
-    throw new ActionError("failed", `${file}: ${why.replace(/\s+/g, " ")}. Example: features = 5`);
+  /** `text`: the same without what the file says. */
+  const bad = (why: string, text = why): never => {
+    throw new ActionError("failed", `config.toml: ${text}. Example: features = 5`, {
+      full: `${file}: ${why.replace(/\s+/g, " ")}. Example: features = 5`,
+    });
   };
   const parse = (): unknown => {
     try {
       return Bun.TOML.parse(readFileSync(file, "utf8"));
     } catch (e) {
-      return bad(`not valid TOML (${messageOf(e)})`);
+      return bad(`not valid TOML (${messageOf(e)})`, "not valid TOML");
     }
   };
   const parsed = existsSync(file) ? parse() : {};
   const raw = isTable(parsed) ? parsed : {};
-  for (const key of Object.keys(raw)) if (key !== "features") bad(`unknown key "${key}"`);
+  for (const key of Object.keys(raw))
+    if (key !== "features") bad(`unknown key "${key}"`, `it may only have the key "features"`);
   const n = raw.features ?? 3;
   return typeof n === "number" && Number.isInteger(n) && n >= 1
     ? n

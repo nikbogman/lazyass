@@ -1,9 +1,10 @@
 // Changing config.toml.
-import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { places } from "../run/queue.ts";
-import { ActionError, home } from "../state.ts";
+import { ActionError, home, replaceFile } from "../state.ts";
+import { refuse } from "./shared.ts";
 
 /** How many features run at a time. Everything else in the file stays as it is, comments included. */
 export function setPlaces(features: number) {
@@ -21,8 +22,16 @@ export function setPlaces(features: number) {
     : `${old}${old && !old.endsWith("\n") ? "\n" : ""}features = ${features}\n`;
   const parsed: unknown = Bun.TOML.parse(text);
   if (!Bun.deepEquals(parsed, { features }))
-    throw new ActionError("failed", `${link} could not be changed. Set it there yourself: features = ${features}`);
+    throw new ActionError("failed", `config.toml could not be changed. Set it there yourself: features = ${features}`, {
+      full: `${link} could not be changed. Set it there yourself: features = ${features}`,
+    });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, file);
+  try {
+    writeFileSync(tmp, text);
+    replaceFile(tmp, file);
+  } catch (e) {
+    refuse("failed", "config.toml could not be changed: another program may have it open. Try again in a moment.")(e);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
 }

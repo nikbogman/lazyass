@@ -7,50 +7,61 @@ import { places, takePlace } from "../run/queue.ts";
 import { reasonsToUpdate } from "../run/update.ts";
 import { baseName, lock, messageOf, type State, update, worktreeDir } from "../state.ts";
 import { notFinished, updatable } from "./allowed.ts";
-import { ActionError, existing, launch, refuse, revive } from "./shared.ts";
+import { ActionError, existing, launch, refuse, revive, textOf } from "./shared.ts";
+
+/** `text`: the same as `why`, but without anything from outside, as in `ActionError`. */
+type Why = { why: string; text: string };
+const plain = (why: string): Why => ({ why, text: why });
 
 /** `source`: the branch it is updated from. */
 export type Updated =
   | { kind: "updating" | "queued"; source: string }
   /** There is nothing to update, or it can't be done without losing something. `why` goes on after the name. */
-  | { kind: "refused"; why: string };
+  | ({ kind: "refused" } & Why);
 
 /** Why there is nothing to update, or it can't be done without losing something. Else what it is updated from. */
-async function refusal(s: State): Promise<{ why: string } | { source: string }> {
+async function refusal(s: State): Promise<Why | { source: string }> {
   const found = updatable(s);
-  if ("why" in found) return found;
-  const { state } = await pullRequest(s.project, found.prUrl).catch(refuse("failed"));
-  if (state !== "OPEN") return { why: `its pull request is ${state === "MERGED" ? "merged" : "closed"}.` };
+  if ("why" in found) return plain(found.why);
+  const { state } = await pullRequest(s.project, found.prUrl);
+  if (state !== "OPEN") return plain(`its pull request is ${state === "MERGED" ? "merged" : "closed"}.`);
 
   const wt = worktreeDir(s.name);
   const branch = branchOf(s.name);
   // The merge resets what is checked out.
   if ((await gitTry(wt, ["symbolic-ref", "-q", "--short", "HEAD"])).out.trim() !== branch)
-    return { why: `its worktree does not have ${branch} checked out: ${wt}` };
+    return {
+      why: `its worktree does not have ${branch} checked out: ${wt}`,
+      text: `its worktree does not have ${branch} checked out.`,
+    };
   if (s.status === "stuck" && s.updating) {
     const { reason } = s;
     await undoUpdate(s, { status: "stuck", reason, blocked: reason, updateFailed: true, phase: "handover" });
   }
   const files = await uncommitted(s);
   if (files.length)
-    return { why: `uncommitted files in ${wt}: ${files.slice(0, 3).join(", ")}${files.length > 3 ? ", ..." : ""}` };
+    return {
+      why: `uncommitted files in ${wt}: ${files.slice(0, 3).join(", ")}${files.length > 3 ? ", ..." : ""}`,
+      text: "there are uncommitted files in its worktree. Commit or remove them.",
+    };
 
   let main: Base;
   try {
     main = await baseFor(s);
   } catch (e) {
-    if (!s.from) return refuse("failed")(e);
-    return { why: messageOf(e) };
+    const text = textOf(e, "origin could not be fetched. Check your connection and the address of origin.");
+    if (!s.from) return refuse("failed", text)(e);
+    return { why: messageOf(e), text };
   }
   const source = baseName({ from: s.from, base: main.base });
   await git(wt, ["fetch", "--quiet", "origin", `refs/heads/${branch}`]);
   if ((await git(wt, ["rev-list", "--count", "HEAD..FETCH_HEAD"])).trim() !== "0")
-    return { why: `${branch} on GitHub has commits that the local branch lacks.` };
+    return plain(`${branch} on GitHub has commits that the local branch lacks.`);
   // With another base the pull request has to follow, even if nothing has to be merged.
   if (s.from && (main.base !== s.base || main.must)) return { source };
   const reasons = await reasonsToUpdate(s, main.baseSha, main.base);
-  if (!reasons) return { why: `${source} has not moved.` };
-  if (!reasons.length) return { why: "nothing in it matters to this feature." };
+  if (!reasons) return plain(`${source} has not moved.`);
+  if (!reasons.length) return plain("nothing in it matters to this feature.");
   return { source };
 }
 
@@ -59,8 +70,7 @@ export async function updateFeature(o: { name: string }): Promise<Updated> {
   revive();
   // Looked at first without the lock: a run holds it.
   const early = notFinished(existing(name));
-  if (early) return { kind: "refused", why: early };
-  places(); // a wrong config.toml is refused before anything is changed
+  if (early) return { kind: "refused", ...plain(early) };
   const held = lock(name, 3000);
   if (!held) throw new ActionError("failed", `[${name}] is busy with another lazyass command. Try again in a moment.`);
   let got: "running" | "queued";
@@ -68,8 +78,9 @@ export async function updateFeature(o: { name: string }): Promise<Updated> {
   try {
     const s = existing(name);
     const found = await refusal(s);
-    if ("why" in found) return { kind: "refused", why: found.why };
+    if ("why" in found) return { kind: "refused", ...found };
     source = found.source;
+    places(); // a wrong config.toml is refused before anything is changed
     update(s, { onlyUpdate: true, phase: "update" });
     got = takePlace(s);
   } finally {

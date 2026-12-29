@@ -37,7 +37,12 @@ export async function cancel(o: { name: string }): Promise<Cancelled> {
       else await commitAll(s, "Unfinished work, saved by cancel");
     }
     const pullRequest = s.prUrl ? { url: s.prUrl, notClosed: await closePullRequest(s.prUrl, s.project) } : undefined;
-    await removeWorktree(s).catch(refuse("failed")); // a program has it open
+    await removeWorktree(s).catch(
+      refuse(
+        "failed",
+        `[${name}] not cancelled yet: its worktree can't be removed. Close what uses it, then cancel again.`,
+      ),
+    );
     rmSync(pauseFile(name), { force: true });
     update(s, { status: "cancelled" });
     return { kind: "cancelled", branch: branchOf(name), pullRequest };

@@ -5,11 +5,11 @@ import { clean } from "../actions/clean.ts";
 import { pause, resume } from "../actions/pause.ts";
 import { folderOf } from "../actions/projects.ts";
 import { setPlaces } from "../actions/settings.ts";
-import { ActionError, checkName, revive } from "../actions/shared.ts";
+import { ActionError, checkName, revive, SENT_OTHER } from "../actions/shared.ts";
 import { start } from "../actions/start.ts";
 import { steer } from "../actions/steer.ts";
 import { updateFeature } from "../actions/update.ts";
-import { notFound, safely, send } from "./answer.ts";
+import { notFound, report, safely, send } from "./answer.ts";
 import { emptyRequest, messageRequest, pauseRequest, settingsRequest, startRequest } from "./body.ts";
 import { info, thread } from "./read.ts";
 import type { Changed, Cleaned } from "./types.ts";
@@ -27,7 +27,9 @@ async function startThread(body: string): Promise<Changed> {
   const project = await folderOf(o.project, o.from === undefined ? undefined : checkName(o.from));
   if (project === undefined) throw new ActionError("not_found", "There is no project with this id.");
   const { name } = await start({ ...o, project, request: tidy(o.request) });
-  return changed(name);
+  const started = await changed(name);
+  if (started.thread.projectId !== o.project) throw SENT_OTHER();
+  return started;
 }
 
 /** What was asked for already is no refusal: the same request may come twice. */
@@ -59,13 +61,14 @@ const onThread: Record<string, (name: string, body: string) => Promise<Changed>>
     if (r.kind === "cleaned_up") throw notAllowed(name, "is done and cleaned up: nothing to cancel.");
     const why = r.kind === "cancelled" ? r.pullRequest?.notClosed : undefined;
     if (why === undefined) return changed(name);
-    console.error(`[${name}] Its pull request could not be closed: ${why}`);
+    report(`[${name}] Its pull request could not be closed: ${why}`);
     return changed(name, "Its pull request could not be closed. Close it on GitHub.");
   },
   async update(name, body) {
     emptyRequest(body);
     const r = await updateFeature({ name });
-    if (r.kind === "refused") throw notAllowed(name, r.why);
+    if (r.kind === "refused")
+      throw new ActionError("not_allowed", `[${name}] ${r.text}`, { full: `[${name}] ${r.why}` });
     return changed(name);
   },
 };
@@ -74,7 +77,10 @@ async function cleanAll(body: string): Promise<Cleaned> {
   emptyRequest(body);
   const { outcomes, freed } = await clean();
   const threads = outcomes.map((o): Cleaned["threads"][number] => {
-    if (o.kind !== "cleaned") return { name: o.name, result: o.kind, why: o.why };
+    if (o.kind !== "cleaned") {
+      if (o.why !== o.text) report(`[${o.name}] ${o.why}`);
+      return { name: o.name, result: o.kind, why: o.text };
+    }
     const why = o.keptBranch && `Its branch ${o.keptBranch} could not be deleted.`;
     return { name: o.name, result: o.kind, why };
   });

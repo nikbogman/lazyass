@@ -2,21 +2,36 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { baseOf, branchOf, git, gitTry, loadConfig } from "../git.ts";
+import { baseOf, branchOf, git, gitTry } from "../git.ts";
 import { exec } from "../process.ts";
 import { startingPoint } from "../run/base.ts";
 import { places, takePlace } from "../run/queue.ts";
-import { type Config, featureDir, home, type Level, lock, lockFile, type Recipe, worktreeDir } from "../state.ts";
-import { ActionError, checkName, launch, orRefuse, refuse, relaunch, revive, startedWith } from "./shared.ts";
+import {
+  type Config,
+  featureDir,
+  home,
+  type Level,
+  lock,
+  lockFile,
+  type Recipe,
+  type State,
+  worktreeDir,
+} from "../state.ts";
+import { configOf } from "./config.ts";
+import { ActionError, checkName, launch, refuse, relaunch, revive, SENT_OTHER, startedWith } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";
 
 /** The project a folder belongs to. */
 export async function projectOf(folder: string): Promise<string> {
   if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory())
-    throw new ActionError("project_problem", `There is no folder ${folder}.`);
+    throw new ActionError("project_problem", "The folder of the project is gone.", {
+      full: `There is no folder ${folder}.`,
+    });
   const r = await gitTry(folder, ["rev-parse", "--show-toplevel"]);
   if (r.code !== 0)
-    throw new ActionError("project_problem", `${folder} is not in a git repository. Name the project with --project.`);
+    throw new ActionError("project_problem", "The folder of the project is not in a git repository.", {
+      full: `${folder} is not in a git repository. Name the project with --project.`,
+    });
   return resolve(r.out.trim());
 }
 
@@ -32,14 +47,19 @@ function nameFor(request: string): string {
 }
 
 /** Why the finished work could not become a pull request. */
-export async function cannotPublish(project: string): Promise<string | undefined> {
+export async function cannotPublish(project: string): Promise<ActionError | undefined> {
+  const problem = (text: string, full?: string) => new ActionError("project_problem", text, { full });
   const origin = await gitTry(project, ["remote", "get-url", "origin"]);
   if (origin.code !== 0)
-    return `the project has no "origin" remote to open a pull request on. Add it with: git remote add origin <url>`;
+    return problem(
+      `the project has no "origin" remote to open a pull request on. Add it with: git remote add origin <url>`,
+    );
   const gh = Bun.which("gh");
-  if (!gh) return "gh is not on PATH. Install it from https://cli.github.com, then: gh auth login";
+  if (!gh) return problem("gh is not on PATH. Install it from https://cli.github.com, then: gh auth login");
   // An ssh address may name an alias from the user's ssh config, which gh doesn't know: then gh checks all its hosts.
   const url = origin.out.trim();
+  if (url.startsWith("https:") && !URL.canParse(url))
+    return problem(`the address of "origin" is not a valid one. Correct it with: git remote set-url origin <url>`);
   const known = url.startsWith("https:") ? new URL(url).hostname : /[@/]github\.com[:/]/.test(url) && "github.com";
   const host = known ? ["--hostname", known] : [];
   const status = (more: string[]) =>
@@ -52,7 +72,11 @@ export async function cannotPublish(project: string): Promise<string | undefined
   const why = await status(["--active", "--json", "hosts", "--jq", ".hosts[][].error // empty"]);
   const reason = why.code === 0 && !why.out.includes("401 Unauthorized") && why.out.trim(); // for 401 the text is right
   const said = reason || auth.err.trim() || auth.out.trim() || `exit code ${auth.code}`;
-  return `gh can't use GitHub: ${said.replace(/\s+/g, " ").replace(/\.$/, "")}. Check your connection, or log in with: gh auth login`;
+  const todo = "Check your connection, or log in with: gh auth login";
+  return problem(
+    `gh can't use GitHub. ${todo}`,
+    `gh can't use GitHub: ${said.replace(/\s+/g, " ").replace(/\.$/, "")}. ${todo}`,
+  );
 }
 
 /** Holds the commit the branch starts at and the project's path, from just before the worktree and branch are made until the state is saved. */
@@ -91,49 +115,55 @@ export type Started = { kind: "started" | "queued"; name: string; project: strin
 
 export async function start(o: Start): Promise<Started> {
   if (o.id === undefined) return startNew(o);
+  // Without the folder: another copy of the project may be the chosen one by now.
+  const asked = JSON.stringify([o.request, o.name, o.context, o.recipe, o.level, o.from]);
+  const hash = new Bun.CryptoHasher("sha256").update(asked).digest("hex");
   const dir = join(home(), "starts");
   mkdirSync(dir, { recursive: true });
   const held = lockFile(join(dir, `${o.id}.db`), 60_000);
   if (!held) throw new ActionError("failed", "This request is still being started. Try again in a moment.");
   try {
     const before = startedWith(o.id);
-    if (!before) return await startNew(o);
-    relaunch(before);
+    if (!before) return await startNew(o, { id: o.id, hash });
+    if (before.sent?.hash !== hash) throw SENT_OTHER();
+    relaunch(before.name);
     return { kind: before.status === "queued" ? "queued" : "started", name: before.name, project: before.project };
   } finally {
     held.close();
   }
 }
 
-async function startNew(o: Start): Promise<Started> {
+async function startNew(o: Start, sent?: State["sent"]): Promise<Started> {
   const { request } = o;
   if (!request.trim()) throw new ActionError("invalid", "What should be done?");
   const project = await projectOf(o.project);
-  const config = orRefuse(() => loadConfig(project), "project_problem");
-  orRefuse(places); // a wrong config.toml is refused before anything is made
+  const config = configOf(project);
+  places(); // a wrong config.toml is refused before anything is made
   const name = checkName(o.name ?? nameFor(request));
 
   const problem = await cannotPublish(project);
-  if (problem) throw new ActionError("project_problem", `[${name}] not started: ${problem}`);
+  const notStarted = `[${name}] not started: `;
+  if (problem) return refuse("project_problem", "", notStarted)(problem);
   revive();
   // Before anything is made, so that a refusal leaves nothing behind.
   const from = o.from === undefined ? undefined : checkName(o.from);
-  const fromSha = from && (await startingPoint(from, project).catch(refuse("not_allowed", `[${name}] not started: `)));
+  const unusable = refuse("not_allowed", "the thread to build on can't be used.", notStarted);
+  const fromSha = from && (await startingPoint(from, project).catch(unusable));
 
   for (let n = 1; ; n++) {
     const free = n === 1 ? name : `${name}-${n}`;
     try {
-      return await startAs(free, { ...o, project, config, from, fromSha });
+      return await startAs(free, { ...o, project, config, from, fromSha, sent });
     } catch (e) {
       if (o.name !== undefined || !(e instanceof ActionError) || e.code !== "name_taken") throw e;
     }
   }
 }
 
-type Checked = Start & { config: Config; fromSha?: string };
+type Checked = Start & { config: Config; fromSha?: string; sent?: State["sent"] };
 
 async function startAs(name: string, o: Checked): Promise<Started> {
-  const { request, project, config, from, fromSha } = o;
+  const { request, project, config, from, fromSha, sent } = o;
   const duplicate = () => new ActionError("name_taken", `[${name}] already exists. Pick another --name.`);
   if (isSaved(name)) throw duplicate(); // before the wait for the lock, which its run holds
   mkdirSync(featureDir(name), { recursive: true });
@@ -146,7 +176,12 @@ async function startAs(name: string, o: Checked): Promise<Started> {
   try {
     if (isSaved(name)) throw duplicate();
     await undo(name);
-    const main = await baseOf(project).catch(refuse("project_problem")); // fetches, with `from` too
+    const main = await baseOf(project).catch(
+      refuse(
+        "project_problem",
+        `[${name}] not started: origin could not be fetched. Check your connection and the address of origin.`,
+      ),
+    ); // fetches, with `from` too
     const base = from ? branchOf(from) : main.base;
     const baseSha = fromSha || main.baseSha;
     for (const ref of [`refs/heads/${branchOf(name)}`, `refs/remotes/origin/${branchOf(name)}`])
@@ -154,11 +189,14 @@ async function startAs(name: string, o: Checked): Promise<Started> {
     if (existsSync(wt))
       throw new ActionError(
         "name_taken",
-        `[${name}] not started: ${wt} already exists. Remove it, or pick another --name.`,
+        `[${name}] not started: the folder of its worktree already exists. Remove it, or pick another --name.`,
+        { full: `[${name}] not started: ${wt} already exists. Remove it, or pick another --name.` },
       );
     mkdirSync(dirname(wt), { recursive: true });
     writeFileSync(unfinished(name), `${baseSha}\n${project}`);
-    await git(project, ["worktree", "add", "--quiet", "-b", branchOf(name), wt, baseSha]).catch(refuse("failed"));
+    await git(project, ["worktree", "add", "--quiet", "-b", branchOf(name), wt, baseSha]).catch(
+      refuse("failed", `[${name}] not started: git could not make its worktree. A git hook or a full disk can be why.`),
+    );
     const context = o.context?.trim() ?? "";
     mkdirSync(join(wt, ".lazyass"), { recursive: true });
     writeFileSync(join(wt, ".lazyass", ".gitignore"), "*\n"); // the folder ignores itself: feature state stays on this machine
@@ -168,7 +206,7 @@ async function startAs(name: string, o: Checked): Promise<Started> {
     );
     got = takePlace({
       name,
-      startId: o.id,
+      sent,
       project,
       config: { ...config, level: o.level ?? config.level },
       request,

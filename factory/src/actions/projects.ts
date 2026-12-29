@@ -2,9 +2,11 @@
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
-import { gitTry, loadConfig } from "../git.ts";
+import { gitTry } from "../git.ts";
 import { REPO } from "../paths.ts";
-import { type Config, home, load, messageOf } from "../state.ts";
+import { type Config, home, load } from "../state.ts";
+import { configOf } from "./config.ts";
+import { ActionError } from "./shared.ts";
 import { cannotPublish } from "./start.ts";
 
 /** `id` is the same for every copy, and tells nothing about where one is. `name` is the folder of the chosen copy. */
@@ -88,7 +90,7 @@ export async function folderOf(id: string, from?: string): Promise<string | unde
 }
 
 /** `problem`: why a start would be refused. Without a config, that is what is wrong. */
-export type ProjectDetails = Project & { config?: Config; problem?: string };
+export type ProjectDetails = Project & { config?: Config; problem?: ActionError };
 
 export async function projects(): Promise<ProjectDetails[]> {
   const all = (await copies()).filter((c) => c.isConnected);
@@ -96,13 +98,13 @@ export async function projects(): Promise<ProjectDetails[]> {
   const found = await Promise.all(
     chosen.map(async ({ id, folder }): Promise<ProjectDetails> => {
       const project = { id, name: basename(folder) };
-      let config: Config;
       try {
-        config = loadConfig(folder);
+        const config = configOf(folder);
+        return { ...project, config, problem: await cannotPublish(folder) };
       } catch (e) {
-        return { ...project, problem: messageOf(e) };
+        if (e instanceof ActionError) return { ...project, problem: e };
+        throw e;
       }
-      return { ...project, config, problem: await cannotPublish(folder).catch(messageOf) };
     }),
   );
   return found.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
