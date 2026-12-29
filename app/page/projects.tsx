@@ -56,6 +56,7 @@ export function ChangeProject({ projects, now, path }: { projects: ProjectView[]
   useLayoutEffect(() => {
     const opened = dialog.current;
     opened?.showModal();
+    opened?.querySelector<HTMLElement>("[aria-current]")?.focus(); // `autoFocus` comes before the dialog is open
     void loadProjects();
     return () => opened?.close(); // gives the focus back to what opened it
   }, []);
@@ -75,13 +76,7 @@ export function ChangeProject({ projects, now, path }: { projects: ProjectView[]
       <h2 className="heading">Projects</h2>
       <div>
         {projects.map((p) => (
-          <a
-            key={p.id}
-            className="item"
-            href={projectPath(p.id)}
-            aria-current={p.id === now || undefined}
-            autoFocus={p.id === now}
-          >
+          <a key={p.id} className="item" href={projectPath(p.id)} aria-current={p.id === now || undefined}>
             <span className="txt">
               <span className="name">{p.name}</span>
               <span className="sub">{p.note}</span>

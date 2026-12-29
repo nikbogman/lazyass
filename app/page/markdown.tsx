@@ -6,10 +6,11 @@ import type { ReactNode } from "react";
 export const isWebAddress = (url: string | undefined): url is string =>
   url !== undefined && URL.canParse(url) && new URL(url).protocol === "https:";
 
+// An address may have brackets, in pairs: https://en.wikipedia.org/wiki/Bun_(disambiguation)
 const INLINE =
-  /(?<ticks>`+)(?<code>[^`]|[^`].*?[^`])\k<ticks>(?!`)|\*\*(?<strong>\S|\S.*?\S)\*\*|\*(?<em>[^\s*]|[^\s*][^*]*?[^\s*])\*|\[(?<label>[^\]]+)\]\((?<href>[^)\s]+)\)|(?<url>https:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]*])/gs;
+  /(?<ticks>`+)(?<code>[^`]|[^`].*?[^`])\k<ticks>(?!`)|\*\*(?<strong>\S|\S.*?\S)\*\*|\*(?<em>[^\s*]|[^\s*][^*]*?[^\s*])\*|\[(?<label>[^\]]+)\]\((?<href>(?:[^()\s]|\([^()\s]*\))+)\)|(?<url>https:\/\/(?:[^\s<>"'`()]|\([^\s<>"'`()]*\))*(?:[^\s<>"'`()\].,;:!?*]|\([^\s<>"'`()]*\)))/gs;
 
-function inline(text: string): ReactNode[] {
+function inline(text: string, isInLink = false): ReactNode[] {
   const parts: ReactNode[] = [];
   let end = 0;
   for (const m of text.matchAll(INLINE)) {
@@ -19,12 +20,12 @@ function inline(text: string): ReactNode[] {
     const key = m.index;
     const address = href ?? url;
     if (code !== undefined) parts.push(<code key={key}>{code}</code>);
-    else if (strong !== undefined) parts.push(<strong key={key}>{inline(strong)}</strong>);
-    else if (em !== undefined) parts.push(<em key={key}>{inline(em)}</em>);
-    else if (isWebAddress(address))
+    else if (strong !== undefined) parts.push(<strong key={key}>{inline(strong, isInLink)}</strong>);
+    else if (em !== undefined) parts.push(<em key={key}>{inline(em, isInLink)}</em>);
+    else if (!isInLink && isWebAddress(address))
       parts.push(
         <a key={key} href={address} target="_blank" rel="noreferrer">
-          {label ?? address}
+          {label === undefined ? address : inline(label, true)}
         </a>,
       );
     else parts.push(m[0]);
@@ -39,7 +40,11 @@ const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 const isBlank = (line: string | undefined) => line === undefined || !line.trim();
 const startsBlock = (line: string) => FENCE.test(line) || HEADING.test(line) || ITEM.test(line) || line.startsWith(">");
 
-function blocks(lines: string[]): ReactNode[] {
+/** Quotes and lists in each other, further than anyone reads. Without an end, React would give up on the whole page. */
+const MAX_DEPTH = 20;
+
+function blocks(lines: string[], depth = 0): ReactNode[] {
+  if (depth > MAX_DEPTH) return [<p key="deep">{lines.join("\n")}</p>];
   const out: ReactNode[] = [];
   let at = 0;
   /** The lines from here on as long as this holds. */
@@ -65,7 +70,7 @@ function blocks(lines: string[]): ReactNode[] {
       out.push(<h3 key={key}>{inline(heading)}</h3>);
     } else if (line.startsWith(">")) {
       const quoted = take((l) => l.startsWith(">")).map((l) => l.replace(/^> ?/, ""));
-      out.push(<blockquote key={key}>{blocks(quoted)}</blockquote>);
+      out.push(<blockquote key={key}>{blocks(quoted, depth + 1)}</blockquote>);
     } else if (item) {
       const indent = item[1]!.length;
       const isNumbered = /\d/.test(item[2]!);
@@ -87,7 +92,7 @@ function blocks(lines: string[]): ReactNode[] {
         const text = done ? `${done[1] === " " ? "☐" : "☑"} ${done[2]}` : first;
         items.push(
           <li key={itemKey} className={done ? "check" : undefined}>
-            {isPlain ? inline([text, ...inner].join("\n")) : blocks([text, ...inner])}
+            {isPlain ? inline([text, ...inner].join("\n")) : blocks([text, ...inner], depth + 1)}
           </li>,
         );
         const blank = isBlank(lines[at]) ? 1 : 0;

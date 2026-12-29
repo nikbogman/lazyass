@@ -57,7 +57,7 @@ export function followLinks() {
       e.preventDefault();
       return queueMicrotask(() => leaveProjects(to.href));
     }
-    // Then only the list opens or closes, and the dialog moves the focus.
-    e.intercept(from.pathname === to.pathname ? { focusReset: "manual", scroll: "manual" } : {});
+    // The page moves the focus itself. On the same path only the list of projects opens or closes.
+    e.intercept({ focusReset: "manual", scroll: from.pathname === to.pathname ? "manual" : "after-transition" });
   });
 }

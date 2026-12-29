@@ -50,6 +50,10 @@ export async function main(args: string[]) {
   try {
     server = serveApi({ port, page });
   } catch (e) {
+    if (hasCode(e, "EACCES"))
+      throw new Error(`This computer doesn't allow port ${port}. Choose another one with: lazyass app --port <n>`, {
+        cause: e,
+      });
     if (!hasCode(e, "EADDRINUSE")) throw e;
     const free = lockOf(port);
     free?.close();

@@ -1,6 +1,6 @@
 // `lazyass app`: the real command, and its page in an installed Chromium.
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 
 import { findBrowser } from "../src/app-checks/browser.ts";
@@ -38,7 +38,7 @@ function copyOf(w: World, o: { packages: boolean }): string {
   for (const part of ["app/package.json", "app/server", "app/page", ".github/logo.svg"])
     cpSync(join(REPO, part), join(clone, part), { recursive: true });
   if (o.packages) symlinkSync(join(REPO, "app", "node_modules"), join(clone, "app", "node_modules"), "junction");
-  return clone;
+  return realpathSync.native(clone); // as the command prints it: the temp folder can be a short name or a link
 }
 
 /** What `BROWSER` is set to: it writes down the link it is given. */
@@ -143,14 +143,14 @@ describe.skipIf(!installed)("the page", () => {
     const page = browse(w, port);
     await page.open(pathOf(link));
     const list = await page.wait("sort-by-rating");
-    expect(list).toContain("path: /\n"); // without the key
+    expect(list).toMatch(/path: \/projects\/[0-9a-f]{16}\n/); // without the key
     expect(list).toContain('heading "In progress"');
     expect(list).toMatch(/link "sort-by-rating Building/);
 
     await page.click(/link "sort-by-rating/);
     const opened = await page.wait("add the feature");
     expect(opened).toContain("path: /threads/sort-by-rating\n");
-    expect(opened).toContain('heading "sort-by-rating" level=1');
+    expect(opened).toContain('heading "sort-by-rating" focused level=1');
     expect(opened).toContain('heading "Building" level=2');
 
     await own.run("pause", "sort-by-rating", "--now");
@@ -184,13 +184,45 @@ describe.skipIf(!installed)("the page", () => {
     const page = browse(w, port);
     await page.open(pathOf(link));
     await page.wait("feat");
-    expect(await page.click(/link "Project: project/)).toContain("path: /?projects\n");
-    await page.wait("pantry"); // the projects come a little later than the threads
-    expect(await page.press("Escape")).toContain("path: /\n");
+    expect(await page.click(/link "Project: project/)).toMatch(/path: \/projects\/[0-9a-f]{16}\?projects\n/);
+    // The projects come a little later than the threads. The focus is on the current one, not on the first.
+    expect(await page.wait("pantry")).toMatch(/link "project .*focused/);
+    expect(await page.press("Escape")).toMatch(/link "Project: project.*focused/);
     await page.click(/link "Project: project/);
     expect(await page.click(/link "pantry/)).toMatch(/path: \/projects\/[0-9a-f]{16}\n/);
     expect(await page.wait("No threads yet")).toContain("1 need you in other projects");
     expect(await page.problems()).toBe("None.");
+  });
+
+  test("stays with the project it shows, whatever happens in the others", async () => {
+    const w = world({ scenario: { dispatch: ["question"] } });
+    await w.feature();
+    const other = join(w.root, "pantry");
+    write(other, { "lazyass.toml": 'check = ["true"]\n' });
+    Bun.spawnSync(["git", "init", "-q", other]);
+    const feat = w.state();
+    const save = (name: string, more: object) =>
+      write(w.home, { [`features/${name}/state.json`]: JSON.stringify({ ...feat, name, ...more }) });
+    save("shopping-list", { project: other, status: "cancelled" });
+    await Bun.sleep(20); // so that this one is newer
+    save("feat", {});
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    expect(await page.wait('link "feat')).not.toContain("in other projects");
+
+    save("shopping-list", { project: other });
+    const list = await page.wait("1 need you in other projects");
+    expect(list).toContain('link "Project: project"');
+    expect(list).toContain('link "feat');
+
+    // Where the address names no project, too: the sidebar starts with the newest one, pantry.
+    const desktop = { screen: "desktop", width: 1440, height: 900 };
+    await page.open(pathOf(link), desktop);
+    await page.open("/threads/gone", desktop);
+    expect(await page.wait("No such thread", "desktop")).toContain('link "shopping-list');
+    save("feat", { status: "cancelled" });
+    expect(await page.wait("need you in other projects", "desktop", { gone: true })).toContain('link "shopping-list');
   });
 
   test("shows what agents and users wrote as text, with links for https only", async () => {
@@ -202,8 +234,11 @@ describe.skipIf(!installed)("the page", () => {
       "- see [the docs](https://example.com/docs)",
       "- or [run this](javascript:document.title='HACKED')",
       "- or [this one](http://example.com/)",
+      "- or [**two** `words`](https://example.com/a_(b)), or (https://example.com/c_(d)).",
       "",
       "<img src=x onerror=\"document.title='HACKED'\"> and **bold** words",
+      "",
+      `${">".repeat(5000)} deep`,
     ].join("\n");
     const state = { ...w.state(), request: "Do <b>this</b>", question };
     write(w.home, { "features/feat/state.json": JSON.stringify(state) });
@@ -213,6 +248,8 @@ describe.skipIf(!installed)("the page", () => {
     await page.open("/threads/feat");
     const shown = await page.wait('heading "Which of these?"');
     expect(shown).toContain('link "the docs"');
+    expect(shown).toContain('link "two words"');
+    expect(shown).toContain('link "https://example.com/c_(d)"');
     expect(shown).not.toMatch(/link "(run this|this one)"/);
     expect(shown).toContain("Do <b>this</b>");
     expect(shown).toContain("<img src=x onerror=");
@@ -292,4 +329,16 @@ test("a second start opens the page that is there, and never gives the key to an
   }
   for (const port of ["x", "70000", "-1"])
     expect((await w.cli(["app", `--port=${port}`], { clone })).err).toBe("--port needs a number up to 65535.");
+});
+
+const system = (file: string) => (existsSync(file) ? Number(readFileSync(file, "utf8")) : 0);
+const hasForbiddenPorts = system("/proc/sys/net/ipv4/ip_unprivileged_port_start") > 80 && process.getuid?.() !== 0;
+test.skipIf(!hasForbiddenPorts)("a port that isn't allowed says what to do", async () => {
+  const w = world();
+  const said = await w.cli(["app", "--port", "80"], { clone: copyOf(w, { packages: true }) });
+  expect(said).toEqual({
+    code: 1,
+    out: "",
+    err: "This computer doesn't allow port 80. Choose another one with: lazyass app --port <n>",
+  });
 });

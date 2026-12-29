@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { useAddress } from "./address.ts";
+import { projectPath, replaceWith, useAddress } from "./address.ts";
 import { Icon } from "./icon.tsx";
 import { useLive } from "./live.ts";
 import { Empty, Groups, Offline, Tabs } from "./parts.tsx";
@@ -105,14 +105,35 @@ export function App() {
   const projects = projectsOf(live);
   const thread = screen.at === "thread" ? live.threads?.get(screen.name) : undefined;
 
+  const [lastShown, setLastShown] = useState<string>();
   function current(): ProjectView | undefined {
     if (screen.at === "project") return projects.find((p) => p.id === screen.id);
     if (thread) return projects.find((p) => p.id === thread.projectId);
-    // The one with the latest news, wherever there is no other choice.
+    const shown = projects.find((p) => p.id === lastShown);
+    if (shown) return shown;
+    // The one with the latest news. Only for the first look: later news must not change the list under the user's finger.
     const latest = Math.max(...projects.flatMap((p) => p.threads.map((t) => t.updatedAt)));
     return projects.find((p) => p.threads.some((t) => t.updatedAt === latest)) ?? projects[0];
   }
   const project = current();
+  const id = project?.id;
+  if (id && id !== lastShown) setLastShown(id);
+  useEffect(() => {
+    if (path === "/" && id) replaceWith(projectPath(id) + location.search);
+  }, [path, id]);
+
+  const pathBefore = useRef(path);
+  useEffect(() => {
+    const before = pathBefore.current;
+    pathBefore.current = path;
+    // "/" only gives way to the address of what it shows.
+    if (before === path || before === "/") return;
+    const heading = document.querySelector<HTMLElement>("main :is(h1, h2)");
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true }); // Back has put the scroll position where it was
+  }, [path]);
+
   const others = projects.reduce((n, p) => n + (p === project ? 0 : p.needsYou), 0);
   const isList = !!project && (screen.at === "project" || screen.at === "start");
 
