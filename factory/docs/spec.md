@@ -125,6 +125,7 @@ Config, the start script, the browser's protection and the upkeep of the map are
 | `clean` | For every finished feature whose pull request is merged: removes the worktree and the local branch, and keeps the status, log and feature state. Skips a feature with a live run, uncommitted files, edited copied files or commits that are not in the pull request. Other git-ignored files go without a warning |
 | `run` | Internal: waits for a place, then runs a feature to its end. `start`, `resume`, `steer` and `update` start it in the background, and so does a command that [brings back](#commands) a queued feature |
 | `map`, `map check` | Compares the feature map with the code, or with the running app |
+| `app` | Opens a page in the browser that does the same as `start`, `status`, `steer`, `pause`, `resume`, `cancel`, `update` and `clean`. [How to use it](../README.md#the-page) |
 | `install` | Links the skills into Claude Code |
 
 - **Each run is its own process** and survives the session that started it. A lock allows one run per feature.

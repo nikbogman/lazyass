@@ -24,7 +24,7 @@ function How() {
         </li>
         <li>
           It tries the settings on a fresh copy of the project. When they work, the project is in your list if its
-          folder is next to the folder of the factory.
+          folder is next to the folder that the factory was cloned into.
         </li>
       </ol>
       <p className="note muted">

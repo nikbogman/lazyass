@@ -5,7 +5,9 @@ import { dirname, join } from "node:path";
 
 import { makePrivate } from "../src/api/key.ts";
 import { serveApi } from "../src/api/server.ts";
+import { threadOf } from "../src/api/thread.ts";
 import type { Info, Thread, Threads } from "../src/api/types.ts";
+import { load, type State } from "../src/state.ts";
 import { cleanup, sh, until, world, write } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
@@ -22,9 +24,9 @@ afterAll(() => {
 });
 
 /** The server on a world's threads. One world at a time: it reads LAZYASS_HOME on each request. */
-function serve(w: { home: string }, page?: Parameters<typeof serveApi>[0]["page"]) {
+function serve(w: { home: string }, page?: Parameters<typeof serveApi>[0]["page"], port = 0) {
   process.env.LAZYASS_HOME = w.home;
-  const server = serveApi({ port: 0, page });
+  const server = serveApi({ port, page });
   servers.push(server);
   const get = (path: string, headers: Record<string, string> = { Authorization: `Bearer ${server.key}` }) =>
     fetch(server.url + path, { headers, redirect: "manual" });
@@ -134,6 +136,15 @@ test("a thread that asks, and is done after the answer", async () => {
   const spec = await api.get("/v1/threads/feat/documents/spec.md");
   expect(spec.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
   expect(await spec.text()).toContain("## Goal\nThe new way");
+});
+
+test("a run that ends while it is looked at did not stop unexpectedly", async () => {
+  const w = world();
+  await w.feature();
+  process.env.LAZYASS_HOME = w.home;
+  const readBefore = { ...load("feat"), status: "running", spawnedAt: 0 } as State;
+  const project = { id: "x", name: "project", folder: w.project };
+  expect(threadOf({ state: readBefore, overlaps: [], pending: [], runs: [] }, project).status).toBe("done");
 });
 
 test("a stuck thread says why, and nothing holds what the failed check said", async () => {
@@ -393,6 +404,7 @@ test("only the key opens anything, the page included", async () => {
       { Authorization: api.key },
       { Cookie: `${cookie}=${wrong}` },
       { Cookie: `other=${api.key}` },
+      { Cookie: `${cookie}=${api.key}` },
     ] as Record<string, string>[])
       expect((await api.get(path, headers)).status).toBe(401);
   expect((await api.get(`/?key=${wrong}`, {})).status).toBe(401);
@@ -405,6 +417,15 @@ test("only the key opens anything, the page included", async () => {
   expect(set).toContain("SameSite=Strict");
   const page = await api.get("/", { Cookie: `a=b; ${set.split(";")[0]}` });
   expect([page.status, await page.text()]).toEqual([200, "the page"]);
+
+  // After a new start on the same port the key still works, and this login doesn't.
+  expect(set).not.toContain(api.key);
+  const { port } = api;
+  await api.stop();
+  const again = serve(w, () => new Response("the page"), port);
+  expect(again.key).toBe(api.key);
+  expect((await again.get("/v1/info", { Cookie: set.split(";")[0]! })).status).toBe(401);
+  expect((await again.get("/v1/info")).status).toBe(200);
 
   // Refusals carry these too.
   for (const r of [page, link, await api.get("/v1/info"), await api.get("/v1/info", {})]) {

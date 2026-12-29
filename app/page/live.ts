@@ -89,6 +89,8 @@ export type Live = {
   info?: Info;
   /** False from a failure until everything is there again. What was loaded last stays. */
   isConnected: boolean;
+  /** The server is there and refuses this browser: it was started again, and knows no earlier login. */
+  isLoggedOut?: boolean;
 };
 
 let live: Live = { isConnected: true };
@@ -107,7 +109,8 @@ export const threadNow = (name: string) => live.threads?.get(name);
 
 /** Shows the thread as an action left it, unless the live updates told something newer than `before` already. */
 export function take(thread: Thread, before: Thread | undefined) {
-  if (live.threads && threadNow(thread.name) === before)
+  const now = threadNow(thread.name);
+  if (live.threads && (now === before || (now && now.updatedAt < thread.updatedAt)))
     set({ threads: new Map(live.threads).set(thread.name, thread) });
 }
 
@@ -178,7 +181,14 @@ export function connect() {
   clearTimeout(retry);
   const opened = new EventSource("/v1/events");
   source = opened;
-  opened.onerror = () => lost();
+  opened.onerror = () => {
+    lost();
+    // The error doesn't say why.
+    void fetch("/v1/info").then(
+      ({ status }) => set({ isLoggedOut: status === 401 }),
+      () => set({ isLoggedOut: false }),
+    );
+  };
 
   function on<K extends keyof LiveEvents>(event: K, is: Check<LiveEvents[K]>, handle: (data: LiveEvents[K]) => void) {
     opened.addEventListener(event, ({ data }: MessageEvent<string>) => {

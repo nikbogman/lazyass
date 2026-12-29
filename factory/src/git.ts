@@ -204,19 +204,20 @@ export async function mergeTree(cwd: string, ours: string, theirs: string) {
  */
 async function touched(s: State, wt: string, unpushed: boolean): Promise<string[]> {
   const branch = `refs/heads/${branchOf(s.name)}`;
-  const range = unpushed ? [branch, "--not", "--remotes=origin"] : [`${s.baseSha}..${branch}`];
+  // Without a "--" after them, git looks for files with these names, and fails if there is one or the path is too long.
+  const range = [...(unpushed ? [branch, "--not", "--remotes=origin"] : [`${s.baseSha}..${branch}`]), "--"];
   const names = ["-z", "--name-only", "--no-renames"];
   const paths = zlist(await git(wt, ["log", "--format=", ...names, "--no-merges", ...range]));
   const merges = (await git(wt, ["rev-list", "--merges", "--parents", ...range])).split("\n").filter(Boolean);
   const onGitHub = async (commit: string) =>
-    !(await git(wt, ["rev-list", "-1", commit, "--not", "--remotes=origin"])).trim();
+    !(await git(wt, ["rev-list", "-1", commit, "--not", "--remotes=origin", "--"])).trim();
   for (const line of merges) {
     const [merge = "", ...parents] = line.trim().split(" ");
     let main: string | undefined;
     for (const parent of parents)
       if ((await isAncestor(wt, parent, s.baseSha)) || (unpushed && (await onGitHub(parent)))) main = parent;
     for (const parent of main ? [main] : parents)
-      paths.push(...zlist(await git(wt, ["diff-tree", "-r", ...names, parent, merge])));
+      paths.push(...zlist(await git(wt, ["diff-tree", "-r", ...names, parent, merge, "--"])));
   }
   return paths;
 }
@@ -231,7 +232,7 @@ export async function forbidden(s: State, unpushedTo?: string): Promise<Map<stri
   const committed = await touched(s, wt, unpushedTo !== undefined);
   const own = new Set([...s.copied, ...s.setupFiles]);
   const pending = [
-    ...zlist(await git(wt, ["diff", "-z", "--name-only", "--no-renames", "HEAD"])),
+    ...zlist(await git(wt, ["diff", "-z", "--name-only", "--no-renames", "HEAD", "--"])),
     ...(await untracked(wt)).filter((p) => !own.has(p)),
   ];
   const paths = [...new Set([...committed, ...pending].map((p) => p.replace(/^\n/, "")))].filter(Boolean);
@@ -274,7 +275,7 @@ export async function commitAll(s: State, message: string) {
 /** Throws away what `setup` or `check` left behind. Only safe after commitAll. */
 export async function discardNoise(s: State) {
   const wt = worktreeDir(s.name);
-  await git(wt, ["reset", "--quiet", "--hard", "HEAD"]);
+  await git(wt, ["reset", "--quiet", "--hard", "HEAD", "--"]);
   const own = new Set([...s.copied, ...s.setupFiles]);
   // A process just killed may hold a file for a moment on Windows.
   for (const p of await untracked(wt))
@@ -286,7 +287,7 @@ export async function uncommitted(s: State): Promise<string[]> {
   const wt = worktreeDir(s.name);
   const own = new Set([...s.copied, ...s.setupFiles]);
   return [
-    ...zlist(await git(wt, ["diff", "-z", "--name-only", "--no-renames", "HEAD"])),
+    ...zlist(await git(wt, ["diff", "-z", "--name-only", "--no-renames", "HEAD", "--"])),
     ...(await untracked(wt)).filter((p) => !own.has(p) && !p.startsWith(".lazyass/")),
   ];
 }
@@ -302,10 +303,10 @@ export const headOf = async (s: State) =>
 
 /** Whether the branch differs from a commit, by default the one it started from. */
 export const hasChanges = async (s: State, since = s.baseSha) =>
-  (await gitTry(worktreeDir(s.name), ["diff", "--quiet", since, `refs/heads/${branchOf(s.name)}`])).code !== 0;
+  (await gitTry(worktreeDir(s.name), ["diff", "--quiet", since, `refs/heads/${branchOf(s.name)}`, "--"])).code !== 0;
 
 export const filesBetween = async (s: State, from: string, to: string) =>
-  zlist(await git(worktreeDir(s.name), ["diff", "-z", "--name-only", "--no-renames", from, to]));
+  zlist(await git(worktreeDir(s.name), ["diff", "-z", "--name-only", "--no-renames", from, to, "--"]));
 
 /** Every file the branch changed since it started, as `git diff --name-status` has it. */
 export const changedFiles = async (s: State) =>
@@ -316,6 +317,7 @@ export const changedFiles = async (s: State) =>
       "--no-renames",
       s.baseSha,
       `refs/heads/${branchOf(s.name)}`,
+      "--",
     ])
   ).trim();
 

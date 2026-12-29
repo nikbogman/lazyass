@@ -2,7 +2,7 @@
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { apiKey } from "../../factory/src/api/key.ts";
+import { dropTickets, ticketLink, ticketPage } from "../../factory/src/api/key.ts";
 import { serveApi } from "../../factory/src/api/server.ts";
 import { hasCode, home, lockFile } from "../../factory/src/state.ts";
 import { buildPage } from "./page.ts";
@@ -14,19 +14,21 @@ function portFrom(args: string[]): number {
   return port;
 }
 
-/** `BROWSER`, or what the system opens a link with. */
-function opener(url: string): string[] {
-  if (process.env.BROWSER) return [process.env.BROWSER, url];
-  if (process.platform === "win32") return ["rundll32", "url.dll,FileProtocolHandler", url];
-  return [process.platform === "darwin" ? "open" : "xdg-open", url];
+/** `BROWSER`, or what the system opens a link or a file with. */
+function opener(what: string): string[] {
+  if (process.env.BROWSER) return [process.env.BROWSER, what];
+  if (process.platform === "win32") return ["rundll32", "url.dll,FileProtocolHandler", what];
+  return [process.platform === "darwin" ? "open" : "xdg-open", what];
 }
 
-/** The link holds the key, so it is only shown when no browser can be opened. */
-async function openBrowser(link: string) {
+async function openBrowser(port: number) {
+  // Whoever opens a link first is let in, and only Windows hides the arguments of a program from other users.
+  const isHidden = process.platform === "win32";
+  const what = isHidden ? ticketLink(port) : ticketPage(port);
   const isOpened = await (async () => {
     try {
       // On its own, so that Ctrl+C here doesn't end a browser that this has started.
-      const p = Bun.spawn(opener(link), { stdio: ["ignore", "ignore", "ignore"], detached: true, windowsHide: true });
+      const p = Bun.spawn(opener(what), { stdio: ["ignore", "ignore", "ignore"], detached: true, windowsHide: true });
       p.unref();
       // Some openers only end with the browser.
       return (await Promise.race([p.exited, Bun.sleep(5000)])) || 0;
@@ -34,7 +36,10 @@ async function openBrowser(link: string) {
       return 1;
     }
   })();
-  if (isOpened !== 0) console.log(`No browser could be opened. Open this link yourself:\n${link}`);
+  const [works, link] = ["It works once, within 10 minutes:", () => ticketLink(port)];
+  if (isOpened !== 0) console.log(`No browser could be opened. Open this link yourself. ${works}\n${link()}`);
+  // Some browsers may not read files in a hidden folder, and nothing tells.
+  else if (!isHidden) console.log(`If no page opens, open this link yourself. ${works}\n${link()}`);
 }
 
 /**
@@ -59,12 +64,18 @@ export async function main(args: string[]) {
     free?.close();
     if (free)
       throw new Error(`Another program uses port ${port}. Choose one with: lazyass app --port <n>`, { cause: e });
-    const url = `http://127.0.0.1:${port}`;
-    console.log(`It already runs at ${url}`);
-    return openBrowser(`${url}/?key=${apiKey()}`);
+    console.log(`It already runs at http://127.0.0.1:${port}`);
+    return openBrowser(port);
   }
-  const held = lockOf(Number(new URL(server.url).port));
-  process.on("exit", () => held?.close());
+  const own = Number(new URL(server.url).port);
+  const held = lockOf(own);
+  dropTickets(own); // of one that was killed
+  setInterval(dropTickets, 60_000);
+  process.on("exit", () => {
+    dropTickets(own);
+    held?.close();
+  });
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit());
   console.log(`${server.url}\nCtrl+C stops it. Threads go on without it.`);
-  await openBrowser(`${server.url}/?key=${server.key}`);
+  await openBrowser(own);
 }

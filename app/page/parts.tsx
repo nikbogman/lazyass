@@ -157,11 +157,19 @@ export const Notice = ({
 
 /** Says that there is no connection, for as long as that is so. */
 export function Offline() {
-  const { isConnected, threads } = useLive();
+  const { isConnected, isLoggedOut, threads } = useLive();
   if (isConnected) return null;
   return (
     <Notice again={{ label: "Try again", onClick: connect }}>
-      No connection.{threads ? " You see what was loaded last." : ""}
+      {isLoggedOut ? (
+        <>
+          The page was started again, so this browser is not logged in anymore. Run <code>lazyass app</code> in a
+          terminal, then go on here. What you typed stays.
+        </>
+      ) : (
+        "No connection."
+      )}
+      {threads ? " You see what was loaded last." : ""}
     </Notice>
   );
 }
@@ -287,11 +295,12 @@ export const Empty = ({ title, text, children }: { title: string; text: string; 
   </div>
 );
 
-export const Count = ({ n, what }: { n: number; what: string }) =>
+/** How many threads need the user. */
+export const Count = ({ n, where = "" }: { n: number; where?: string }) =>
   n ? (
     <span className="badge">
       {n}
-      <span className="sr"> {what}</span>
+      <span className="sr">{` need${n === 1 ? "s" : ""} you${where}`}</span>
     </span>
   ) : null;
 
@@ -299,7 +308,7 @@ export const Count = ({ n, what }: { n: number; what: string }) =>
 export const AllProjects = ({ others }: { others: number }) => (
   <span className="all-ico">
     <Icon name="folder" size={24} />
-    <Count n={others} what="need you in other projects" />
+    <Count n={others} where=" in other projects" />
   </span>
 );
 
@@ -311,7 +320,7 @@ export const Tabs = ({ project, at }: { project: ProjectView; at: "threads" | "d
         <Icon name="list" size={24} />
       </span>
       Threads
-      <Count n={project.needsYou} what="need you" />
+      <Count n={project.needsYou} />
     </a>
     <a href={detailsPath(project.id)} aria-current={at === "details" ? "page" : undefined}>
       <span className="ico">

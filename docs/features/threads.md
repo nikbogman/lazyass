@@ -1,0 +1,32 @@
+---
+covers: app/page/app.tsx, app/page/view.ts, app/page/parts.tsx
+checked: 2026-12-29
+---
+# The list of threads
+
+Shows every thread of a project, and first those that need the user.
+
+## What it does
+- The threads are in groups: "Your turn", "In progress", "On hold" and "Finished", each with its number of threads. A group without threads isn't there.
+- Each thread shows its name and its state in words, with an icon and the agent that has it now or had it last.
+- "Your turn" has threads with a question, stuck or stopped ones, and those that are ready to merge, in that order. Only these have a colour: violet, red and green.
+- "In progress" has running threads. One at a usage limit says when it goes on, such as "Goes on at 15:40", with the date if that is another day.
+- "On hold" has threads that are paused or wait their turn.
+- "Finished" has merged and cancelled threads with their date, and pull requests that were closed without merging.
+- "Finished" is closed at first, and in the sidebar "On hold" too. A group with the open thread in it is open.
+- A change shows by itself within a few seconds, without a reload.
+- The folder at the top has a number: how many threads need the user in other projects.
+- A project without threads says "No threads yet" and offers "New request".
+
+## Ways to reach it
+- phone: it is the first screen, and the tab "Threads"
+- desktop: always there, in the sidebar
+
+## Proof it works
+- Open the page: `films` has 4 threads in "Your turn", 3 in "In progress", 2 in "On hold" and 3 in "Finished".
+- Open "Finished": `faster-search` says "Merged 2 January", with a year if that isn't this one, `film-posters` "Closed, not merged", and `export-to-pdf` "Cancelled" with today's date.
+- Open a thread, then go back: the same threads are in the same groups. A group that was opened by hand may be closed again.
+- Reload: the same threads are in the same groups.
+
+## Traps
+- For the first seconds a finished thread says "Done" in "Your turn", until GitHub has been asked about its pull request. Then it is "Ready to merge", or in "Finished".

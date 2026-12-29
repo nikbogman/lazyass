@@ -1,6 +1,16 @@
 // The secret key of the API. Without it, another user of this computer could start agents as you.
 import { timingSafeEqual } from "node:crypto";
-import { chmodSync, linkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { hasCode, home } from "../state.ts";
@@ -22,6 +32,8 @@ export function makePrivate(file: string) {
   run("icacls.exe", file, "/reset");
   run("icacls.exe", file, "/inheritance:r", "/grant:r", `*${sid}:F`);
 }
+
+export const random = () => crypto.getRandomValues(new Uint8Array(32)).toHex();
 
 function read(file: string): string | undefined {
   let key: string;
@@ -45,7 +57,7 @@ export function apiKey(): string {
   try {
     writeFileSync(made, "", { mode: 0o600 });
     makePrivate(made); // before the key is in it
-    writeFileSync(made, crypto.getRandomValues(new Uint8Array(32)).toHex());
+    writeFileSync(made, random());
     // Whole or not at all, and never over the key of another server that starts now.
     linkSync(made, file);
   } catch (e) {
@@ -54,6 +66,57 @@ export function apiKey(): string {
     rmSync(made, { force: true });
   }
   return read(file)!;
+}
+
+const TICKET_MS = 10 * 60_000;
+const tickets = () => join(home(), "tickets");
+/** Named after its hash, so that the name tells nobody the ticket, and after the only server that takes it. */
+const ticketFile = (port: number, ticket: string) =>
+  join(tickets(), `${port}-${new Bun.CryptoHasher("sha256").update(ticket).digest("hex")}`);
+
+/** Removes the tickets that are too old, or all those of one server. */
+export function dropTickets(ofPort?: number) {
+  mkdirSync(tickets(), { recursive: true, mode: 0o700 });
+  for (const name of readdirSync(tickets())) {
+    const file = join(tickets(), name);
+    const madeAt = statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    if (Date.now() - madeAt > TICKET_MS || name.startsWith(`${ofPort}-`)) rmSync(file, { force: true });
+  }
+}
+
+/** Lets one browser in, once, within 10 minutes. The link has this and not the key. */
+export function ticketLink(port: number): string {
+  dropTickets();
+  const ticket = random();
+  writeFileSync(ticketFile(port, ticket), "", { mode: 0o600 });
+  return `http://127.0.0.1:${port}/?ticket=${ticket}`;
+}
+
+/**
+ * A file that leads to a new link, for the program that opens it: other users of this computer may read the arguments
+ * of a program, but not this file. It goes with its ticket.
+ */
+export function ticketPage(port: number): string {
+  const link = ticketLink(port);
+  const file = `${ticketFile(port, new URL(link).searchParams.get("ticket")!)}.html`;
+  const page = `<!doctype html><meta http-equiv="refresh" content="0; url=${link}">`;
+  writeFileSync(file, page, { mode: 0o600, flag: "wx" });
+  return file;
+}
+
+/** Whether this is a ticket. Then it no longer is one. */
+export function takeTicket(port: number, given: string | null): boolean {
+  if (!given) return false;
+  const file = ticketFile(port, given);
+  try {
+    const { mtimeMs } = statSync(file);
+    unlinkSync(file); // fails if another request was first
+    rmSync(`${file}.html`, { force: true });
+    return Date.now() - mtimeMs <= TICKET_MS;
+  } catch (e) {
+    if (hasCode(e, "ENOENT")) return false;
+    throw e;
+  }
 }
 
 /** Compares in constant time. */

@@ -8,6 +8,12 @@ setDefaultTimeout(120_000);
 afterAll(cleanup);
 
 describe.concurrent("quick", () => {
+  test("a file named like a commit doesn't confuse git", async () => {
+    const w = world({ scenario: { build: [{ write: { "feature.txt": "done", HEAD: "x" }, commit: true }] } });
+    expect(await w.feature()).toStartWith("[feat] done: https://github.example/pr/1");
+    expect(w.files(w.origin, "lazyass/feat")).toContain("HEAD");
+  });
+
   test("request to pull request, main checkout untouched", async () => {
     const w = world({
       config: { ...CONFIG, setup: ["bun setup.ts"], copy: [".env", "local", "players.json"] },

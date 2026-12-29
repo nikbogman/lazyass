@@ -101,7 +101,7 @@ export function ChangeProject(props: {
               <span className="name">{p.name}</span>
               <span className="sub">{p.note}</span>
             </span>
-            <Count n={p.needsYou} what="need you" />
+            <Count n={p.needsYou} />
             {p.id === now ? <Icon name="check" /> : null}
           </a>
         ))}

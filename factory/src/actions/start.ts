@@ -46,8 +46,25 @@ function nameFor(request: string): string {
   return words || `request-${new Date().toLocaleString("sv").replace(/[-:]/g, "").replace(" ", "-")}`;
 }
 
-/** Why the finished work could not become a pull request. */
-export async function cannotPublish(project: string): Promise<ActionError | undefined> {
+type GithubLogin = Awaited<ReturnType<typeof githubLogin>>;
+const goodLogins = new Map<string, { login: Promise<GithubLogin>; at: number }>();
+/**
+ * Asks once a minute for all projects of a host: `gh` asks GitHub itself, which counts against the user's limit. A login
+ * that doesn't work is asked again each time, so that the user sees at once that it is repaired.
+ */
+function recentLogin(...[gh, o]: Parameters<typeof githubLogin>): Promise<GithubLogin> {
+  const which = JSON.stringify([gh, o.host]);
+  const known = goodLogins.get(which);
+  if (known && performance.now() - known.at < 60_000) return known.login;
+  const asked = { login: githubLogin(gh, o), at: performance.now() };
+  goodLogins.set(which, asked);
+  const forget = () => void (goodLogins.get(which) === asked && goodLogins.delete(which));
+  asked.login.then((login) => (login.isIn ? undefined : forget()), forget);
+  return asked.login;
+}
+
+/** Why the finished work could not become a pull request. `isLook`: only to show it, so a recent login counts too. */
+export async function cannotPublish(project: string, isLook = false): Promise<ActionError | undefined> {
   const problem = (text: string, full?: string) => new ActionError("project_problem", text, { full });
   const origin = await gitTry(project, ["remote", "get-url", "origin"]);
   if (origin.code !== 0)
@@ -61,7 +78,11 @@ export async function cannotPublish(project: string): Promise<ActionError | unde
   if (url.startsWith("https:") && !URL.canParse(url))
     return problem(`the address of "origin" is not a valid one. Correct it with: git remote set-url origin <url>`);
   const known = url.startsWith("https:") ? new URL(url).hostname : /[@/]github\.com[:/]/.test(url) && "github.com";
-  const login = await githubLogin(gh, { cwd: project, host: known || undefined, timeoutMs: 60_000 });
+  const login = await (isLook ? recentLogin : githubLogin)(gh, {
+    cwd: project,
+    host: known || undefined,
+    timeoutMs: 60_000,
+  });
   if (login.isIn) return;
   const said = login.reason ?? login.said;
   const todo = "Check your connection, or log in with: gh auth login";

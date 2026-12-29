@@ -8,7 +8,7 @@ import { exec } from "../process.ts";
 import { home, screenshotDir, type State } from "../state.ts";
 import { notFound, refusal, report, safely, send } from "./answer.ts";
 import { liveUpdates } from "./events.ts";
-import { apiKey, isKey } from "./key.ts";
+import { apiKey, isKey, random, takeTicket } from "./key.ts";
 import { all, allProjects, info, ofThread, thread } from "./read.ts";
 import { documentsOf, screenshotsOf } from "./thread.ts";
 import type { Connection, Threads } from "./types.ts";
@@ -23,7 +23,7 @@ const HEADERS = {
     ...["base-uri", "form-action", "frame-ancestors"].map((rule) => `${rule} 'none'`),
   ].join("; "),
   "X-Content-Type-Options": "nosniff",
-  "Referrer-Policy": "no-referrer", // the first address has the key in it
+  "Referrer-Policy": "no-referrer", // the first address may have the key in it
 };
 
 /** Both only give what the thread's own list has, so no name can lead out of its folder. */
@@ -144,14 +144,16 @@ async function answer(request: Request, server: Bun.Server<undefined>, live: Liv
 /**
  * Starts the server, on a free port with `port: 0`. `page` answers what is not under `/v1`, behind the same checks.
  * It is a function because Bun serves an HTML import in `routes` by itself, without them.
- * Opening `<url>/?key=<key>` once lets a browser in: a cookie remembers the key.
+ * Opening `<url>/?ticket=<ticket>` lets a browser in until this server stops. `?key=<key>` does the same.
  */
 export function serveApi(o: { port: number; page?: Handler }) {
   const key = apiKey();
+  // What the cookie holds. Not the key: whatever has this port after the server gets the cookie from an open tab.
+  const session = random();
   const live = liveUpdates(reviveLost);
 
   async function respond(request: Request, server: Bun.Server<undefined>): Promise<Response> {
-    const { port } = server;
+    const port = server.port!;
     // A website can point its own name at this machine, or send requests here from its page.
     const host = request.headers.get("host");
     if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)
@@ -162,19 +164,21 @@ export function serveApi(o: { port: number; page?: Handler }) {
 
     const url = new URL(request.url);
     const cookie = `lazyass-${port}`; // browsers send a cookie to every port, so each server has its own
-    const inLink = request.method === "GET" && url.pathname === "/" ? url.searchParams.get("key") : null;
-    if (isKey(inLink, key)) {
-      url.searchParams.delete("key");
-      const headers = {
-        Location: `/${url.search}`,
-        "Set-Cookie": `${cookie}=${key}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict`,
-      };
-      return new Response(null, { status: 303, headers });
+    const inLink = request.method === "GET" && url.pathname === "/" ? url.searchParams : undefined;
+    const hasTicket = !!inLink && takeTicket(port, inLink.get("ticket"));
+    if (inLink && (hasTicket || isKey(inLink.get("key"), key))) {
+      inLink.delete("key");
+      inLink.delete("ticket");
+      const [to, login] = [`/${url.search}`, `${cookie}=${session}; Path=/; HttpOnly; SameSite=Strict`];
+      // A browser that comes from a file would not send the new cookie after a redirect: that counts as the file's.
+      if (hasTicket)
+        return new Response("Opening the page", { headers: { Refresh: `0; url=${to}`, "Set-Cookie": login } });
+      return new Response(null, { status: 303, headers: { Location: to, "Set-Cookie": login } });
     }
     const bearer = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
     const remembered = new Bun.CookieMap(request.headers.get("cookie") ?? "").get(cookie);
-    if (!isKey(bearer, key) && !isKey(remembered, key))
-      return refusal("not_allowed", "The key is missing or wrong. Open the page with: lazyass app", 401);
+    if (!isKey(bearer, key) && !isKey(remembered, session))
+      return refusal("not_allowed", "Not logged in, or not anymore. Open the page with: lazyass app", 401);
 
     if (url.pathname === "/v1" || url.pathname.startsWith("/v1/")) return answer(request, server, live);
     return o.page ? o.page(request) : notFound();

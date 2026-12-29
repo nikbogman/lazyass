@@ -37,6 +37,8 @@ lazyass start --project my-app add sorting by rating
 
 Meanwhile you can ask for the status, change the request, pause or cancel. If the factory gets stuck, it says why.
 
+You can also do all of this in a page in your browser: `lazyass app` opens it.
+
 **[Install and use the factory](factory/README.md)**
 
 ## License
