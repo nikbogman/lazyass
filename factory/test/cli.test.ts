@@ -84,6 +84,20 @@ describe.concurrent("start", () => {
     expect((await w.cli(["status", name, "--wait"])).out).toStartWith(`[${name}] done`);
   });
 
+  test("names a request without Latin letters after the date and time, and keeps its words", async () => {
+    const w = world();
+    const words = "добави сортиране, „по дата“";
+    const r = await w.cli(["start", words]);
+    expect([r.err, r.code]).toEqual(["", 0]);
+    const name = /^\[(request-\d{8}-\d{6})\] started in /.exec(r.out)?.[1];
+    expect(name).toBeDefined();
+    expect(w.state(name).request).toBe(words);
+    expect((await w.cli(["status", name!, "--wait"])).out).toStartWith(`[${name}] done`);
+    // Only a missing name is made up.
+    expect((await w.cli(["start", "--name", "", words])).err).toStartWith('Invalid feature name ""');
+    expect((await w.cli(["start", "--name", "сортиране", words])).err).toStartWith("Invalid feature name");
+  });
+
   test("takes a project by path or as a folder next to the clone", async () => {
     const w = world();
     const clone = join(w.root, "lazyass");

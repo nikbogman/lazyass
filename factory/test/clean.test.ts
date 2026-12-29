@@ -2,8 +2,9 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { killTree } from "../src/process.ts";
 import { lockFile } from "../src/state.ts";
-import { cleanup, running, sh, until, world, write } from "./helpers.ts";
+import { cleanup, REPO, running, sh, until, world, write } from "./helpers.ts";
 
 setDefaultTimeout(120_000);
 afterAll(cleanup);
@@ -59,6 +60,31 @@ describe.concurrent("clean", () => {
     expect((await w.cli(["cancel", "feat"])).out).toBe("[feat] is done and cleaned up: nothing to cancel.");
     expect(w.state().status).toBe("done");
     expect((await w.cli(["clean", "feat"])).code).toBe(1);
+  });
+
+  test("killed halfway, it has already said what it removed", async () => {
+    const w = world();
+    for (const [i, name] of ["a", "b"].entries()) {
+      const feature = w.own(name);
+      write(w.root, { [`scenario-${name}/gh-number`]: String(i + 1) });
+      await feature.start();
+      expect(await feature.run("status", name, "--wait")).toStartWith(`[${name}] done`);
+      const headRefOid = sh(w.project, "git", "rev-parse", `lazyass/${name}`);
+      write(w.scenario, { [`pr-${i + 1}.json`]: JSON.stringify({ state: "MERGED", headRefOid }) });
+    }
+    write(w.scenario, { "view-gate": "/pr/2" });
+    const p = Bun.spawn([process.execPath, join(REPO, "factory", "src", "cli.ts"), "clean"], {
+      cwd: w.project,
+      env: w.env,
+      stdout: "pipe",
+      stderr: "ignore",
+      windowsHide: true,
+    });
+    await w.atGate("view");
+    await killTree(p.pid);
+    rmSync(join(w.scenario, "view-gate"));
+    expect((await new Response(p.stdout).text()).trim()).toBe("[a] cleaned: the pull request is merged.");
+    expect([existsSync(w.worktree("a")), existsSync(w.worktree("b"))]).toEqual([false, true]);
   });
 
   test("leaves a feature alone that is not merged or not safe to remove", async () => {
