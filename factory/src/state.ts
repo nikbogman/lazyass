@@ -104,6 +104,8 @@ export type Status =
 
 type Common = {
   name: string;
+  /** The `id` its sender gave the start, so that sending it again starts nothing new. */
+  startId?: string;
   project: string;
   /** Snapshot taken at start. Never re-read, so agents can't widen their own permissions. */
   config: Config;
@@ -221,6 +223,7 @@ const isStatus: { [K in Status["status"]]: Check<Extract<Status, { status: K }>>
 
 const isCommon = shape<Common>({
   name: isText,
+  startId: maybe(isText),
   project: isText,
   config: shape<Config>({
     setup: isTexts,
@@ -310,6 +313,20 @@ export const screenshotDir = (name: string) => join(featureDir(name), "screensho
 export const hasScreenshots = (name: string) =>
   existsSync(screenshotDir(name)) && readdirSync(screenshotDir(name)).length > 0;
 
+export type ActionCode = "invalid" | "not_found" | "name_taken" | "not_allowed" | "project_problem" | "failed";
+
+/** A refusal: what was asked can't be done, and the message tells the user why. Any other error is unexpected. */
+export class ActionError extends Error {
+  constructor(
+    readonly code: ActionCode,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = "ActionError";
+  }
+}
+
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export const hasCode = (e: unknown, code: string) => e instanceof Error && "code" in e && e.code === code;
 
@@ -325,7 +342,7 @@ export function load(name: string): State | undefined {
   try {
     return parseState(text);
   } catch (e) {
-    throw new Error(`${file} is damaged: ${messageOf(e)}`, { cause: e });
+    throw new ActionError("failed", `${file} is damaged: ${messageOf(e)}`, { cause: e });
   }
 }
 

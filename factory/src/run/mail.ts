@@ -5,25 +5,29 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { featureDir, lock, type State } from "../state.ts";
+import { ActionError, featureDir, lock, type State } from "../state.ts";
 
 export function mailLock(name: string) {
   const held = lock(name, 30_000, "mail.db");
-  if (!held) throw new Error(`[${name}] is busy. Try again.`);
+  if (!held) throw new ActionError("failed", `[${name}] is busy. Try again.`);
   return held;
 }
 
 export const pauseFile = (name: string) => join(featureDir(name), "pause");
 const mailDir = (name: string) => join(featureDir(name), "messages");
 
-/** Call with the mail lock. Returns the message's id; ids sort by age. */
-export function leave(name: string, words: string): string {
-  const id = `${String(Date.now()).padStart(15, "0")}-${process.pid}`;
+/** Call with the mail lock. Returns the message's id; ids sort by age. `sender` is a UUID, and finds it in `sent`. */
+export function leave(name: string, words: string, sender: string = crypto.randomUUID()): string {
+  const id = `${String(Date.now()).padStart(15, "0")}-${sender}`;
   mkdirSync(mailDir(name), { recursive: true });
   writeFileSync(join(mailDir(name), `${id}.tmp`), words);
   renameSync(join(mailDir(name), `${id}.tmp`), join(mailDir(name), id));
   return id;
 }
+
+/** The id of the message that was left with this `sender`, handled or not. */
+export const sent = (name: string, sender: string): string | undefined =>
+  existsSync(mailDir(name)) ? readdirSync(mailDir(name)).find((f) => f.slice(16) === sender) : undefined;
 
 /** Messages not handled yet. The files stay; state.json records what was handled, in the same write as its effect. */
 export function pending(s: State): string[] {

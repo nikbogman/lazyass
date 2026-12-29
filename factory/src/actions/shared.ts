@@ -6,21 +6,20 @@ import { join } from "node:path";
 import { ROOT } from "../paths.ts";
 import { killTree } from "../process.ts";
 import { takePlace } from "../run/queue.ts";
-import { alive, featureDir, home, load, lock, messageOf, type State, update } from "../state.ts";
+import {
+  type ActionCode,
+  ActionError,
+  alive,
+  featureDir,
+  home,
+  load,
+  lock,
+  messageOf,
+  type State,
+  update,
+} from "../state.ts";
 
-export type ActionCode = "invalid" | "not_found" | "name_taken" | "not_allowed" | "project_problem" | "failed";
-
-/** A refusal: what was asked can't be done, and the message tells the user why. Any other error is unexpected. */
-export class ActionError extends Error {
-  constructor(
-    readonly code: ActionCode,
-    message: string,
-    options?: ErrorOptions,
-  ) {
-    super(message, options);
-    this.name = "ActionError";
-  }
-}
+export { type ActionCode, ActionError } from "../state.ts";
 
 /** Turns a plain error from lower down into a refusal. For `catch`. */
 export const refuse =
@@ -85,17 +84,33 @@ function reclaim(name: string): boolean {
   }
 }
 
-/** Launches the process again for every queued feature that lost it, except `skip`. It keeps its position. */
-export function revive(skip?: string) {
+/** The features for which this holds. A damaged one is left out: `status` says so. */
+function featuresThat(hold: (name: string) => boolean): string[] {
   const dir = join(home(), "features");
-  const lost = (existsSync(dir) ? readdirSync(dir) : []).filter((name) => {
+  return (existsSync(dir) ? readdirSync(dir) : []).filter((name) => {
     try {
-      return name !== skip && reclaim(name);
+      return hold(name);
     } catch {
-      return false; // damaged: `status` says so
+      return false;
     }
   });
-  lost.forEach(launch); // only now that all of them are marked
+}
+
+/** Launches the process again for every queued feature that lost it, except `skip`. It keeps its position. */
+export function revive(skip?: string) {
+  featuresThat((name) => name !== skip && reclaim(name)).forEach(launch); // only now that all of them are marked
+}
+
+/** Whether `revive` has something to do, for a process that must not be the parent of a run. */
+export const needsRevival = () => featuresThat((name) => isLost(load(name))).length > 0;
+
+/** The feature that was started with this `id`. */
+export const startedWith = (id: string): State | undefined =>
+  featuresThat((name) => load(name)?.startId === id).map(load)[0];
+
+/** Launches a run that never came up, because whoever saved the state was killed before it could launch it. */
+export function relaunch(s: State) {
+  if (s.status === "running" && s.pid === undefined && !alive(s)) launch(s.name);
 }
 
 /** Stops the run, if there is one, and returns the feature's lock. */

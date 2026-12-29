@@ -7,7 +7,7 @@ import { undoUpdate } from "../run/end.ts";
 import { pauseFile } from "../run/mail.ts";
 import { isWhole, leftNoise, update, worktreeDir } from "../state.ts";
 import { isCleanedUp } from "./allowed.ts";
-import { existing, revive, takeLock } from "./shared.ts";
+import { existing, refuse, revive, takeLock } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";
 
 export type Cancelled =
@@ -37,7 +37,7 @@ export async function cancel(o: { name: string }): Promise<Cancelled> {
       else await commitAll(s, "Unfinished work, saved by cancel");
     }
     const pullRequest = s.prUrl ? { url: s.prUrl, notClosed: await closePullRequest(s.prUrl, s.project) } : undefined;
-    await removeWorktree(s);
+    await removeWorktree(s).catch(refuse("failed")); // a program has it open
     rmSync(pauseFile(name), { force: true });
     update(s, { status: "cancelled" });
     return { kind: "cancelled", branch: branchOf(name), pullRequest };

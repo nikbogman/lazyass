@@ -1,15 +1,15 @@
-// The API: reading threads over HTTP. It only listens on this computer, and only answers who has the key.
+// The API: threads over HTTP. It only listens on this computer, and only answers who has the key.
 import { join } from "node:path";
 
-import { version } from "../../package.json";
-import { type ActionCode, ActionError, existing } from "../actions/shared.ts";
-import { detailsOf, statusOf, statusOfAll } from "../actions/status.ts";
-import { places } from "../run/queue.ts";
-import { home, LEVELS, messageOf, RECIPES, screenshotDir, type State } from "../state.ts";
+import { needsRevival } from "../actions/shared.ts";
+import { ROOT } from "../paths.ts";
+import { exec } from "../process.ts";
+import { home, screenshotDir, type State } from "../state.ts";
+import { notFound, refusal, safely, send } from "./answer.ts";
 import { apiKey, isKey } from "./key.ts";
-import { maskWorktrees } from "./mask.ts";
-import { documentsOf, screenshotsOf, threadOf } from "./thread.ts";
-import type { ApiError, Info, Thread, Threads } from "./types.ts";
+import { all, allProjects, info, ofThread, thread } from "./read.ts";
+import { documentsOf, screenshotsOf } from "./thread.ts";
+import type { Threads } from "./types.ts";
 
 type Handler = (request: Request) => Response | Promise<Response>;
 
@@ -22,65 +22,6 @@ const HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer", // the first address has the key in it
 };
-
-const STATUS: Record<ActionCode, number> = {
-  invalid: 400,
-  not_found: 404,
-  name_taken: 409,
-  not_allowed: 409,
-  project_problem: 422,
-  failed: 500,
-};
-
-/** The only way out for text: all of it is masked, JSON by each string in it. */
-function send(body: string | object, init?: ResponseInit): Response {
-  const mask = maskWorktrees();
-  if (typeof body === "string") return new Response(mask(body), init);
-  const json = JSON.stringify(body, (_, value: unknown) => (typeof value === "string" ? mask(value) : value));
-  return new Response(json, { ...init, headers: { "Content-Type": "application/json; charset=utf-8" } });
-}
-
-const refusal = (code: ActionCode, message: string, status = STATUS[code]) =>
-  send({ error: { code, message } } satisfies ApiError, { status });
-const notFound = () => refusal("not_found", "There is nothing at this address.");
-
-/** Every thread that can be shown, and the names of the others: one of those must not take the list with it. */
-async function all(): Promise<Threads & Pick<Info, "damaged">> {
-  const threads: Thread[] = [];
-  const damaged: string[] = [];
-  for (const f of await statusOfAll()) {
-    try {
-      if (f.kind === "damaged" || f.state.name !== f.name) damaged.push(f.name);
-      else threads.push(threadOf(detailsOf(f.state, f.overlaps)));
-    } catch {
-      damaged.push(f.name);
-    }
-  }
-  return { threads, damaged };
-}
-
-/** What `read` gives of one thread. If its files don't allow that, it is refused as damaged. */
-async function ofThread<T>(name: string, read: (s: State) => T | Promise<T>): Promise<T> {
-  try {
-    const s = existing(name);
-    if (s.name !== name) throw new Error(`The state in the folder ${name} is of ${s.name}.`);
-    return await read(s);
-  } catch (e) {
-    if (e instanceof ActionError) throw e;
-    console.error(e);
-    throw new ActionError("failed", `[${name}] is damaged: its files can't be read.`, { cause: e });
-  }
-}
-
-async function info(): Promise<Info> {
-  const { damaged } = await all();
-  const base = { version, recipes: [...RECIPES], levels: [...LEVELS], damaged };
-  try {
-    return { ...base, threads: places() };
-  } catch (e) {
-    return { ...base, settingsProblem: messageOf(e).replaceAll(join(home(), "config.toml"), "config.toml") };
-  }
-}
 
 /** Both only give what the thread's own list has, so no name can lead out of its folder. */
 function document(s: State, file: string): Response {
@@ -104,28 +45,85 @@ function partsOf(pathname: string): string[] | undefined {
   }
 }
 
-async function answer(request: Request): Promise<Response> {
-  const parts = partsOf(new URL(request.url).pathname);
-  if (request.method !== "GET") return refusal("invalid", "Only GET works at this address.", 405);
-  const [, resource, name, kind, file, ...rest] = parts ?? [];
-  if (resource === "info" && name === undefined) return send(await info());
-  if (resource !== "threads" || rest.length) return notFound();
-  if (name === undefined) return send({ threads: (await all()).threads } satisfies Threads);
-  if (kind === undefined) return send(await ofThread(name, async () => threadOf(await statusOf({ name }))));
-  if (kind === "documents" && file !== undefined) return ofThread(name, (s) => document(s, file));
-  if (kind === "screenshots" && file !== undefined) return ofThread(name, (s) => screenshot(s, file));
-  return notFound();
+/**
+ * Lets `act.ts` do it in a process of its own, which ends right after. Actions wait for locks in a way that stops
+ * everything else in their process, and a run must not have the server as its parent, or it could end with it.
+ */
+async function apart(parts: string[], body = "{}"): Promise<Response> {
+  const cmd = [process.execPath, join(ROOT, "src", "api", "act.ts"), ...parts];
+  const r = await exec(cmd, { cwd: home(), input: body, timeoutMs: 30 * 60_000 });
+  if (r.err.trim()) console.error(r.err.trim());
+  const [, status, json] = /^(\d{3})\n([^]*)$/.exec(r.out) ?? [];
+  if (!status) throw new Error(`${parts.join(" ")} ended without an answer, with exit code ${r.code}.`);
+  return new Response(json, {
+    status: Number(status),
+    headers: { "Content-Type": "application/json; charset=utf-8" },
+  });
 }
 
-/** Everything that goes wrong becomes an answer. What the user can't act on is only in the server's own output. */
-async function safely(respond: () => Response | Promise<Response>): Promise<Response> {
-  try {
-    return await respond();
-  } catch (e) {
-    if (e instanceof ActionError) return refusal(e.code, e.message);
-    console.error(e);
-    return refusal("failed", "Something went wrong. The details are where the server was started.");
+let reviving = false;
+/** Starts the queued threads again that lost their process, say in a reboot. Nothing waits for it. */
+function reviveLost() {
+  if (reviving || !needsRevival()) return;
+  reviving = true;
+  void apart(["revive"])
+    .catch(console.error)
+    .finally(() => (reviving = false));
+}
+
+const MAX_BODY = 1024 * 1024;
+
+/** The body as text, or why it is refused. */
+async function bodyOf(request: Request): Promise<string | Response> {
+  const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  if (type !== "application/json") return refusal("invalid", "Send JSON, with Content-Type: application/json.", 415);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of request.body ?? []) {
+    size += chunk.byteLength;
+    if (size > MAX_BODY) return refusal("invalid", "That is too much text: 1 MB is the limit.", 413);
+    chunks.push(chunk);
   }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
+  } catch {
+    return refusal("invalid", "The body is not UTF-8 text.");
+  }
+}
+
+/** The methods that work at an address, or nothing if there is no such address. */
+function methodsAt([resource, name, kind, file, ...rest]: string[]): string[] | undefined {
+  if (rest.length) return;
+  if (name === undefined) {
+    const at = { info: ["GET"], projects: ["GET"], threads: ["GET", "POST"], clean: ["POST"], settings: ["PATCH"] };
+    return new Map(Object.entries(at)).get(resource ?? "");
+  }
+  if (resource !== "threads") return;
+  if (kind === undefined) return ["GET"];
+  if (file !== undefined) return kind === "documents" || kind === "screenshots" ? ["GET"] : undefined;
+  return ["messages", "pause", "resume", "cancel", "update"].includes(kind) ? ["POST"] : undefined;
+}
+
+async function read([resource, name, kind, file = ""]: string[]): Promise<Response> {
+  if (resource === "info") return send(await info());
+  if (resource === "projects") return send(await allProjects());
+  reviveLost();
+  if (name === undefined) return send({ threads: (await all()).threads } satisfies Threads);
+  if (kind === undefined) return send(await ofThread(name, () => thread(name)));
+  return ofThread(name, (s) => (kind === "documents" ? document(s, file) : screenshot(s, file)));
+}
+
+async function answer(request: Request): Promise<Response> {
+  const parts = partsOf(new URL(request.url).pathname)?.slice(1);
+  const methods = parts && methodsAt(parts);
+  if (!methods) return notFound();
+  if (!methods.includes(request.method))
+    return refusal("invalid", `Only ${methods.join(" and ")} works at this address.`, 405);
+  if (request.method === "GET") return read(parts);
+  const body = await bodyOf(request);
+  if (typeof body !== "string") return body;
+  if (parts[1] !== undefined) await ofThread(parts[1], () => undefined); // it exists, and is not damaged
+  return apart(parts, body);
 }
 
 /**
@@ -136,7 +134,8 @@ async function safely(respond: () => Response | Promise<Response>): Promise<Resp
 export function serveApi(o: { port: number; page?: Handler }) {
   const key = apiKey();
 
-  async function respond(request: Request, port: number): Promise<Response> {
+  async function respond(request: Request, server: Bun.Server<undefined>): Promise<Response> {
+    const { port } = server;
     // A website can point its own name at this machine, or send requests here from its page.
     const host = request.headers.get("host");
     if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)
@@ -161,7 +160,10 @@ export function serveApi(o: { port: number; page?: Handler }) {
     if (!isKey(bearer, key) && !isKey(remembered, key))
       return refusal("not_allowed", "The key is missing or wrong. Open the page with: lazyass app", 401);
 
-    if (url.pathname === "/v1" || url.pathname.startsWith("/v1/")) return answer(request);
+    if (url.pathname === "/v1" || url.pathname.startsWith("/v1/")) {
+      server.timeout(request, 0); // an action may take minutes, and Bun gives up after 10 seconds
+      return answer(request);
+    }
     return o.page ? o.page(request) : notFound();
   }
 
@@ -169,12 +171,13 @@ export function serveApi(o: { port: number; page?: Handler }) {
     hostname: "127.0.0.1",
     port: o.port,
     development: false,
-    async fetch(request, { port }) {
-      const response = await safely(() => respond(request, port!));
+    async fetch(request, server) {
+      const response = await safely(() => respond(request, server));
       for (const [name, value] of Object.entries(HEADERS)) response.headers.set(name, value);
       if (!response.headers.has("Cache-Control")) response.headers.set("Cache-Control", "no-store");
       return response;
     },
   });
+  reviveLost();
   return { url: `http://127.0.0.1:${server.port}`, key, stop: () => server.stop(true) };
 }

@@ -3,11 +3,11 @@ import { branchOf, git, gitTry, uncommitted } from "../git.ts";
 import { type Base, baseFor } from "../run/base.ts";
 import { undoUpdate } from "../run/end.ts";
 import { pullRequest } from "../run/pull-request.ts";
-import { takePlace } from "../run/queue.ts";
+import { places, takePlace } from "../run/queue.ts";
 import { reasonsToUpdate } from "../run/update.ts";
 import { baseName, lock, messageOf, type State, update, worktreeDir } from "../state.ts";
 import { notFinished, updatable } from "./allowed.ts";
-import { ActionError, existing, launch, revive } from "./shared.ts";
+import { ActionError, existing, launch, refuse, revive } from "./shared.ts";
 
 /** `source`: the branch it is updated from. */
 export type Updated =
@@ -19,7 +19,7 @@ export type Updated =
 async function refusal(s: State): Promise<{ why: string } | { source: string }> {
   const found = updatable(s);
   if ("why" in found) return found;
-  const { state } = await pullRequest(s.project, found.prUrl);
+  const { state } = await pullRequest(s.project, found.prUrl).catch(refuse("failed"));
   if (state !== "OPEN") return { why: `its pull request is ${state === "MERGED" ? "merged" : "closed"}.` };
 
   const wt = worktreeDir(s.name);
@@ -39,7 +39,7 @@ async function refusal(s: State): Promise<{ why: string } | { source: string }> 
   try {
     main = await baseFor(s);
   } catch (e) {
-    if (!s.from) throw e;
+    if (!s.from) return refuse("failed")(e);
     return { why: messageOf(e) };
   }
   const source = baseName({ from: s.from, base: main.base });
@@ -60,6 +60,7 @@ export async function updateFeature(o: { name: string }): Promise<Updated> {
   // Looked at first without the lock: a run holds it.
   const early = notFinished(existing(name));
   if (early) return { kind: "refused", why: early };
+  places(); // a wrong config.toml is refused before anything is changed
   const held = lock(name, 3000);
   if (!held) throw new ActionError("failed", `[${name}] is busy with another lazyass command. Try again in a moment.`);
   let got: "running" | "queued";

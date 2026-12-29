@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { isTable } from "../guards.ts";
-import { alive, home, load, lockFile, messageOf, type State, update } from "../state.ts";
+import { ActionError, alive, home, load, lockFile, messageOf, type State, update } from "../state.ts";
 
 /**
  * How many features run at a time, under one LAZYASS_HOME: `features` in its config.toml, or 3, a guess that is not
@@ -15,7 +15,7 @@ import { alive, home, load, lockFile, messageOf, type State, update } from "../s
 export function places(): number {
   const file = join(home(), "config.toml");
   const bad = (why: string): never => {
-    throw new Error(`${file}: ${why.replace(/\s+/g, " ")}. Example: features = 5`);
+    throw new ActionError("failed", `${file}: ${why.replace(/\s+/g, " ")}. Example: features = 5`);
   };
   const parse = (): unknown => {
     try {
@@ -46,7 +46,7 @@ type Queued = Extract<State, { status: "queued" }>;
 
 function locked<T>(decide: () => T): T {
   const held = lockFile(join(home(), "queue.db"), 30_000);
-  if (!held) throw new Error("The queue is busy. Try again.");
+  if (!held) throw new ActionError("failed", "The queue is busy. Try again.");
   try {
     return decide();
   } finally {

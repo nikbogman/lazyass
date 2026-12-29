@@ -1,17 +1,19 @@
 // Starting a feature.
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { baseOf, branchOf, git, gitTry, loadConfig } from "../git.ts";
 import { exec } from "../process.ts";
 import { startingPoint } from "../run/base.ts";
 import { places, takePlace } from "../run/queue.ts";
-import { featureDir, type Level, lock, type Recipe, worktreeDir } from "../state.ts";
-import { ActionError, checkName, launch, orRefuse, refuse, revive } from "./shared.ts";
+import { type Config, featureDir, home, type Level, lock, lockFile, type Recipe, worktreeDir } from "../state.ts";
+import { ActionError, checkName, launch, orRefuse, refuse, relaunch, revive, startedWith } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";
 
 /** The project a folder belongs to. */
 export async function projectOf(folder: string): Promise<string> {
+  if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory())
+    throw new ActionError("project_problem", `There is no folder ${folder}.`);
   const r = await gitTry(folder, ["rev-parse", "--show-toplevel"]);
   if (r.code !== 0)
     throw new ActionError("project_problem", `${folder} is not in a git repository. Name the project with --project.`);
@@ -30,7 +32,7 @@ function nameFor(request: string): string {
 }
 
 /** Why the finished work could not become a pull request. */
-async function cannotPublish(project: string): Promise<string | undefined> {
+export async function cannotPublish(project: string): Promise<string | undefined> {
   const origin = await gitTry(project, ["remote", "get-url", "origin"]);
   if (origin.code !== 0)
     return `the project has no "origin" remote to open a pull request on. Add it with: git remote add origin <url>`;
@@ -70,10 +72,13 @@ async function undo(name: string) {
 }
 
 export type Start = {
+  /** A UUID from the sender: starting with it again gives the feature it started before. */
+  id?: string;
   /** A folder in the project. */
   project: string;
   /** The user's exact words. */
   request: string;
+  /** Without one it is made from the request, with a number behind it if it is taken. */
   name?: string;
   context?: string;
   recipe?: Recipe;
@@ -85,6 +90,22 @@ export type Start = {
 export type Started = { kind: "started" | "queued"; name: string; project: string };
 
 export async function start(o: Start): Promise<Started> {
+  if (o.id === undefined) return startNew(o);
+  const dir = join(home(), "starts");
+  mkdirSync(dir, { recursive: true });
+  const held = lockFile(join(dir, `${o.id}.db`), 60_000);
+  if (!held) throw new ActionError("failed", "This request is still being started. Try again in a moment.");
+  try {
+    const before = startedWith(o.id);
+    if (!before) return await startNew(o);
+    relaunch(before);
+    return { kind: before.status === "queued" ? "queued" : "started", name: before.name, project: before.project };
+  } finally {
+    held.close();
+  }
+}
+
+async function startNew(o: Start): Promise<Started> {
   const { request } = o;
   if (!request.trim()) throw new ActionError("invalid", "What should be done?");
   const project = await projectOf(o.project);
@@ -99,7 +120,22 @@ export async function start(o: Start): Promise<Started> {
   const from = o.from === undefined ? undefined : checkName(o.from);
   const fromSha = from && (await startingPoint(from, project).catch(refuse("not_allowed", `[${name}] not started: `)));
 
+  for (let n = 1; ; n++) {
+    const free = n === 1 ? name : `${name}-${n}`;
+    try {
+      return await startAs(free, { ...o, project, config, from, fromSha });
+    } catch (e) {
+      if (o.name !== undefined || !(e instanceof ActionError) || e.code !== "name_taken") throw e;
+    }
+  }
+}
+
+type Checked = Start & { config: Config; fromSha?: string };
+
+async function startAs(name: string, o: Checked): Promise<Started> {
+  const { request, project, config, from, fromSha } = o;
   const duplicate = () => new ActionError("name_taken", `[${name}] already exists. Pick another --name.`);
+  if (isSaved(name)) throw duplicate(); // before the wait for the lock, which its run holds
   mkdirSync(featureDir(name), { recursive: true });
   // The lock and then the saved state claim the name. The folder alone doesn't: a start that failed leaves it.
   // Windows may free the lock of a killed start only later, when it is busy.
@@ -122,7 +158,7 @@ export async function start(o: Start): Promise<Started> {
       );
     mkdirSync(dirname(wt), { recursive: true });
     writeFileSync(unfinished(name), `${baseSha}\n${project}`);
-    await git(project, ["worktree", "add", "--quiet", "-b", branchOf(name), wt, baseSha]);
+    await git(project, ["worktree", "add", "--quiet", "-b", branchOf(name), wt, baseSha]).catch(refuse("failed"));
     const context = o.context?.trim() ?? "";
     mkdirSync(join(wt, ".lazyass"), { recursive: true });
     writeFileSync(join(wt, ".lazyass", ".gitignore"), "*\n"); // the folder ignores itself: feature state stays on this machine
@@ -132,6 +168,7 @@ export async function start(o: Start): Promise<Started> {
     );
     got = takePlace({
       name,
+      startId: o.id,
       project,
       config: { ...config, level: o.level ?? config.level },
       request,

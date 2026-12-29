@@ -26,7 +26,10 @@ export type Thread = {
   name: string;
   /** Short, for people. */
   title: string;
+  /** The name of its project. Two projects can have the same one. */
   project: string;
+  /** As in `/v1/projects`, unless its project is no longer on this computer. */
+  projectId: string;
   /** The user's exact words. */
   request: string;
   status: ThreadStatus;
@@ -83,6 +86,70 @@ export type Info = {
   settingsProblem?: string;
   /** The names of threads whose files can't be read. They are not in the list of threads. */
   damaged: string[];
+};
+
+export type Project = {
+  id: string;
+  name: string;
+  /** Why no thread can be started in it. */
+  problem?: string;
+  /** What its lazyass.toml says. Missing if that file is wrong: see `problem`. */
+  settings?: {
+    /** The commands that prepare a copy, and those that test it. */
+    setup: string[];
+    check: string[];
+    /** Files that are copied along and that agents can't read. */
+    copy: string[];
+    /** What no agent may change. */
+    offLimits: string[];
+    /** The commands with which the user tries it, and puts it live. */
+    preview?: string;
+    deploy?: string;
+    /** The lowest level any agent runs at. Missing: each uses its usual one. */
+    level?: string;
+  };
+};
+
+/** `GET /v1/projects`: one per repository. */
+export type Projects = { projects: Project[] };
+
+// What is sent with the other requests: JSON, with `Content-Type: application/json`. Fields not named here are refused.
+// `id` is a UUID in small letters, as `crypto.randomUUID()` makes them. Sending the same one again does it once.
+
+/** `POST /v1/threads`. Gives a `Changed`. */
+export type StartRequest = {
+  id: string;
+  /** The `id` of a project. */
+  project: string;
+  request: string;
+  /** Without one it is made from the request. */
+  name?: string;
+  context?: string;
+  recipe?: string;
+  level?: string;
+  /** The name of the thread this one builds on. */
+  from?: string;
+};
+
+/** `POST /v1/threads/<name>/messages`. Gives a `Changed`. The reply comes later, in the thread. */
+export type MessageRequest = { id: string; text: string };
+
+/** `POST /v1/threads/<name>/pause`. Gives a `Changed`. Without `now` it pauses after the current task. */
+export type PauseRequest = { now?: boolean };
+
+/** `POST /v1/threads/<name>/resume`, `/cancel` and `/update` give a `Changed`, `POST /v1/clean` gives a `Cleaned`. */
+export type EmptyRequest = Record<never, never>;
+
+/** `PATCH /v1/settings`: how many threads run at once. Gives an `Info`. */
+export type SettingsRequest = { threads: number };
+
+/** The thread as it is now. `note`: what the user still has to do. */
+export type Changed = { thread: Thread; note?: string };
+
+/** What was done with each thread that had something to clean, and what this freed. */
+export type Cleaned = {
+  threads: { name: string; result: "cleaned" | "skipped" | "not_finished"; why?: string }[];
+  freedBytes: number;
 };
 
 export type ErrorCode = "invalid" | "not_found" | "name_taken" | "not_allowed" | "project_problem" | "failed";
