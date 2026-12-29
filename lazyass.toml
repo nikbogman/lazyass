@@ -3,8 +3,8 @@ check = ["bun run --cwd factory check", "bun factory/test/run.ts"]
 # The Builder runs single test files while it works, e.g. bun test factory/test/quick.test.ts.
 quickCheck = "bun test"
 
-# Only types for the editor and the type check: the code has no runtime dependencies.
-setup = ["bun install --cwd factory --frozen-lockfile"]
+# For the factory only types for the editor and the type check: it has no runtime dependencies. The page has React.
+setup = ["bun install --cwd factory --frozen-lockfile", "bun install --cwd app --frozen-lockfile"]
 
 # The checks on GitHub are the last guard before a merge.
 offLimits = [".github/**"]

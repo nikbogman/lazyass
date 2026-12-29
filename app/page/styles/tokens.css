@@ -1,0 +1,79 @@
+:root {
+  --ink: #1D1330;
+  --muted: #5E5473;
+  --page: #FFFFFF;
+  --raised: #FFFFFF;
+  --tap: #F5F2FB;
+  --message: #F0EFF2;
+  --line: #E4DEF0;
+  --line-input: #8A7DA6;
+  --action: #5530BE;
+  --on-action: #FFFFFF;
+  --soft: #EAE6F2;
+  --ask: #DED4FA;
+  --ask-ink: #4A2AA6;
+  --stuck: #FBDAD3;
+  --stuck-ink: #94281D;
+  --ready: #CFEBD5;
+  --ready-ink: #1C5A2E;
+  --quiet: #F1F2F6;
+  --quiet-ink: #51506A;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --radius-s: 8px;
+  --radius-control: 12px;
+  --radius-row: 16px;
+  --radius-card: 24px;
+  --radius-full: 999px;
+  --font-sans: "Figtree",system-ui,sans-serif;
+}
+[data-theme="dark"] {
+  --ink: #F1EEF7;
+  --muted: #B3ABC4;
+  --page: #15121C;
+  --raised: #3F3D47;
+  --tap: #211D2C;
+  --message: #2B2735;
+  --line: #352F42;
+  --line-input: #8B80A6;
+  --action: #BBA6FF;
+  --on-action: #1B1033;
+  --soft: #332E42;
+  --ask: #40336F;
+  --ask-ink: #D2C4FF;
+  --stuck: #5A2A27;
+  --stuck-ink: #FFBDB3;
+  --ready: #1E4730;
+  --ready-ink: #A6E5B8;
+  --quiet: #25212F;
+  --quiet-ink: #BAB4CA;
+}
+.title {
+  font-family: var(--font-sans);
+  font-size: 28px;
+  line-height: 36px;
+  font-weight: 700;
+}
+.heading {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+}
+.body {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+}
+.note {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+}

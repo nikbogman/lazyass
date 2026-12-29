@@ -1,0 +1,295 @@
+// `lazyass app`: the real command, and its page in an installed Chromium.
+import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { chmodSync, cpSync, existsSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+
+import { findBrowser } from "../src/app-checks/browser.ts";
+import { killTree } from "../src/process.ts";
+import { cleanup, REPO, until, world, write } from "./helpers.ts";
+
+setDefaultTimeout(180_000);
+
+let installed = true;
+try {
+  findBrowser();
+} catch (e: any) {
+  installed = false;
+  console.warn(`Skipping the tests of the page: ${e.message}`);
+}
+
+type World = ReturnType<typeof world>;
+const running: { stop: () => Promise<void> }[] = [];
+afterEach(async () => {
+  await Promise.all(running.splice(0).map((r) => r.stop()));
+});
+afterAll(cleanup);
+
+/** A copy of lazyass that has only the test's folders next to it. */
+function copyOf(w: World, o: { packages: boolean }): string {
+  const clone = join(w.root, "lazyass");
+  for (const part of [
+    "factory/package.json",
+    "factory/src",
+    "factory/agents",
+    "factory/recipes",
+    "factory/test/fake.ts",
+  ])
+    cpSync(join(REPO, part), join(clone, part), { recursive: true });
+  for (const part of ["app/package.json", "app/server", "app/page", ".github/logo.svg"])
+    cpSync(join(REPO, part), join(clone, part), { recursive: true });
+  if (o.packages) symlinkSync(join(REPO, "app", "node_modules"), join(clone, "app", "node_modules"), "junction");
+  return clone;
+}
+
+/** What `BROWSER` is set to: it writes down the link it is given. */
+function linkCatcher(w: World) {
+  const file = join(w.root, "link");
+  const windows = process.platform === "win32";
+  const path = join(w.root, windows ? "open.cmd" : "open.sh");
+  write(
+    w.root,
+    windows ? { "open.cmd": `@echo %*> "${file}"\r\n` } : { "open.sh": `#!/bin/sh\necho "$1" > "${file}"\n` },
+  );
+  chmodSync(path, 0o755);
+  const link = () =>
+    existsSync(file) ? /http:[^\s"]*key=[0-9a-f]{64}/.exec(readFileSync(file, "utf8"))?.[0] : undefined;
+  return { path, link, forget: () => rmSync(file, { force: true }) };
+}
+
+/** `lazyass app`, until the test ends. */
+async function app(w: World, clone: string, port = 0) {
+  const catcher = linkCatcher(w);
+  catcher.forget();
+  const p = Bun.spawn([process.execPath, join(clone, "factory", "src", "cli.ts"), "app", "--port", String(port)], {
+    cwd: w.root,
+    env: { ...w.env, BROWSER: catcher.path },
+    stdin: "ignore",
+    stdout: Bun.file(join(w.root, "app.out")),
+    stderr: "inherit",
+    windowsHide: true,
+  });
+  const stop = async () => {
+    await killTree(p.pid);
+    await p.exited;
+  };
+  running.push({ stop });
+  const link = new URL(await until(catcher.link));
+  return { link, port: Number(link.port), out: () => readFileSync(join(w.root, "app.out"), "utf8"), stop, catcher };
+}
+
+/** The Verifier's browser on the page. It reaches nothing but 127.0.0.1, and tells of every request that failed. */
+function browse(w: World, port: number) {
+  const dirs = { shots: join(w.root, "shots"), profile: join(w.root, `profile-${running.length}`) };
+  const options = JSON.stringify({ url: `http://127.0.0.1:${port}`, hosts: [], ...dirs });
+  const p = Bun.spawn([process.execPath, join(REPO, "factory", "src", "app-checks", "browser.ts"), options], {
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "inherit",
+    windowsHide: true,
+  });
+  running.push({
+    stop: async () => {
+      void p.stdin.end();
+      await p.exited;
+    },
+  });
+  const answers = new Map<number, any>();
+  void (async () => {
+    let text = "";
+    for await (const chunk of p.stdout.pipeThrough(new TextDecoderStream())) {
+      const lines = (text + chunk).split("\n");
+      text = lines.pop()!;
+      for (const line of lines) {
+        const message = JSON.parse(line);
+        answers.set(message.id, message);
+      }
+    }
+  })();
+  let id = 0;
+  async function call(name: string, args: object = {}): Promise<string> {
+    const n = ++id;
+    const message = { jsonrpc: "2.0", id: n, method: "tools/call", params: { name, arguments: args } };
+    void p.stdin.write(JSON.stringify(message) + "\n");
+    void p.stdin.flush();
+    const { result, error } = await until(() => answers.get(n), 90_000);
+    const said: string = error?.message ?? result.content[0].text;
+    if (error || result.isError) throw new Error(`${name}: ${said}`);
+    return said;
+  }
+  return {
+    open: (path: string, on: object = { screen: "phone", width: 390, height: 844, touch: true }) =>
+      call("open", { ...on, path }),
+    wait: (text: string, screen = "phone", more: object = {}) => call("wait", { screen, text, seconds: 30, ...more }),
+    press: (key: string, screen = "phone") => call("press", { screen, key }),
+    problems: () => call("problems"),
+    /** Clicks what has this name in the page as it is now. */
+    click: async (name: RegExp, screen = "phone") => {
+      const page = await call("look", { screen });
+      const line = page.split("\n").find((l) => name.test(l) && l.includes("[ref="));
+      if (!line) throw new Error(`No ${name} in:\n${page}`);
+      return call("click", { screen, ref: /\[ref=(e\d+)\]/.exec(line)![1] });
+    },
+  };
+}
+const pathOf = (link: URL) => link.pathname + link.search;
+
+describe.skipIf(!installed)("the page", () => {
+  test("shows the threads, opens one, and follows what the command does to it", async () => {
+    const w = world();
+    const own = w.own("sort-by-rating", { build: [{ gate: "g", write: { "feature.txt": "done" }, commit: true }] });
+    await own.start();
+    await own.atGate();
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    const list = await page.wait("sort-by-rating");
+    expect(list).toContain("path: /\n"); // without the key
+    expect(list).toContain('heading "In progress"');
+    expect(list).toMatch(/link "sort-by-rating Building/);
+
+    await page.click(/link "sort-by-rating/);
+    const opened = await page.wait("add the feature");
+    expect(opened).toContain("path: /threads/sort-by-rating\n");
+    expect(opened).toContain('heading "sort-by-rating" level=1');
+    expect(opened).toContain('heading "Building" level=2');
+
+    await own.run("pause", "sort-by-rating", "--now");
+    expect(await page.wait("Paused by you")).not.toContain("Nothing needed from you");
+
+    // The same address in another window: the thread beside the list.
+    const desktop = { screen: "desktop", width: 1440, height: 900 };
+    await page.open(pathOf(link), desktop);
+    await page.open("/threads/sort-by-rating", desktop);
+    const wide = await page.wait('heading "Paused by you"', "desktop");
+    expect(wide).toMatch(/link "sort-by-rating Paused by you"/);
+    // A picture, font or script from another host would have failed. A `fetch` to one is refused without a trace here,
+    // so the rule that refuses it is checked too.
+    expect(await page.problems()).toBe("None.");
+    const signedIn = await fetch(link, { redirect: "manual" });
+    const cookie = signedIn.headers.get("set-cookie")!.split(";")[0]!;
+    const served = await fetch(new URL("/threads/sort-by-rating", link), { headers: { cookie } });
+    expect(await served.text()).toContain("<html");
+    const rules = served.headers.get("content-security-policy")!.split("; ");
+    expect(rules).toContain("default-src 'none'");
+    expect(rules.join(" ")).not.toMatch(/https?:|wss?:|\*/);
+  });
+
+  test("changes project from a list that closes with Escape, and goes back", async () => {
+    const w = world({ scenario: { dispatch: ["question"] } });
+    await w.feature();
+    const other = join(w.root, "pantry");
+    write(other, { "lazyass.toml": 'check = ["true"]\n' });
+    Bun.spawnSync(["git", "init", "-q", other]);
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.wait("feat");
+    expect(await page.click(/link "Project: project/)).toContain("path: /?projects\n");
+    await page.wait("pantry"); // the projects come a little later than the threads
+    expect(await page.press("Escape")).toContain("path: /\n");
+    await page.click(/link "Project: project/);
+    expect(await page.click(/link "pantry/)).toMatch(/path: \/projects\/[0-9a-f]{16}\n/);
+    expect(await page.wait("No threads yet")).toContain("1 need you in other projects");
+    expect(await page.problems()).toBe("None.");
+  });
+
+  test("shows what agents and users wrote as text, with links for https only", async () => {
+    const w = world({ scenario: { dispatch: ["question"] } });
+    await w.feature();
+    const question = [
+      "Which of these?",
+      "",
+      "- see [the docs](https://example.com/docs)",
+      "- or [run this](javascript:document.title='HACKED')",
+      "- or [this one](http://example.com/)",
+      "",
+      "<img src=x onerror=\"document.title='HACKED'\"> and **bold** words",
+    ].join("\n");
+    const state = { ...w.state(), request: "Do <b>this</b>", question };
+    write(w.home, { "features/feat/state.json": JSON.stringify(state) });
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.open("/threads/feat");
+    const shown = await page.wait('heading "Which of these?"');
+    expect(shown).toContain('link "the docs"');
+    expect(shown).not.toMatch(/link "(run this|this one)"/);
+    expect(shown).toContain("Do <b>this</b>");
+    expect(shown).toContain("<img src=x onerror=");
+    expect(shown).not.toContain("**");
+    expect(shown).not.toContain("title: HACKED");
+    expect(await page.problems()).toBe("None.");
+  });
+
+  test("has a screen for no project, no thread and no connection, and connects again", async () => {
+    const w = world();
+    const config = readFileSync(join(w.project, "lazyass.toml"), "utf8");
+    rmSync(join(w.project, "lazyass.toml"));
+    const clone = copyOf(w, { packages: true });
+    const first = await app(w, clone);
+    const page = browse(w, first.port);
+    await page.open(pathOf(first.link));
+    expect(await page.wait("No projects yet")).toContain("connect this project to the factory");
+    write(w.project, { "lazyass.toml": config });
+    await page.open("/");
+    await page.wait("No threads yet");
+    expect(await page.problems()).toBe("None.");
+
+    await first.stop();
+    expect(await page.wait("No connection.")).toContain('button "Try again"');
+    await app(w, clone, first.port);
+    await page.wait("No connection.", "phone", { gone: true });
+    expect(await page.open("/nowhere")).toContain('heading "Nothing here"');
+  });
+});
+
+test("without its packages the page says how to install them, and every other command works", async () => {
+  const w = world();
+  const clone = copyOf(w, { packages: false });
+  const said = await w.cli(["app"], { clone });
+  expect(said).toEqual({
+    code: 1,
+    out: "",
+    err: `The page needs its packages first. Install them with: bun install --cwd "${join(clone, "app")}"`,
+  });
+  // One command after the other: they all start from the same file.
+  expect((await w.cli(["start", "--name", "feat", "add the feature"], { clone })).code).toBe(0);
+  expect((await w.cli(["status", "feat", "--wait"], { clone })).out).toStartWith("[feat] done:");
+  for (const args of [["status"], ["pause", "feat"], ["resume", "feat"], ["cancel", "feat"], ["clean"]])
+    expect([args, (await w.cli(args, { clone })).code]).toEqual([args, 0]);
+});
+
+test("a second start opens the page that is there, and never gives the key to another program", async () => {
+  const w = world();
+  const clone = copyOf(w, { packages: true });
+  const first = await app(w, clone);
+  expect(first.out()).toContain(`http://127.0.0.1:${first.port}\n`);
+  expect(first.out()).not.toContain("key=");
+  // No screen without the key.
+  expect((await fetch(`http://127.0.0.1:${first.port}/threads/feat`)).status).toBe(401);
+
+  first.catcher.forget();
+  const start = (port: number, env: Record<string, string> = {}) =>
+    w.cli(["app", "--port", String(port)], { clone, env: { BROWSER: first.catcher.path, ...env } });
+  const again = await start(first.port);
+  expect(again).toEqual({ code: 0, out: `It already runs at http://127.0.0.1:${first.port}`, err: "" });
+  expect(first.catcher.link()).toBe(first.link.href);
+  const noBrowser = await start(first.port, { BROWSER: join(w.root, "none") });
+  expect(noBrowser.out).toEndWith(`No browser could be opened. Open this link yourself:\n${first.link.href}`);
+
+  await first.stop();
+  first.catcher.forget();
+  let asked = 0;
+  const other = Bun.serve({ hostname: "127.0.0.1", port: first.port, fetch: () => (asked++, new Response("hello")) });
+  try {
+    const refused = await start(first.port);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toBe(`Another program uses port ${first.port}. Choose one with: lazyass app --port <n>`);
+    expect(asked).toBe(0);
+    expect(first.catcher.link()).toBeUndefined();
+  } finally {
+    await other.stop(true);
+  }
+  for (const port of ["x", "70000", "-1"])
+    expect((await w.cli(["app", `--port=${port}`], { clone })).err).toBe("--port needs a number up to 65535.");
+});

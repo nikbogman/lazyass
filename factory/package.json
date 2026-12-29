@@ -7,8 +7,8 @@
     "lazyass": "src/cli.ts"
   },
   "scripts": {
-    "check": "bun check && bun lint --max-warnings 0 . ../skills && bun fmt --check . ../skills",
-    "fix": "bun lint --fix . ../skills ; bun fmt . ../skills",
+    "check": "bun check && bun lint --max-warnings 0 . ../skills ../app && bun fmt --check . ../skills ../app",
+    "fix": "bun lint --fix . ../skills ../app ; bun fmt . ../skills ../app",
     "test": "bun test --parallel=4 . ../skills"
   },
   "devDependencies": {

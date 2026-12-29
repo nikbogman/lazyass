@@ -1,0 +1,206 @@
+/* What the app needs on top of the design's components: real windows instead of a frame, and Markdown. */
+html {
+  background: var(--page);
+}
+body {
+  margin: 0;
+}
+.la {
+  overflow-wrap: anywhere;
+}
+.la.desk {
+  min-height: 100dvh;
+}
+.la .side {
+  height: 100dvh;
+}
+/* else its hidden words count for the height of the whole page */
+.side .tree {
+  position: relative;
+}
+.la .mine {
+  white-space: pre-wrap;
+}
+.row .tile img,
+.face img {
+  display: block;
+}
+.face img {
+  width: 100%;
+  height: 100%;
+}
+.la .switch {
+  min-width: 0;
+}
+.switch .name,
+.projects .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* the project's name in the sidebar */
+.la .projects > a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+}
+.projects .all-ico {
+  margin-left: auto;
+}
+.la .projects > a:hover {
+  background: var(--message);
+}
+
+/* all projects: a menu under the name on a wide screen, a sheet from below on a narrow one */
+.la .sheet {
+  position: fixed;
+  inset: 64px auto auto 16px;
+  width: 280px;
+  max-height: 60vh;
+  margin: 0;
+  padding: 8px;
+  overflow-y: auto;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--lift);
+}
+.sheet::backdrop {
+  background: transparent;
+}
+.la .sheet .heading {
+  display: none;
+}
+.la .sheet .item[aria-current] {
+  background: var(--tap);
+}
+[data-theme="dark"] .la .sheet {
+  background: var(--message);
+}
+[data-theme="dark"] .la .sheet .item[aria-current] {
+  background: var(--raised);
+}
+
+@media (max-width: 900px) {
+  .wide-only {
+    display: none;
+  }
+  .la .desk-bar,
+  .la .top {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--page);
+  }
+  .la .desk-bar {
+    padding: calc(8px + env(safe-area-inset-top)) 16px 8px;
+  }
+  .la .top {
+    margin: 0 -16px;
+    padding: calc(8px + env(safe-area-inset-top)) 16px 8px;
+  }
+  .la.desk > main {
+    padding: 8px 16px 24px;
+  }
+  .la.desk > main:has(.top) {
+    padding-top: 0;
+  }
+  .desk .talk {
+    gap: var(--space-2);
+  }
+  main > .stack:has(> .head) {
+    gap: var(--space-4);
+  }
+  .tabs {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  main .group .rows {
+    gap: var(--space-2);
+  }
+  main .group summary {
+    min-height: 44px;
+    padding: 0;
+  }
+  .la .sheet {
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    max-height: 85dvh;
+    padding: 24px 16px calc(32px + env(safe-area-inset-bottom));
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+    background: var(--page);
+    box-shadow: none;
+  }
+  .sheet::backdrop {
+    background: rgba(18, 12, 30, 0.5);
+  }
+  .la .sheet .heading {
+    display: block;
+    margin-bottom: var(--space-3);
+    padding: 0 12px;
+  }
+  .la .sheet .item {
+    min-height: 56px;
+    color: var(--ink);
+  }
+}
+
+/* what agents wrote */
+.md {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.la .md ul,
+.la .md ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: 24px;
+}
+.la .md .check {
+  list-style: none;
+  margin-left: -20px;
+}
+.md h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.la .md a,
+.la .heading a {
+  color: var(--action);
+  text-decoration: underline;
+}
+.md code,
+.md pre,
+.heading code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.875em;
+}
+.md pre {
+  margin: 0;
+  padding: 12px 16px;
+  overflow-x: auto;
+  border-radius: var(--radius-control);
+  background: var(--tap);
+  line-height: 20px;
+}
+.md blockquote {
+  margin: 0;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+}
