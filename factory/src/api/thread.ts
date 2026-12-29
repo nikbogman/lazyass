@@ -8,7 +8,8 @@ import type { Details } from "../actions/status.ts";
 import { checkSpec } from "../agents/parse.ts";
 import { listFindings } from "../agents/prompt.ts";
 import { lastReview } from "../recipes/feature.ts";
-import { featureDir, hasCode, screenshotDir, type State, step, worktreeDir } from "../state.ts";
+import { featureDir, hasCode, screenshotDir, type State, step } from "../state.ts";
+import { knownReason, reasonOf } from "./reason.ts";
 import type { Thread } from "./types.ts";
 
 /** The agent of each phase that has one. */
@@ -30,29 +31,26 @@ function items(text = ""): string[] {
     .filter((item) => item && !/^none\.?$/i.test(item));
 }
 
-/** The first line of why it is stuck. After it may come the output of a failed command. */
-function firstLine(s: State, text: string): string {
-  const line = text.split("\n")[0]!.replace(/:$/, ".");
-  const wt = worktreeDir(s.name);
-  return line.replaceAll(wt, "its worktree").replaceAll(wt.replaceAll("\\", "/"), "its worktree");
-}
-
 /** Why it is stuck, and where it stands. */
-function stuckness(s: State): { reason?: string; notes: string[] } {
+function stuckness(s: State, lastStep: string | undefined): { reason?: string; notes: string[] } {
   if (s.status !== "stuck") return { notes: [] };
   const current = s.reviews.length > (s.roundsFrom ?? 0); // else they are from before a change of direction
   const notes = current ? lastReview(s).flatMap((f) => (f.blocking ? `${f.id}: ${f.title}` : [])) : [];
   // Stuck work whose draft could not be made either has both reasons, one after the other.
   if (s.blocked && handoverFailed(s) && s.reason.startsWith(`${s.blocked}\n`))
-    notes.push(firstLine(s, s.reason.slice(s.blocked.length + 1)));
-  return { reason: firstLine(s, s.reason), notes };
+    notes.push(knownReason(s.reason.slice(s.blocked.length + 1)) ?? "Its draft pull request could not be made.");
+  return { reason: reasonOf(s, lastStep), notes };
 }
+
+/** A Builder that found a quick too big says why in its own words, and it has seen what the checks print. */
+const withoutBuilder = (s: State, text: string | undefined) =>
+  s.movedUp ? text?.replaceAll(`moved up from quick: ${s.movedUp}`, "moved up from quick") : text;
 
 /** The accepted copies in the state, by file name. The files in the worktree can be changed by any agent. */
 export function documentsOf(s: State): Map<string, string> {
   const findings = s.reviews.map((r, i) => `## Round ${i + 1}\n\n${listFindings(r) || "No findings"}`).join("\n\n");
   const all: [string, string | undefined][] = [
-    ["spec.md", s.spec],
+    ["spec.md", withoutBuilder(s, s.spec)],
     ["plan.md", s.plan?.text],
     ["cause.md", s.cause?.text],
     ["removals.md", s.removals?.text],
@@ -88,13 +86,13 @@ export function threadOf({ state: s, overlaps, pending, runs }: Details): Thread
     agent: s.status === "running" && !stopped && !limitUntil ? AGENT_OF[s.phase] : undefined,
     actions: allowed(s),
     question: s.status === "waiting" ? { text: s.question, options: [] } : undefined,
-    ...stuckness(s),
+    ...stuckness(s, runs.at(-1)?.step),
     goal: sections["Goal"],
     tried: s.app && "report" in s.app ? items(s.app.report.tried) : [],
     assumptions: items(sections["Assumptions"]),
     limitUntil,
     recipe: s.recipe ?? s.forced,
-    why: s.why,
+    why: withoutBuilder(s, s.why),
     from: s.from,
     tasks: s.plan?.tasks.map((title, i) => ({ title, done: i < s.task })) ?? [],
     messages: [

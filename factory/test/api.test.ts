@@ -1,11 +1,12 @@
 import { afterAll, afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { networkInterfaces } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
+import { makePrivate } from "../src/api/key.ts";
 import { serveApi } from "../src/api/server.ts";
 import type { Info, Thread, Threads } from "../src/api/types.ts";
-import { cleanup, until, world, write } from "./helpers.ts";
+import { cleanup, sh, until, world, write } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
 
@@ -146,7 +147,7 @@ test("a stuck thread says why, and nothing holds what the failed check said", as
   const stuck = await api.thread();
   expect(stuck).toMatchObject({
     status: "stuck",
-    reason: "Checks still fail after 3 attempts (task 1/2).",
+    reason: "Checks still fail after 3 attempts (task 1/2). `lazyass status feat` tells the rest.",
     actions: ["cancel"],
     tasks: [
       { title: "Write the feature", done: false },
@@ -170,10 +171,136 @@ test("a stuck thread says why, and nothing holds what the failed check said", as
   const reason = `${blocked}\nHandover failed: no connection\nThe work is on branch lazyass/feat.`;
   write(join(w.home, "features", "feat"), { "state.json": JSON.stringify({ ...w.state(), reason, prUrl: undefined }) });
   expect(await api.thread()).toMatchObject({
-    reason: "Checks still fail after 3 attempts (task 1/2).",
-    notes: ["Handover failed: no connection"],
+    reason: "Checks still fail after 3 attempts (task 1/2). `lazyass status feat` tells the rest.",
+    notes: ["The pull request could not be made or brought up to date."],
     actions: ["resume", "cancel"],
   });
+});
+
+test("a reason never holds what a hook or an agent said, wherever that starts", async () => {
+  const said = "CHECK SAYS: not done, token=hunter2";
+  const failing = world({ scenario: { build: [{ fail: said }] } });
+  await failing.feature();
+  expect(failing.state().reason).toBe(`The Builder failed: ${said}`);
+  const rest = "`lazyass status feat` tells the rest.";
+  expect((await serve(failing).thread()).reason).toBe(`The Builder failed. ${rest}`);
+
+  const w = world();
+  write(w.project, { ".git/hooks/pre-push": `#!/bin/sh\necho "${said}" >&2\nexit 1\n` });
+  chmodSync(join(w.project, ".git", "hooks", "pre-push"), 0o755);
+  await w.feature();
+  expect(w.state().reason.split("\n")[0]).toContain(said);
+  const api = serve(w);
+  const failed = await api.thread();
+  expect(failed.reason).toBe(`The pull request could not be made or brought up to date. ${rest}`);
+  expect(failed.actions).toContain("resume");
+
+  const shown = async (reason: string, more = {}) => {
+    write(join(w.home, "features", "feat"), { "state.json": JSON.stringify({ ...w.state(), reason, ...more }) });
+    const text = await (await api.get("/v1/threads/feat")).text();
+    expect(text).not.toContain("hunter2");
+    return (JSON.parse(text) as Thread).reason;
+  };
+  // Known words, with something from outside behind them.
+  for (const [reason, sentence] of [
+    [`The Builder changed nothing. It said: ${said}`, "The Builder changed nothing."],
+    [`The Planner failed: ${said}`, "The Planner failed."],
+    [`The Planner's plan.md was rejected twice. ${said}`, "The Planner's plan.md was rejected twice."],
+    [`The Builder touched forbidden files: ${said}`, "The Builder touched forbidden files. Nothing was pushed."],
+    [`Handover failed: gh pr create failed: ${said}`, "The pull request could not be made or brought up to date."],
+    [`lazyass failed: ${said}`, "lazyass itself failed."],
+    [`Setup failed. ${said}`, "Setup failed."],
+    [`not found: ${said}`, "The Explorer did not find the cause of the bug."],
+    [`Checks still fail after 3 attempts (${said}).`, "Checks still fail after 3 attempts."],
+    [`The update from main failed and was undone: ${said}`, "The update failed and was undone."],
+    [
+      `The update from main failed and was undone: Checks still fail after 2 attempts.\n${said}`,
+      "The update failed and was undone. Checks still fail after 2 attempts.",
+    ],
+  ] as const)
+    expect(await shown(reason)).toBe(`${sentence} ${rest}`);
+  // Nothing was left out, so there is no rest to tell.
+  expect(await shown("The Builders changed nothing.")).toBe("The Builders changed nothing.");
+  // Unknown words, and known ones that are not at the start.
+  for (const reason of [said, `${said}\nThe Builder failed: x`])
+    expect(await shown(reason, { phase: "blocked" })).toBe(
+      `It stopped unexpectedly at this step: build, attempt 1. ${rest}`,
+    );
+
+  // A Builder that finds a quick too big says why, and that ends up in the spec.
+  const why = `feature: moved up from quick: ${said}`;
+  await shown("Setup failed.", { movedUp: said, why, spec: w.state().spec.replace(/^quick$/m, why) });
+  expect((await api.thread()).why).toBe("feature: moved up from quick");
+  const spec = await (await api.get("/v1/threads/feat/documents/spec.md")).text();
+  expect(spec).toContain("moved up from quick\n");
+  expect(spec).not.toContain("hunter2");
+});
+
+test("no text says where a worktree is, however it is written", async () => {
+  const w = world();
+  await w.feature();
+  const wt = join(realpathSync.native(w.home), "worktrees", "feat");
+  const slashes = wt.replaceAll("\\", "/");
+  const ways = [`${wt}/a.ts`, `${slashes}/a.ts`, `${wt}\\a.ts`, `${slashes.replace(/\/(?=[^/]*$)/, "\\")}/a.ts`];
+  if (process.platform === "win32")
+    ways.push(`${wt.toLowerCase()}/a.ts`, `${wt.replaceAll("\\", "\\\\")}/a.ts`, slashes.replace(/^(\w):/, "/$1"));
+  const text = `See ${ways.join(" and ")}.`;
+  const spec = `## Request\nadd the feature\n\n## Recipe\nquick\n\n## Goal\n${text}\n\n## Out of scope\nNone\n\n## Assumptions\n- ${text}\n\n## Done when\n- [ ] ${text}\n`;
+  const finding = { id: "B1", blocking: true, title: text, body: text };
+  const state = {
+    ...w.state(),
+    spec,
+    why: text,
+    plan: { text, tasks: [text] },
+    cause: { text, summary: text },
+    removals: { text, remove: text, unsure: text, sha: "1" },
+    reviews: [[finding]],
+    messages: [{ id: "1", words: text, reply: text }],
+    app: { sha: "1", passed: true, report: { tried: `- ${text}`, broken: text, untested: text } },
+  };
+  const api = serve(w);
+  const names = ["spec.md", "plan.md", "cause.md", "removals.md", "findings.md"];
+  const paths = ["/v1/threads", "/v1/threads/feat", ...names.map((f) => `/v1/threads/feat/documents/${f}`)];
+  for (const status of [
+    { status: "waiting", question: text },
+    { status: "stuck", reason: text },
+  ]) {
+    write(join(w.home, "features", "feat"), { "state.json": JSON.stringify({ ...state, ...status }) });
+    for (const path of paths) {
+      const answer = await api.get(path);
+      expect(answer.status).toBe(200);
+      const body = await answer.text();
+      expect(body).toContain("See the worktree/a.ts and the worktree/a.ts and ");
+      expect(body.toLowerCase()).not.toMatch(/worktrees|la-test-/);
+    }
+  }
+  const stuck = await api.thread();
+  expect(stuck.notes[0]).toStartWith("B1: See the worktree/a.ts");
+});
+
+test("a thread that can't be shown doesn't take the list with it", async () => {
+  const w = world();
+  await w.feature();
+  const state = (name: string, more = {}) => JSON.stringify({ ...w.state(), name, ...more });
+  write(join(w.home, "features"), {
+    "renamed/state.json": state("zz", { status: "running", pid: 1 }),
+    "copied/state.json": state("feat"),
+    "broken/state.json": "{",
+    "odd/state.json": state("odd"),
+    "odd/log.jsonl/x": "a folder, not a file",
+  });
+  const api = serve(w);
+  expect((await api.threads()).map((t) => t.name)).toEqual(["feat"]);
+  const damaged = ["broken", "copied", "odd", "renamed"];
+  expect((await api.info()).damaged).toEqual(damaged);
+  for (const name of damaged) {
+    const answer = await api.get(`/v1/threads/${name}`);
+    expect(answer.status).toBe(500);
+    expect(await answer.json()).toEqual({
+      error: { code: "failed", message: `[${name}] is damaged: its files can't be read.` },
+    });
+  }
+  expect((await api.get("/v1/threads/renamed/documents/spec.md")).status).toBe(500);
 });
 
 test("pictures and documents come from the thread's own list only", async () => {
@@ -240,7 +367,7 @@ test("info says what can be chosen and what is wrong", async () => {
   write(w.home, { "config.toml": "features = 0" });
   const wrong = await api.info();
   expect(wrong.threads).toBeUndefined();
-  expect(wrong.settingsProblem).toContain("must be a whole number of 1 or more");
+  expect(wrong.settingsProblem).toStartWith('config.toml: "features" must be a whole number of 1 or more');
 });
 
 test("only the key opens anything, the page included", async () => {
@@ -298,6 +425,12 @@ test("a foreign Host or Origin is refused, with the right key too", async () => 
     expect(await status(own[0], `Origin: ${origin}`)).toBe(403);
 });
 
+/** One entry in the whole list, with full access, and nothing inherited. */
+function expectPrivate(file: string) {
+  const out = sh(dirname(file), "icacls", file);
+  if (out.match(/:\([^\r\n]+/g)?.join() !== ":(F)") throw new Error(`Others have access too:\n${out}`);
+}
+
 test("the key is made once, and only the user can read it", () => {
   const w = world();
   const [first, second] = [serve(w), serve(w)];
@@ -307,9 +440,14 @@ test("the key is made once, and only the user can read it", () => {
   const file = join(w.home, "key");
   expect(readFileSync(file, "utf8")).toBe(first.key);
   if (process.platform === "win32") {
-    // One line per user or group that has any access, and nothing inherited.
-    const out = Bun.spawnSync(["icacls", file], { windowsHide: true }).stdout.toString();
-    expect(out.match(/:\([^\r\n]+/g)).toEqual([":(F)"]);
+    expectPrivate(file);
+    // A new file may start with entries of its own for others, as an administrator's does.
+    write(w.home, { other: "" });
+    const other = join(w.home, "other");
+    sh(w.home, "icacls", other, "/grant", "*S-1-5-32-545:R", "*S-1-5-32-544:F");
+    expect(() => expectPrivate(other)).toThrow();
+    makePrivate(other);
+    expectPrivate(other);
   } else expect(statSync(file).mode & 0o777).toBe(0o600);
   expect(existsSync(`${file}.${process.pid}.tmp`)).toBe(false);
 });

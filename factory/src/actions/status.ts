@@ -10,7 +10,8 @@ import { existing } from "./shared.ts";
 import { type AgentRun, agentRuns } from "./usage.ts";
 
 export type Listed =
-  | { kind: "feature"; state: State; overlaps: Overlap[] }
+  /** `name`: its folder. Only a folder that was copied or renamed by hand has a state with another name. */
+  | { kind: "feature"; name: string; state: State; overlaps: Overlap[] }
   /** Its state file can't be read. */
   | { kind: "damaged"; name: string; file: string };
 
@@ -23,12 +24,12 @@ export type Details = {
 };
 
 /** Every feature, by name. A folder without a state is a start that has not finished. */
-function features(): ({ kind: "feature"; state: State } | Extract<Listed, { kind: "damaged" }>)[] {
+function features(): ({ kind: "feature"; name: string; state: State } | Extract<Listed, { kind: "damaged" }>)[] {
   const dir = join(home(), "features");
   return (existsSync(dir) ? readdirSync(dir).sort() : []).flatMap((name) => {
     try {
       const state = load(name);
-      return state ? { kind: "feature" as const, state } : [];
+      return state ? { kind: "feature" as const, name, state } : [];
     } catch {
       return { kind: "damaged" as const, name, file: join(featureDir(name), "state.json") };
     }

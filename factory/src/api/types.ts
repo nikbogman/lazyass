@@ -38,7 +38,7 @@ export type Thread = {
   actions: ThreadAction[];
   /** While `waiting`. */
   question?: Question;
-  /** While `stuck`. */
+  /** While `stuck`: a sentence of lazyass itself, never what a check or an agent said. */
   reason?: string;
   goal?: string;
   /** What was tried in the running app. */
@@ -81,7 +81,7 @@ export type Info = {
   /** How many threads run at once. Missing if the settings file is wrong: see `settingsProblem`. */
   threads?: number;
   settingsProblem?: string;
-  /** The names of threads whose state can't be read. They are not in the list of threads. */
+  /** The names of threads whose files can't be read. They are not in the list of threads. */
   damaged: string[];
 };
 

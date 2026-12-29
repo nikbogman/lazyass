@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { hasCode, home } from "../state.ts";
 
 /** Leaves a file to the current user alone. Windows ignores file modes, and a folder elsewhere may let others in. */
-function makePrivate(file: string) {
+export function makePrivate(file: string) {
   if (process.platform !== "win32") return chmodSync(file, 0o600);
   const run = (tool: string, ...args: string[]) => {
     // By its full path: Git Bash has another `whoami`.
@@ -17,6 +17,9 @@ function makePrivate(file: string) {
   };
   const sid = /S-1-[\d-]+/.exec(run("whoami.exe", "/user", "/fo", "csv", "/nh"))?.[0];
   if (!sid) throw new Error(`Could not make ${file} private: whoami gave no user id.`);
+  // A new file may have entries of its own, from the default of an administrator's login, and the second call leaves
+  // those of others in place. After a reset there are only inherited ones, which it removes.
+  run("icacls.exe", file, "/reset");
   run("icacls.exe", file, "/inheritance:r", "/grant:r", `*${sid}:F`);
 }
 

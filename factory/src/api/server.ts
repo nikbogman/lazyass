@@ -5,10 +5,11 @@ import { version } from "../../package.json";
 import { type ActionCode, ActionError, existing } from "../actions/shared.ts";
 import { detailsOf, statusOf, statusOfAll } from "../actions/status.ts";
 import { places } from "../run/queue.ts";
-import { LEVELS, messageOf, RECIPES, screenshotDir } from "../state.ts";
+import { home, LEVELS, messageOf, RECIPES, screenshotDir, type State } from "../state.ts";
 import { apiKey, isKey } from "./key.ts";
+import { maskWorktrees } from "./mask.ts";
 import { documentsOf, screenshotsOf, threadOf } from "./thread.ts";
-import type { ApiError, Info, Threads } from "./types.ts";
+import type { ApiError, Info, Thread, Threads } from "./types.ts";
 
 type Handler = (request: Request) => Response | Promise<Response>;
 
@@ -31,36 +32,65 @@ const STATUS: Record<ActionCode, number> = {
   failed: 500,
 };
 
+/** The only way out for text: all of it is masked, JSON by each string in it. */
+function send(body: string | object, init?: ResponseInit): Response {
+  const mask = maskWorktrees();
+  if (typeof body === "string") return new Response(mask(body), init);
+  const json = JSON.stringify(body, (_, value: unknown) => (typeof value === "string" ? mask(value) : value));
+  return new Response(json, { ...init, headers: { "Content-Type": "application/json; charset=utf-8" } });
+}
+
 const refusal = (code: ActionCode, message: string, status = STATUS[code]) =>
-  Response.json({ error: { code, message } } satisfies ApiError, { status });
+  send({ error: { code, message } } satisfies ApiError, { status });
 const notFound = () => refusal("not_found", "There is nothing at this address.");
 
+/** Every thread that can be shown, and the names of the others: one of those must not take the list with it. */
+async function all(): Promise<Threads & Pick<Info, "damaged">> {
+  const threads: Thread[] = [];
+  const damaged: string[] = [];
+  for (const f of await statusOfAll()) {
+    try {
+      if (f.kind === "damaged" || f.state.name !== f.name) damaged.push(f.name);
+      else threads.push(threadOf(detailsOf(f.state, f.overlaps)));
+    } catch {
+      damaged.push(f.name);
+    }
+  }
+  return { threads, damaged };
+}
+
+/** What `read` gives of one thread. If its files don't allow that, it is refused as damaged. */
+async function ofThread<T>(name: string, read: (s: State) => T | Promise<T>): Promise<T> {
+  try {
+    const s = existing(name);
+    if (s.name !== name) throw new Error(`The state in the folder ${name} is of ${s.name}.`);
+    return await read(s);
+  } catch (e) {
+    if (e instanceof ActionError) throw e;
+    console.error(e);
+    throw new ActionError("failed", `[${name}] is damaged: its files can't be read.`, { cause: e });
+  }
+}
+
 async function info(): Promise<Info> {
-  const damaged = (await statusOfAll()).flatMap((f) => (f.kind === "damaged" ? f.name : []));
+  const { damaged } = await all();
   const base = { version, recipes: [...RECIPES], levels: [...LEVELS], damaged };
   try {
     return { ...base, threads: places() };
   } catch (e) {
-    return { ...base, settingsProblem: messageOf(e) };
+    return { ...base, settingsProblem: messageOf(e).replaceAll(join(home(), "config.toml"), "config.toml") };
   }
 }
 
-async function threads(): Promise<Threads> {
-  const all = await statusOfAll();
-  return { threads: all.flatMap((f) => (f.kind === "feature" ? threadOf(detailsOf(f.state, f.overlaps)) : [])) };
-}
-
 /** Both only give what the thread's own list has, so no name can lead out of its folder. */
-function document(name: string, file: string): Response {
-  const text = documentsOf(existing(name)).get(file);
-  return text === undefined
-    ? notFound()
-    : new Response(text, { headers: { "Content-Type": "text/markdown; charset=utf-8" } });
+function document(s: State, file: string): Response {
+  const text = documentsOf(s).get(file);
+  return text === undefined ? notFound() : send(text, { headers: { "Content-Type": "text/markdown; charset=utf-8" } });
 }
 
-async function screenshot(name: string, file: string): Promise<Response> {
-  if (!screenshotsOf(existing(name).name).includes(file)) return notFound();
-  const picture = Bun.file(join(screenshotDir(name), file));
+async function screenshot(s: State, file: string): Promise<Response> {
+  if (!screenshotsOf(s.name).includes(file)) return notFound();
+  const picture = Bun.file(join(screenshotDir(s.name), file));
   // A new check in the app removes the old ones.
   return (await picture.exists()) ? new Response(picture, { headers: { "Content-Type": "image/png" } }) : notFound();
 }
@@ -78,12 +108,12 @@ async function answer(request: Request): Promise<Response> {
   const parts = partsOf(new URL(request.url).pathname);
   if (request.method !== "GET") return refusal("invalid", "Only GET works at this address.", 405);
   const [, resource, name, kind, file, ...rest] = parts ?? [];
-  if (resource === "info" && name === undefined) return Response.json(await info());
+  if (resource === "info" && name === undefined) return send(await info());
   if (resource !== "threads" || rest.length) return notFound();
-  if (name === undefined) return Response.json(await threads());
-  if (kind === undefined) return Response.json(threadOf(await statusOf({ name })));
-  if (kind === "documents" && file !== undefined) return document(name, file);
-  if (kind === "screenshots" && file !== undefined) return screenshot(name, file);
+  if (name === undefined) return send({ threads: (await all()).threads } satisfies Threads);
+  if (kind === undefined) return send(await ofThread(name, async () => threadOf(await statusOf({ name }))));
+  if (kind === "documents" && file !== undefined) return ofThread(name, (s) => document(s, file));
+  if (kind === "screenshots" && file !== undefined) return ofThread(name, (s) => screenshot(s, file));
   return notFound();
 }
 
