@@ -349,12 +349,14 @@ function useWriting(thread: Thread) {
     setTooLong(true);
     remove([message]);
   };
-  // Not whenever the field is empty: a key that is held down would delete it.
+  // Not whenever the field is empty: a key that is held down would delete it. Once the thread has ended there is no field
+  // to type in, and the text must be there for a new request.
+  const tooLong = outbox.find(isTooLongNow);
+  const leftOver = !canSend && isBlank ? tooLong?.id : undefined;
   useLayoutEffect(() => {
-    const tooLong = outbox.find(isTooLongNow);
-    if (tooLong && canSend && isBlank) takeBack(tooLong);
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- only when the screen opens
-  }, []);
+    if (tooLong && isBlank) takeBack(tooLong);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- only when the screen opens, or the thread has ended
+  }, [leftOver]);
 
   // The text of a thread that has ended goes along to a new request, unless something is in there already.
   const isLeftOver = !canSend && !isBlank;

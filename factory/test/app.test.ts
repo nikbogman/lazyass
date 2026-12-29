@@ -774,6 +774,23 @@ describe.skipIf(!installed)("the page", () => {
     expect(w.state().messages.map((m: any) => m.words)).toEqual(["No, keep them"]);
   });
 
+  test("takes a message that was too long along into a new request when the thread ends", async () => {
+    const w = world({ scenario: { dispatch: ["question"] } });
+    await w.feature();
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const tab = await (await tabs(w, port))(pathOf(link));
+    await tab.wait("feat");
+    await tab.go("/threads/feat");
+    const long = "x".repeat(1_100_000);
+    await tab.type(ANSWER, long);
+    await tab.click(".composer button");
+    await tab.wait("Bring it back");
+    await w.cli(["cancel", "feat"]);
+    await tab.wait("Not sent: this thread has ended. New request takes it along.");
+    await tab.click(".side a.act");
+    expect((await tab.value(WANT)) === long).toBe(true);
+  });
+
   test("follows what happens elsewhere while the user answers, opens the menu or is asked about cancelling", async () => {
     const w = world({ scenario: { dispatch: ["question"], build: [{ gate: "g" }] } });
     await w.feature();
@@ -826,7 +843,8 @@ describe.skipIf(!installed)("the page", () => {
     expect(await page.wait("No threads yet")).toContain('link "Project: a-pantry"');
     write(w.scenario, { "pr.json": JSON.stringify({ state: "OPEN", headRefOid: "1".repeat(40) }) });
     await w.feature();
-    expect(await page.wait('link "feat')).toContain('link "Project: project"');
+    // Before that its row can still move to another group, which makes a new one.
+    expect(await page.wait('link "feat Done"')).toContain('link "Project: project"');
 
     await page.click(/link "feat/);
     const done = await page.wait("so a change is a new request.");
