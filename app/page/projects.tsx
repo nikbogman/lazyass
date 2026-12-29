@@ -1,10 +1,10 @@
 // Which project: its name is the frame, and the other projects are behind it.
-import { type MouseEvent, useLayoutEffect, useRef } from "react";
+import { useEffect } from "react";
 
-import { leaveProjects, projectPath } from "./address.ts";
+import { leaveProjects, newPath, projectPath } from "./address.ts";
 import { Icon } from "./icon.tsx";
 import { loadProjects } from "./live.ts";
-import { AllProjects, Count, Groups } from "./parts.tsx";
+import { AllProjects, Count, Groups, Modal, NewRequest } from "./parts.tsx";
 import type { ProjectView } from "./view.ts";
 
 type Props = { project: ProjectView; others: number };
@@ -17,15 +17,18 @@ export const Bar = ({ project, others }: Props) => (
       <span className="name">{project.name}</span>
       <Icon name="down" />
     </a>
-    <a className="icon-btn all" href="?projects" aria-haspopup="dialog">
-      <span className="sr">All projects</span>
-      <AllProjects others={others} />
-    </a>
+    <span className="right">
+      {project.threads.length ? <NewRequest project={project.id} kind="small" /> : null}
+      <a className="icon-btn all" href="?projects" aria-haspopup="dialog">
+        <span className="sr">All projects</span>
+        <AllProjects others={others} />
+      </a>
+    </span>
   </div>
 );
 
 /** The wide screen's: the project and everything in it. */
-export const Sidebar = ({ project, others, open }: Partial<Props> & { open?: string }) => (
+export const Sidebar = ({ project, others, open, isNew }: Partial<Props> & { open?: string; isNew: boolean }) => (
   <aside className="side">
     {project ? (
       <>
@@ -38,6 +41,14 @@ export const Sidebar = ({ project, others, open }: Partial<Props> & { open?: str
               <AllProjects others={others ?? 0} />
             </a>
           </div>
+          <nav aria-label={project.name}>
+            <a className="item act" href={newPath(project.id)} aria-current={isNew ? "page" : undefined}>
+              <Icon name="plus" />
+              <span className="txt">
+                <span className="name">New request</span>
+              </span>
+            </a>
+          </nav>
         </div>
         <nav className="tree" aria-label="Threads">
           <Groups threads={project.threads} open={open} inSidebar />
@@ -52,27 +63,9 @@ export const Sidebar = ({ project, others, open }: Partial<Props> & { open?: str
 
 /** A sheet from below on a narrow screen, a menu under the project's name on a wide one. */
 export function ChangeProject({ projects, now, path }: { projects: ProjectView[]; now?: string; path: string }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const opened = dialog.current;
-    opened?.showModal();
-    opened?.querySelector<HTMLElement>("[aria-current]")?.focus(); // `autoFocus` comes before the dialog is open
-    void loadProjects();
-    return () => opened?.close(); // gives the focus back to what opened it
-  }, []);
-  const closeOutside = (e: MouseEvent<HTMLDialogElement>) => {
-    const box = e.currentTarget.getBoundingClientRect();
-    const isInside = e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
-    if (e.target === e.currentTarget && !isInside) e.currentTarget.close();
-  };
+  useEffect(() => void loadProjects(), []);
   return (
-    <dialog
-      ref={dialog}
-      className="sheet"
-      aria-label="Projects"
-      onClick={closeOutside}
-      onClose={() => leaveProjects(path)}
-    >
+    <Modal className="sheet" label="Projects" focus="[aria-current]" onClose={() => leaveProjects(path)}>
       <h2 className="heading">Projects</h2>
       <div>
         {projects.map((p) => (
@@ -86,6 +79,6 @@ export function ChangeProject({ projects, now, path }: { projects: ProjectView[]
           </a>
         ))}
       </div>
-    </dialog>
+    </Modal>
   );
 }

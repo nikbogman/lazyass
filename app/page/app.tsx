@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { projectPath, replaceWith, useAddress } from "./address.ts";
 import { Icon } from "./icon.tsx";
 import { useLive } from "./live.ts";
-import { Empty, Groups, Offline, Tabs } from "./parts.tsx";
+import { Empty, Groups, NewRequest, Offline, Tabs } from "./parts.tsx";
 import { Bar, ChangeProject, Sidebar } from "./projects.tsx";
+import { RequestScreen } from "./request.tsx";
 import { ThreadScreen } from "./thread.tsx";
 import { projectsOf, type ProjectView } from "./view.ts";
 
@@ -72,7 +73,9 @@ const ThreadList = ({ project }: { project: ProjectView }) => (
         <Empty
           title="No threads yet"
           text="Everything you ask for gets its own thread here, so you can see who works on it and what needs you."
-        />
+        >
+          <NewRequest project={project.id} kind="primary" />
+        </Empty>
       )}
     </div>
   </main>
@@ -107,7 +110,7 @@ export function App() {
 
   const [lastShown, setLastShown] = useState<string>();
   function current(): ProjectView | undefined {
-    if (screen.at === "project") return projects.find((p) => p.id === screen.id);
+    if (screen.at === "project" || screen.at === "new") return projects.find((p) => p.id === screen.id);
     if (thread) return projects.find((p) => p.id === thread.projectId);
     const shown = projects.find((p) => p.id === lastShown);
     if (shown) return shown;
@@ -116,7 +119,9 @@ export function App() {
     return projects.find((p) => p.threads.some((t) => t.updatedAt === latest)) ?? projects[0];
   }
   const project = current();
-  const id = project?.id;
+  // Before the first thread there is no news to choose by, so what is shown then is not final.
+  const isChosen = screen.at === "project" || screen.at === "new" || projects.some((p) => p.threads.length > 0);
+  const id = isChosen ? project?.id : undefined;
   if (id && id !== lastShown) setLastShown(id);
   useEffect(() => {
     if (path === "/" && id) replaceWith(projectPath(id) + location.search);
@@ -139,8 +144,9 @@ export function App() {
 
   function content() {
     if (!live.threads) return <Nothing text="Loading your threads" />;
+    const running = [...live.threads.values()].filter((t) => t.status === "running").length;
+    if (screen.at === "new" && project) return <RequestScreen key={project.id} project={project} running={running} />;
     if (thread && project) {
-      const running = [...live.threads.values()].filter((t) => t.status === "running").length;
       return <ThreadScreen key={thread.name} thread={thread} project={project.name} running={running} />;
     }
     if (screen.at === "thread") return <Nothing title="No such thread" text="It may have been removed." />;
@@ -152,7 +158,7 @@ export function App() {
 
   return (
     <div className="la desk">
-      <Sidebar project={project} others={others} open={thread?.name} />
+      <Sidebar project={project} others={others} open={thread?.name} isNew={screen.at === "new"} />
       {isList ? (
         <div className="desk-bar">
           <Bar project={project} others={others} />
