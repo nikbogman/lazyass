@@ -46,9 +46,11 @@ if (args[1] === "create" && published && !existsSync(join(dir, "gh-recreate"))) 
   console.error("a pull request for this branch already exists");
   process.exit(1);
 }
-if (args[1] === "view" && existsSync(join(dir, "view-gate"))) {
+// Text in "view-gate" is the end of the only url it holds.
+const viewGate = join(dir, "view-gate");
+if (args[1] === "view" && existsSync(viewGate) && args[2]?.endsWith(readFileSync(viewGate, "utf8"))) {
   writeFileSync(join(dir, "at-view"), "");
-  while (existsSync(join(dir, "view-gate"))) await Bun.sleep(50);
+  while (existsSync(viewGate)) await Bun.sleep(50);
 }
 // What `gh pr view` answers to a query: pr-<n>.json for the url asked about, else pr.json.
 const own = join(dir, `pr-${args[2]?.split("/").at(-1)}.json`);

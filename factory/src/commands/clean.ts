@@ -16,8 +16,9 @@ function text(r: Cleaned): string {
 
 export async function clean(args: string[]) {
   parseArgs({ args, options: {} }); // refuses a name: this goes over all features
-  const { outcomes, freed } = await cleanFeatures();
-  for (const r of outcomes) console.log(`[${r.name}] ${text(r)}`);
+  const { outcomes, freed } = await cleanFeatures({
+    onOutcome: (r) => console.log(`[${r.name}] ${text(r)}`),
+  });
   if (outcomes.some((r) => r.kind === "cleaned"))
     console.log(`Freed ${freed < 1e6 ? "less than 1" : Math.round(freed / 1e6)} MB.`);
   else if (!outcomes.length) console.log("Nothing to clean.");

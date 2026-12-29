@@ -104,21 +104,26 @@ async function cleanOne(name: string): Promise<{ outcome: Cleaned; freed: number
   }
 }
 
-/** The outcome of every feature that had something to clean, and the bytes this freed. */
-export async function clean(): Promise<{ outcomes: Cleaned[]; freed: number }> {
+/**
+ * The outcome of every feature that had something to clean, and the bytes this freed. `onOutcome` gets each one as
+ * soon as it is there: if this is killed halfway, nothing else tells what was removed.
+ */
+export async function clean(
+  o: { onOutcome?: (outcome: Cleaned) => void } = {},
+): Promise<{ outcomes: Cleaned[]; freed: number }> {
   revive();
   const dir = join(home(), "features");
   const outcomes: Cleaned[] = [];
   let freed = 0;
   for (const name of existsSync(dir) ? readdirSync(dir).sort() : []) {
-    try {
-      const done = await cleanOne(name);
-      if (!done) continue;
-      outcomes.push(done.outcome);
-      freed += done.freed;
-    } catch (e) {
-      outcomes.push({ name, kind: "skipped", why: messageOf(e) });
-    }
+    const done = await cleanOne(name).catch((e: unknown) => ({
+      outcome: { name, kind: "skipped" as const, why: messageOf(e) },
+      freed: 0,
+    }));
+    if (!done) continue;
+    freed += done.freed;
+    outcomes.push(done.outcome);
+    o.onOutcome?.(done.outcome);
   }
   return { outcomes, freed };
 }

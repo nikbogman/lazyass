@@ -86,7 +86,7 @@ export type Started = { kind: "started" | "queued"; name: string; project: strin
 
 export async function start(o: Start): Promise<Started> {
   const { request } = o;
-  if (!request) throw new ActionError("invalid", "What should be done?");
+  if (!request.trim()) throw new ActionError("invalid", "What should be done?");
   const project = await projectOf(o.project);
   const config = orRefuse(() => loadConfig(project), "project_problem");
   orRefuse(places); // a wrong config.toml is refused before anything is made

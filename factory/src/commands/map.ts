@@ -1,6 +1,6 @@
+// `lazyass map`.
 import { parseArgs } from "node:util";
 
-// `lazyass map`.
 import { projectOf } from "../actions/start.ts";
 import { mapCheck, mapStatus } from "../app-checks/map.ts";
 import { projectFolder, USAGE } from "./shared.ts";
