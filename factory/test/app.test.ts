@@ -142,10 +142,17 @@ function browse(w: World, port: number) {
     if (error || result.isError) throw new Error(`${name}: ${said}`);
     return said;
   }
-  const refOf = (page: string, name: RegExp) => {
-    const line = page.split("\n").find((l) => name.test(l) && l.includes("[ref="));
-    if (!line) throw new Error(`No ${name} in:\n${page}`);
-    return /\[ref=(e\d+)\]/.exec(line)![1];
+  /** Looks again until it is there: a slow computer may still be loading the threads. */
+  const refOf = async (name: RegExp, screen: string) => {
+    let page = "";
+    const find = async () => {
+      page = await call("look", { screen });
+      const line = page.split("\n").find((l) => name.test(l) && l.includes("[ref="));
+      return line && /\[ref=(e\d+)\]/.exec(line)![1];
+    };
+    return until(find, 30_000).catch((e: unknown) => {
+      throw new Error(`No ${name} in:\n${page}`, { cause: e });
+    });
   };
   return {
     open: (path: string, on: object = { screen: "phone", width: 390, height: 844, touch: true }) =>
@@ -155,7 +162,7 @@ function browse(w: World, port: number) {
     problems: () => call("problems"),
     /** Clicks what has this name in the page as it is now. */
     click: async (name: RegExp, screen = "phone") => {
-      return call("click", { screen, ref: refOf(await call("look", { screen }), name) });
+      return call("click", { screen, ref: await refOf(name, screen) });
     },
     look: (screen = "phone") => call("look", { screen }),
     /** Goes on with the Tab key until this has the focus, as somebody without a mouse does. */
@@ -168,7 +175,7 @@ function browse(w: World, port: number) {
       throw new Error(`Tab never reaches ${name}:\n${page}`);
     },
     type: async (name: RegExp, text: string, screen = "phone", submit = false) =>
-      call("type", { screen, ref: refOf(await call("look", { screen }), name), text, submit }),
+      call("type", { screen, ref: await refOf(name, screen), text, submit }),
   };
 }
 /** Between the page and the server: `onPost` decides what happens to what the page sends. */
