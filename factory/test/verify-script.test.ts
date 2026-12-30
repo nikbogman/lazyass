@@ -3,7 +3,7 @@ import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
-import { cleanup, REPO, world, write } from "./helpers.ts";
+import { cleanup, REPO, until, world, write } from "./helpers.ts";
 
 setDefaultTimeout(120_000);
 afterAll(cleanup);
@@ -42,6 +42,7 @@ test("a thread that still waits for a place doesn't bring a removed folder back"
   await first.start();
   await first.atGate();
   expect(await second.start()).toStartWith("[second] queued");
+  await until(() => existsSync(join(dir, "x", "home", "features", "second", "waiter.db"))); // its process is up
   expect((await script(REPO, ["--remove", dir])).code).toBe(0);
   await Bun.sleep(1500); // it looks twice a second
   expect(existsSync(dir)).toBe(false);
