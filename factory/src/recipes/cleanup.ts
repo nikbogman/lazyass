@@ -1,16 +1,7 @@
 // The cleanup recipe: an Explorer lists what to remove, a Builder adds missing tests, another removes, then review.
 import { produce } from "../agents/agents.ts";
 import { limitsOf } from "../agents/files.ts";
-import {
-  blocks,
-  checksPart,
-  contextPart,
-  listFiles,
-  offLimitsPart,
-  requestPart,
-  said,
-  specPart,
-} from "../agents/prompt.ts";
+import { asked, blocks, checksPart, listFiles, offLimitsPart } from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
 import { changesSince, filesBetween, hasChanges, headOf } from "../branch.ts";
 import { block, stuck } from "../run/end.ts";
@@ -22,7 +13,7 @@ import { type Reviewing, reviewLoop } from "./review.ts";
 async function listRemovals(s: State) {
   await between(s);
   update(s, { phase: "removals" });
-  const prompt = blocks(requestPart(s), contextPart(s), said(s), specPart(s), checksPart(s), offLimitsPart(s));
+  const prompt = blocks(asked(s), checksPart(s), offLimitsPart(s));
   const out = await produce(s, AGENTS.explorerCleanup, prompt);
   if ("nothing" in out) block(s, `nothing to remove: ${out.nothing}`);
   const removals = { ...out, sha: await headOf(s) };

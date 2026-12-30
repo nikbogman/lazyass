@@ -3,7 +3,7 @@ import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { produce } from "../agents/agents.ts";
-import { blocks, earlier, requestPart, said, specPart } from "../agents/prompt.ts";
+import { asked, blocks, earlier } from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
 import { discardNoise, headOf } from "../branch.ts";
 import { messageOf } from "../errors.ts";
@@ -69,9 +69,7 @@ export async function verify(s: State, review: Finding[]) {
       update(s, { phase: "verify" });
       const found = earlier(s, (f) => f.id.startsWith("V") && f.id !== NO_START);
       const prompt = blocks(
-        requestPart(s),
-        said(s),
-        specPart(s),
+        asked(s, true),
         `## Feature map\n\`${config.map}/\`, starting at \`${config.map}/README.md\`.`,
         `## What to look at\n${visible.why}`,
         "## The change\n`.lazyass/diff.patch` is the whole diff, to know what this change touches.",

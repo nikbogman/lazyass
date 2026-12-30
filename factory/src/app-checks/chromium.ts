@@ -6,33 +6,26 @@ import { join } from "node:path";
 import { killTree } from "../process.ts";
 import type { Options } from "./browser-tools.ts";
 
+const WINDOWS = [
+  "Microsoft\\Edge\\Application\\msedge.exe",
+  "Google\\Chrome\\Application\\chrome.exe",
+  "Chromium\\Application\\chrome.exe",
+];
+const LINUX = "microsoft-edge microsoft-edge-stable google-chrome google-chrome-stable chromium chromium-browser".split(
+  " ",
+);
+
 export function findBrowser(): string {
   const env = process.env;
   if (env.LAZYASS_BROWSER) {
     if (existsSync(env.LAZYASS_BROWSER)) return env.LAZYASS_BROWSER;
     throw new Error(`LAZYASS_BROWSER is not a file: ${env.LAZYASS_BROWSER}`);
   }
+  const folders = [env["ProgramFiles(x86)"], env.ProgramFiles, env.LOCALAPPDATA];
   const found =
     process.platform === "win32"
-      ? [
-          "Microsoft\\Edge\\Application\\msedge.exe",
-          "Google\\Chrome\\Application\\chrome.exe",
-          "Chromium\\Application\\chrome.exe",
-        ]
-          .flatMap((p) =>
-            [env["ProgramFiles(x86)"], env.ProgramFiles, env.LOCALAPPDATA].map((root) => root && join(root, p)),
-          )
-          .find((p) => p && existsSync(p))
-      : [
-          "microsoft-edge",
-          "microsoft-edge-stable",
-          "google-chrome",
-          "google-chrome-stable",
-          "chromium",
-          "chromium-browser",
-        ]
-          .map((name) => Bun.which(name))
-          .find(Boolean);
+      ? WINDOWS.flatMap((path) => folders.map((dir) => dir && join(dir, path))).find((path) => path && existsSync(path))
+      : LINUX.map((name) => Bun.which(name)).find(Boolean);
   if (!found)
     throw new Error("No Chromium browser found. Install Edge, Chrome or Chromium, or set LAZYASS_BROWSER to its path.");
   return found;

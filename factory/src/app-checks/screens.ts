@@ -44,6 +44,30 @@ export function openScreens(o: Options) {
 
   const note = (line: string) => problems.length < 50 && problems.push(cut(line, 300));
 
+  const onScreen: Record<string, (s: Screen, p: any) => void> = {
+    "Page.javascriptDialogOpening": (s, p) => {
+      // Left open, it would hang every later step.
+      s.notes.push(`A ${p.type} dialog said "${clean(p.message)}". It was accepted.`);
+      tell("Page.handleJavaScriptDialog", { accept: true }, s.session);
+    },
+    "Page.frameStartedLoading": (s) => (s.loading = true),
+    "Page.frameStoppedLoading": (s) => (s.loading = false),
+    "Network.requestWillBeSent": (s, p) =>
+      p.type !== "EventSource" && s.busy.set(p.requestId, `${p.request.method} ${p.request.url}`),
+    "Network.responseReceived": (s, p) =>
+      p.response.status >= 400 && note(`${s.name}: request ${p.response.status}: ${p.response.url}`),
+    "Network.loadingFinished": (s, p) => s.busy.delete(p.requestId),
+    "Network.loadingFailed": (s, p) => {
+      if (!p.canceled) note(`${s.name}: request failed (${p.errorText}): ${s.busy.get(p.requestId) ?? p.type}`);
+      s.busy.delete(p.requestId);
+    },
+    "Runtime.consoleAPICalled": (s, p) =>
+      p.type === "error" &&
+      note(`${s.name}: console: ${p.args.map((a: any) => a.value ?? a.description ?? a.type).join(" ")}`),
+    "Runtime.exceptionThrown": (s, p) =>
+      note(`${s.name}: uncaught: ${p.exceptionDetails.exception?.description ?? p.exceptionDetails.text}`),
+  };
+
   function event(method: string, p: any, session?: string) {
     if (method === "Target.targetCreated" || method === "Target.targetInfoChanged") {
       // A page opened by one of the screens: in its context, and not the screen itself. Our own new screen
@@ -58,37 +82,7 @@ export function openScreens(o: Options) {
     const s = session ? [...screens.values()].find((screen) => screen.session === session) : undefined;
     if (!s) return;
     s.changed = Date.now();
-    switch (method) {
-      case "Page.javascriptDialogOpening":
-        // Left open, it would hang every later step.
-        s.notes.push(`A ${p.type} dialog said "${clean(p.message)}". It was accepted.`);
-        return tell("Page.handleJavaScriptDialog", { accept: true }, s.session);
-      case "Page.frameStartedLoading":
-        s.loading = true;
-        return;
-      case "Page.frameStoppedLoading":
-        s.loading = false;
-        return;
-      case "Network.requestWillBeSent":
-        if (p.type !== "EventSource") s.busy.set(p.requestId, `${p.request.method} ${p.request.url}`);
-        return;
-      case "Network.responseReceived":
-        if (p.response.status >= 400) note(`${s.name}: request ${p.response.status}: ${p.response.url}`);
-        return;
-      case "Network.loadingFinished":
-        s.busy.delete(p.requestId);
-        return;
-      case "Network.loadingFailed":
-        if (!p.canceled) note(`${s.name}: request failed (${p.errorText}): ${s.busy.get(p.requestId) ?? p.type}`);
-        s.busy.delete(p.requestId);
-        return;
-      case "Runtime.consoleAPICalled":
-        if (p.type === "error")
-          note(`${s.name}: console: ${p.args.map((a: any) => a.value ?? a.description ?? a.type).join(" ")}`);
-        return;
-      case "Runtime.exceptionThrown":
-        note(`${s.name}: uncaught: ${p.exceptionDetails.exception?.description ?? p.exceptionDetails.text}`);
-    }
+    onScreen[method]?.(s, p);
   }
 
   async function newScreen(name: string): Promise<Screen> {

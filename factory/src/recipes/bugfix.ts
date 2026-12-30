@@ -1,17 +1,7 @@
 // The bugfix recipe: an Explorer finds the cause, a Builder writes a failing test and then the fix, then review.
 import { produce } from "../agents/agents.ts";
 import { limitsOf } from "../agents/files.ts";
-import {
-  blocks,
-  checksPart,
-  contextPart,
-  listFiles,
-  offLimitsPart,
-  requestPart,
-  said,
-  specPart,
-  visibleAsk,
-} from "../agents/prompt.ts";
+import { asked, blocks, checksPart, listFiles, offLimitsPart, visibleAsk } from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
 import { changesSince, filesBetween, hasChanges, headOf } from "../branch.ts";
 import { block, stuck } from "../run/end.ts";
@@ -23,15 +13,7 @@ import { type Reviewing, reviewLoop } from "./review.ts";
 async function findCause(s: State): Promise<Cause> {
   await between(s);
   update(s, { phase: "cause" });
-  const prompt = blocks(
-    requestPart(s),
-    contextPart(s),
-    said(s),
-    specPart(s),
-    checksPart(s),
-    offLimitsPart(s),
-    visibleAsk(s, "last, after ## Shared by"),
-  );
+  const prompt = blocks(asked(s), checksPart(s), offLimitsPart(s), visibleAsk(s, "last, after ## Shared by"));
   const out = await produce(s, AGENTS.explorer, prompt);
   if ("notFound" in out) block(s, `not found: ${out.notFound}`);
   update(s, { cause: out });

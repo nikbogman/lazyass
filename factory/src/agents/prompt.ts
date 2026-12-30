@@ -17,6 +17,10 @@ export const said = (s: State) =>
 
 export const specPart = (s: State) => `## Spec\n${s.spec}`;
 
+/** What is asked. Those that judge the work go without the context: it is not the user's words. */
+export const asked = (s: State, isJudge = false) =>
+  blocks(requestPart(s), !isJudge && contextPart(s), said(s), specPart(s));
+
 export const checksPart = (s: State, note = "") => `## Check commands${note}\n${s.config.check.join("\n")}`;
 
 /** For the Builder only. */

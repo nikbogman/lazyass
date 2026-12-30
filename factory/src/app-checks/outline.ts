@@ -1,25 +1,11 @@
 // A page as text: what is on it, with a ref for each thing that can be acted on.
 
-const ACTABLE = new Set([
-  "button",
-  "link",
-  "textbox",
-  "searchbox",
-  "checkbox",
-  "radio",
-  "combobox",
-  "listbox",
-  "option",
-  "menuitem",
-  "menuitemcheckbox",
-  "menuitemradio",
-  "tab",
-  "switch",
-  "slider",
-  "spinbutton",
-  "treeitem",
-  "gridcell",
-]);
+const ACTABLE = new Set(
+  (
+    "button link textbox searchbox checkbox radio combobox listbox option menuitem menuitemcheckbox menuitemradio " +
+    "tab switch slider spinbutton treeitem gridcell"
+  ).split(" "),
+);
 
 export const cut = (s: string, n = 200) => (s.length > n ? s.slice(0, n) + "..." : s);
 /** One short line. */

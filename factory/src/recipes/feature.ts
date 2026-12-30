@@ -3,17 +3,7 @@ import { rmSync } from "node:fs";
 
 import { produce } from "../agents/agents.ts";
 import { limitsOf, stateFile } from "../agents/files.ts";
-import {
-  blocks,
-  checksPart,
-  contextPart,
-  listFiles,
-  offLimitsPart,
-  requestPart,
-  said,
-  specPart,
-  visibleAsk,
-} from "../agents/prompt.ts";
+import { asked, blocks, checksPart, listFiles, offLimitsPart, visibleAsk } from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
 import { changedFiles } from "../branch.ts";
 import { stuck } from "../run/end.ts";
@@ -47,10 +37,7 @@ export async function plan(s: State) {
   await between(s);
   update(s, { phase: "plan" });
   const prompt = blocks(
-    requestPart(s),
-    contextPart(s),
-    said(s),
-    specPart(s),
+    asked(s),
     s.replan && s.plan && revision(s, s.plan),
     // A bug whose direction changed after the cause was found. Its failing test may be committed, without the fix.
     s.cause &&

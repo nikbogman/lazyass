@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 
 import { produce } from "../agents/agents.ts";
 import { stateFile } from "../agents/files.ts";
-import { blocks, earlier, listFindings, mapNote, requestPart, said, specPart } from "../agents/prompt.ts";
+import { asked, blocks, earlier, listFindings, mapNote } from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
 import { appHelp, verify } from "../app-checks/verify.ts";
 import { hasChanges, refOf } from "../branch.ts";
@@ -39,9 +39,7 @@ async function review(s: State, o: Reviewing) {
   const blocking = earlier(s, (f) => f.blocking && !f.id.startsWith("V"));
   const notes = lastReview(s).filter((f) => !f.blocking);
   const prompt = blocks(
-    requestPart(s),
-    said(s),
-    specPart(s),
+    asked(s, true),
     await o.forReviewer(),
     mapNote(s, true),
     `## Checks\nThese pass on this code:\n${s.config.check.join("\n")}`,
