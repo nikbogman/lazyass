@@ -143,6 +143,12 @@ test("a start is refused when git would leave the first file of the map out", as
   write(w.project, { ".git/info/exclude": ".lazyass\n" });
   expect(await refused(w)).toMatch(/Take the rule "\.lazyass" out of \S*[\\/]info[\\/]exclude\.$/);
   rmSync(join(w.project, ".git", "info", "exclude"));
+
+  // Whatever the files are called that the map has already.
+  commitToMain(w.project, { ".lazyass/map/new.md": feature("list.ts") });
+  commitToMain(w.project, { ".gitignore": RULES });
+  expect(await refused(w)).toContain('Take the rule ".lazyass/" out of .gitignore.');
+  commitToMain(w.project, { ".gitignore": ".env\nlocal/\n" });
   expect(await w.feature()).toStartWith("[feat] done");
 });
 
@@ -165,7 +171,7 @@ test("an update that would make git leave the map out is undone, and says why", 
   const notes = "one\ntwo\nthree\nfour\nfive\n";
   const w = world({
     config: { ...CONFIG, verify: { start: START } },
-    files: { ".lazyass/map/README.md": "One screen.\n", "notes.txt": notes },
+    files: { ".lazyass/map/README.md": "One screen.\n", ".lazyass/map/new.md": feature("list.ts"), "notes.txt": notes },
     scenario: {
       build: [{ write: { "feature.txt": "done", "notes.txt": notes.replace("one", "ONE") }, commit: true }],
     },
@@ -176,15 +182,41 @@ test("an update that would make git leave the map out is undone, and says why", 
   write(w.scenario, { "pr.json": JSON.stringify({ state: "OPEN", headRefOid: before }) });
   await w.cli(["update", "feat"]);
   const why =
-    "main has a rule that makes git ignore .lazyass/map, so new files of the feature map would get lost. Take it out there.";
+    "With the update, git ignores .lazyass/map, so new files of the feature map would get lost. Take the rule for it out of .gitignore on the branch it is updated from, or out of your own rules, as in .git/info/exclude.";
   const out = (await w.cli(["status", "feat", "--wait"])).out;
   expect(out).toStartWith(`[feat] stuck: The update from main failed and was undone: ${why}\n`);
   expect(sh(w.worktree(), "git", "rev-parse", "HEAD")).toBe(before);
   // The page says it without the name of a branch.
-  expect(knownReason(w.state().reason)).toBe(
-    "The update failed and was undone. What it is updated from makes git ignore .lazyass/map, so new files of the feature map would get lost. Take that rule out there.",
-  );
+  expect(knownReason(w.state().reason)).toBe(`The update failed and was undone. ${why}`);
   expect(w.calls().filter((c) => c.agent === "builder")).toHaveLength(1);
+});
+
+test.each([
+  ["taken out", ".env\nlocal/\ndist/\n", "[feat] done"],
+  ["kept", `${RULES}dist/\n`, "[feat] stuck: The update from main failed and was undone: With the update, git ignores"],
+])("a rule against the map in a .gitignore with a conflict counts as it was resolved: %s", async (_, resolved, end) => {
+  const w = world({
+    files: { ".gitignore": RULES },
+    scenario: {
+      build: [
+        { write: { "feature.txt": "done", ".gitignore": `${RULES}dist/\n` }, commit: true },
+        { write: { ".gitignore": resolved }, commit: true },
+      ],
+    },
+  });
+  makeOld(w);
+  expect(await w.feature()).toStartWith("[feat] done");
+  sh(w.project, "git", "rm", "-q", "lazyass.toml");
+  const config = { ".lazyass/config.toml": toml({ ...CONFIG, verify: { start: START } }) };
+  write(w.project, config);
+  sh(w.project, "git", "mv", "docs/features", ".lazyass/map");
+  commitToMain(w.project, { ...config, ".gitignore": ".env\nlocal/\n" });
+  const pr = { state: "OPEN", headRefOid: sh(w.worktree(), "git", "rev-parse", "HEAD") };
+  write(w.scenario, { "pr.json": JSON.stringify(pr) });
+  await w.cli(["update", "feat"]);
+  expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith(end);
+  const last = w.calls().findLast((c) => c.agent === "builder");
+  expect(last.prompt).toContain("### Conflicted files\n.gitignore");
 });
 
 test("ignoring .lazyass is fine when the map is elsewhere, or there is none", async () => {

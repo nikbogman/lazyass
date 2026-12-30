@@ -16,8 +16,18 @@ export function mapIn(s: State): string | undefined {
   return map && !hasMap(wt, map) && hasMap(wt, MAP) ? MAP : map;
 }
 
-/** Whether git would leave a new file of the map in `.lazyass/` out, by the rules in this worktree. */
-export const losesMap = async (wt: string) => (await gitTry(wt, ["check-ignore", "-q", `${MAP}/new.md`])).code === 0;
+/**
+ * The rule in this worktree by which git would leave a new file of the map in `.lazyass/` out, if there is one.
+ * `--no-index`: for a file that is in git already, git would say that no rule counts.
+ */
+export async function ruleAgainstMap(wt: string): Promise<{ file: string; rule: string } | undefined> {
+  const asked = ["check-ignore", "--no-index"];
+  const path = `${MAP}/new.md`;
+  if ((await gitTry(wt, [...asked, "-q", path])).code !== 0) return;
+  // "<file>:<line>:<rule>", a tab, and the path.
+  const [, file = "", rule = ""] = /^(.+?):\d+:(.*)\t/.exec((await gitTry(wt, [...asked, "-v", path])).out) ?? [];
+  return { file, rule };
+}
 
 /** The feature files: every Markdown file of the map but its index. */
 export const featureFiles = (dir: string) =>

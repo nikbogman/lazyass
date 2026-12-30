@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { read, stateFile } from "../agents/files.ts";
 import { planPaths } from "../agents/parse.ts";
 import { blocks } from "../agents/prompt.ts";
-import { losesMap, mapIn } from "../app-checks/map.ts";
+import { mapIn, ruleAgainstMap } from "../app-checks/map.ts";
 import {
   branchOf,
   changesSince,
@@ -245,16 +245,22 @@ async function reviewMerge(s: State, u: Updating) {
   await reviewLoop(s, { ...settings, forReviewer: async () => blocks(await settings.forReviewer(), merged) });
 }
 
+async function checkMapRules(s: State) {
+  if (mapIn(s) === MAP && (await ruleAgainstMap(worktreeDir(s.name))))
+    throw new Error(
+      `With the update, git ignores ${MAP}, so new files of the feature map would get lost. Take the rule for it out of .gitignore on the branch it is updated from, or out of your own rules, as in .git/info/exclude.`,
+    );
+}
+
 /** Goes on with a merge until it is finished, wherever it was stopped. */
 async function complete(s: State) {
   await moveBranch(s, s.updating!);
   let u = s.updating!;
-  if (mapIn(s) === MAP && (await losesMap(worktreeDir(s.name))))
-    throw new Error(
-      `${baseName(s)} has a rule that makes git ignore ${MAP}, so new files of the feature map would get lost. Take it out there.`,
-    );
+  if (!u.conflicted.length) await checkMapRules(s);
   if (!u.reviewing) {
     if (!s.green) await repair(s, u);
+    // Not before: a .gitignore with a conflict has the rules of both sides.
+    if (u.conflicted.length) await checkMapRules(s);
     // One clean merge commit in place of the one with markers and the Builders' work on it, so none is pushed.
     if (u.conflicted.length && (await headOf(s)) !== u.merge) {
       const wt = worktreeDir(s.name);

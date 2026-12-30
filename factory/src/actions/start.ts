@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
 import { ignoreState } from "../agents/files.ts";
-import { losesMap } from "../app-checks/map.ts";
+import { ruleAgainstMap } from "../app-checks/map.ts";
 import { branchOf } from "../branch.ts";
 import { type Config, type Level, MAP } from "../config.ts";
 import { baseOf, git, gitTry } from "../git.ts";
@@ -74,10 +74,9 @@ async function makeStateFolder(name: string, { verify }: Config) {
   if (await git(wt, ["ls-files", "--", ".lazyass/.gitignore"]))
     throw problem("lazyass needs .lazyass/.gitignore for itself. Remove it from the project.");
   ignoreState(name);
-  if (verify?.map !== MAP || !(await losesMap(wt))) return;
-  // "<file>:<line>:<rule>", a tab, and the path.
-  const found = (await gitTry(wt, ["check-ignore", "-v", `${MAP}/new.md`])).out;
-  const [, file = "", rule = ""] = /^(.+?):\d+:(.*)\t/.exec(found) ?? [];
+  const against = verify?.map === MAP && (await ruleAgainstMap(wt));
+  if (!against) return;
+  const { file, rule } = against;
   const why = (what: string, where: string) =>
     `git ignores ${MAP}, so new files of the feature map would get lost. Take the rule ${what} out of ${where}.`;
   const isOwn = /[\\/]info[\\/]exclude$/.test(file);
