@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { read, stateFile } from "../agents/files.ts";
 import { planPaths } from "../agents/parse.ts";
 import { blocks } from "../agents/prompt.ts";
+import { losesMap, mapIn } from "../app-checks/map.ts";
 import {
   branchOf,
   changesSince,
@@ -17,6 +18,7 @@ import {
   listForbidden,
   refOf,
 } from "../branch.ts";
+import { MAP } from "../config.ts";
 import { messageOf } from "../errors.ts";
 import { commitTree, git, isAncestor, mergeTree, revParse, tracked } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
@@ -247,6 +249,10 @@ async function reviewMerge(s: State, u: Updating) {
 async function complete(s: State) {
   await moveBranch(s, s.updating!);
   let u = s.updating!;
+  if (mapIn(s) === MAP && (await losesMap(worktreeDir(s.name))))
+    throw new Error(
+      `${baseName(s)} has a rule that makes git ignore ${MAP}, so new files of the feature map would get lost. Take it out there.`,
+    );
   if (!u.reviewing) {
     if (!s.green) await repair(s, u);
     // One clean merge commit in place of the one with markers and the Builders' work on it, so none is pushed.

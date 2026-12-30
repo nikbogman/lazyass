@@ -35,6 +35,10 @@ const KNOWN: [RegExp, string][] = [
   [/^Handover failed:/, "The pull request could not be made or brought up to date."],
   [/^The update from \S+ failed, and so did undoing it:/, "The update failed, and so did undoing it."],
   [/^The update from \S+ failed\./, "The update failed."],
+  [
+    /^\S+ has a rule that makes git ignore \.lazyass\/map, so new files of the feature map would get lost\. Take it out there\./,
+    "What it is updated from makes git ignore .lazyass/map, so new files of the feature map would get lost. Take that rule out there.",
+  ],
   [new RegExp(`${LEFT_OUT.source}(?: What was done for it is on the branch lazyass/[a-z0-9-]+\\.)?`), "$&"],
   [/^Its worktree is incomplete: a cancel did not finish\./, "A cancel did not finish. Cancel it again."],
 ];

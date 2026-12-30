@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { type Config, configFile, loadConfig, MAP, type VerifyConfig } from "../config.ts";
-import { git, zlist } from "../git.ts";
+import { git, gitTry, zlist } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import type { State } from "../state.ts";
 
@@ -15,6 +15,9 @@ export function mapIn(s: State): string | undefined {
   const wt = worktreeDir(s.name);
   return map && !hasMap(wt, map) && hasMap(wt, MAP) ? MAP : map;
 }
+
+/** Whether git would leave a new file of the map in `.lazyass/` out, by the rules in this worktree. */
+export const losesMap = async (wt: string) => (await gitTry(wt, ["check-ignore", "-q", `${MAP}/new.md`])).code === 0;
 
 /** The feature files: every Markdown file of the map but its index. */
 export const featureFiles = (dir: string) =>

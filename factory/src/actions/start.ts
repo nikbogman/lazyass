@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
 import { ignoreState } from "../agents/files.ts";
+import { losesMap } from "../app-checks/map.ts";
 import { branchOf } from "../branch.ts";
 import { type Config, type Level, MAP } from "../config.ts";
 import { baseOf, git, gitTry } from "../git.ts";
@@ -73,16 +74,15 @@ async function makeStateFolder(name: string, { verify }: Config) {
   if (await git(wt, ["ls-files", "--", ".lazyass/.gitignore"]))
     throw problem("lazyass needs .lazyass/.gitignore for itself. Remove it from the project.");
   ignoreState(name);
-  if (verify?.map !== MAP) return;
-  const path = `${MAP}/new.md`;
-  if ((await gitTry(wt, ["check-ignore", "-q", path])).code === 1) return;
+  if (verify?.map !== MAP || !(await losesMap(wt))) return;
   // "<file>:<line>:<rule>", a tab, and the path.
-  const found = (await gitTry(wt, ["check-ignore", "-v", path])).out;
+  const found = (await gitTry(wt, ["check-ignore", "-v", `${MAP}/new.md`])).out;
   const [, file = "", rule = ""] = /^(.+?):\d+:(.*)\t/.exec(found) ?? [];
-  const why = (where: string) =>
-    `git ignores ${MAP}, so new files of the feature map would get lost. Take the rule "${rule}" out of ${where}.`;
+  const why = (what: string, where: string) =>
+    `git ignores ${MAP}, so new files of the feature map would get lost. Take the rule ${what} out of ${where}.`;
   const isOwn = /[\\/]info[\\/]exclude$/.test(file);
-  throw problem(why(isOwn ? ".git/info/exclude" : isAbsolute(file) ? "your own git ignore file" : file), why(file));
+  const where = isOwn ? ".git/info/exclude" : isAbsolute(file) ? "your own git ignore file" : file;
+  throw problem(why("for it", where), why(`"${rule}"`, file));
 }
 
 /** Why the finished work could not become a pull request. `isLook`: only to show it, so a recent login counts too. */

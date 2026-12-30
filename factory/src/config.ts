@@ -1,5 +1,6 @@
 // `.lazyass/config.toml`: what a project tells lazyass.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { messageOf } from "./errors.ts";
@@ -12,7 +13,11 @@ export const CONFIG_FILES = [".lazyass/config.toml", "lazyass.toml"];
 /** For a project in the home folder, `.lazyass/` is where lazyass keeps its own files, with a config.toml of its own. */
 function holdsHome(root: string): boolean {
   const dir = join(root, ".lazyass");
-  return existsSync(dir) && realpathSync.native(dir) === home();
+  if (!existsSync(dir)) return false;
+  const real = realpathSync.native(dir);
+  // The usual one too: it stays lazyass's own while LAZYASS_HOME names another.
+  const usual = join(homedir(), ".lazyass");
+  return real === home() || (existsSync(usual) && real === realpathSync.native(usual));
 }
 const filesFor = (root: string) => (holdsHome(root) ? CONFIG_FILES.slice(1) : CONFIG_FILES);
 export const configFile = (root: string) => filesFor(root).find((file) => existsSync(join(root, file)));

@@ -173,9 +173,9 @@ This prevents accidents. It is not a sandbox: `setup` and `check` run code the B
 
 `.lazyass/config.toml` in the project; the keys are in the [README](../README.md#connect-a-project).
 
-- **`.lazyass/` in a project has the config and the feature map,** both committed. In a worktree the feature state is in that folder too: git ignores it there, and a commit that has any of it is never pushed. A start is refused if the map belongs there and git ignores it, by the rules of the commit it starts from: a new file of it would get lost.
+- **`.lazyass/` in a project has the config and the feature map,** both committed. In a worktree the feature state is in that folder too: git ignores it there, and a commit that has any of it is never pushed. A start is refused if the map belongs there and git ignores it, by the rules of the commit it starts from: a new file of it would get lost. An update that brings such a rule is undone.
 - **A feature keeps the config it started with.** Only the map is looked for in `.lazyass/map` too, if the project moved it there meanwhile.
-- `lazyass.toml` in the root is from before that, and is read only if there is no `.lazyass/config.toml`. If a project's `.lazyass/` is `LAZYASS_HOME`, as for one in the home folder, only `lazyass.toml` counts, and its map has to be named and be outside `.lazyass/`. Agents can't read or edit either.
+- `lazyass.toml` in the root is from before that, and is read only if there is no `.lazyass/config.toml`. If a project's `.lazyass/` is `~/.lazyass` or `LAZYASS_HOME`, only `lazyass.toml` counts, and its map has to be named and be outside `.lazyass/`. Agents can't read or edit either.
 - It is read once, at `start`, so an agent can't widen its own permissions. An edit, also of `level`, affects only new features.
 - `quickCheck` is optional: one command for the [Builder](#the-loop). Like the rest it is read once, at `start`.
 - `level` (`standard`, `strong` or `max`) is the [minimum level](#agents) for every agent of the project's features, and for the Mapper in `lazyass map check`.
