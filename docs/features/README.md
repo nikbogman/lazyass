@@ -34,16 +34,17 @@ The project `films` opens first. Its threads:
 | `dark-covers` | Paused by the user, and changes the same files as `star-filter` |
 | `share-a-list` | Waits its turn |
 | `faster-search` | Merged |
+| `watch-later` | Merged while a change to it was built |
 | `film-posters` | Its pull request was closed without merging |
 | `export-to-pdf` | Cancelled |
 
 The project `pantry` has one thread, `shopping-list`, with a question. The project `walks` has none, and nothing can start there because it has no "origin" remote.
 
-## Before you start, answer or resume a thread
+## Before you start, answer, change or resume a thread
 
 Three threads run at once, and three do already, so another one waits its turn. Set "Threads at once" in Settings to 6 first. Then `share-a-list` starts too.
 
-- A thread that you start is done in about 15 seconds. The scripted agents do the same whatever you ask, and a change you ask for is always answered with "Will do: the new way".
+- A thread that you start is done in about 15 seconds. The scripted agents do the same whatever you ask, and a change you ask for is always answered with "Will do: the new way". That goes for finished and stuck threads too.
 - `star-filter` and `person-page` stand still until you send them a message or pause them. They go on about 5 seconds later.
 - With "Fix" or "Clean up" as the kind of work a thread gets stuck: the scripted agents can't do these. That is no error of the page.
 

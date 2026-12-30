@@ -16,6 +16,12 @@ function words(): { goal: string; question?: string } {
 export default async function agent(r: Request): Promise<Response> {
   await Bun.sleep(1000);
   const answer = await fake(r);
+  // A change to a finished thread: what is done stays in the plan, and the scripted Planner knows nothing of it.
+  const old = /^## The plan so far\n([^]*?)\n+## Revise it$/m.exec(r.prompt)?.[1];
+  const done = old && /^## Task 1: .*$/m.exec(old)?.[0];
+  const plan = join(r.cwd, ".lazyass", "plan.md");
+  if (r.agent === "planner" && done && !readFileSync(plan, "utf8").includes(done))
+    writeFileSync(plan, `${old}\n\n## Task ${old.split("\n## Task ").length}: Make the change\nAs you asked.\n`);
   if (r.agent !== "dispatcher" || r.permissions.allow.includes("Edit(./.lazyass/reply.md)")) return answer;
   const file = join(r.cwd, ".lazyass", "spec.md");
   const { goal, question } = words();

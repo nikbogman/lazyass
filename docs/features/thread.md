@@ -20,7 +20,11 @@ A conversation: what the user asked, what was said since, and how it stands now.
 - A thread that is stuck because the factory itself failed says at which step, and has "Resume" too. It goes on from that step with its work kept. If it fails again, it is stuck again.
 - A thread that waits its turn says how many are running.
 - "Cancel thread" asks first. "Keep it" and Escape change nothing. "Cancelling" is above the text field until it is done.
-- A thread that is stuck, finished or cancelled takes no messages. In place of the text field it has "New request" and says why.
+- A finished thread takes changes and questions until its pull request is merged or closed: the text field says "Ask for a change". On a stuck one it says "Tell it how to go on". While the message is read the thread says "Reading your message".
+- A question is answered, and the thread is as it was. A change goes on in the same thread and ends in the same pull request. What was finished before, with its screenshots, stays above the change, and the new result is below.
+- A change that can't start, say because there are uncommitted files or the pull request was just merged, says "Not sent" with the reason, and the text is back in the field.
+- If the pull request was merged or closed while the change was built, the thread says so and names the branch that has the change. Nothing is added to the pull request.
+- A thread that is merged, closed or cancelled takes no messages, nor does one whose working copy was removed. In place of the text field it has "New request" and says why. One that is stuck because the factory itself failed, or because its pull request could not be opened, has "Resume" first.
 - What was not sent to a thread that is stuck and has "Resume" stays there, and can be sent once it goes on.
 - "Update from main" in "More" of a finished thread brings in what is new on main, or says the one reason why it did not, such as "Not updated: main has not moved."
 - What was typed and not sent is still there after a reload.
@@ -31,6 +35,9 @@ A conversation: what the user asked, what was said since, and how it stands now.
 
 ## Proof it works
 - Answer `sort-by-rating`: the question, the answer and the reply are in the conversation in that order, also after a reload, the thread goes on, and it ends as "Ready to merge".
+- Ask `readable-dates` for a change: it says "Reading your message", then goes on. "Dates are written out everywhere" and its screenshots are above the change all the time, "The new way" is below it at the end, and it is "Ready to merge" again.
+- Tell `csv-import` how to go on: it goes on and ends as "Ready to merge".
+- Open `watch-later`: it says "Merged without your change" and that the change is on the branch `lazyass/watch-later`, and has "New request" in place of the text field.
 - Send `star-filter` a message: "This is read after the current step." is under it. A reply of the Dispatcher follows within half a minute, and that line is gone.
 - Resume `bigger-letters`: it says at which step the factory failed, goes on, and ends as done.
 - Pause `person-page`: it says that it pauses after this step, and some seconds later "Paused by you". Resume it: it goes on.

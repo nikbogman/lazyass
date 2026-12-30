@@ -224,7 +224,10 @@ async function main() {
       mergeCommit: null,
       mergedAt: "2026-01-02T10:00:00Z",
     };
-    write(w.scenario, { [`pr-${load(name)?.prUrl?.split("/").at(-1)}.json`]: JSON.stringify(answer) });
+    const file = `pr-${load(name)?.prUrl?.split("/").at(-1)}.json`;
+    // For the page, and for a run that was started here.
+    for (const scenario of [w.scenario, join(w.root, `scenario-${name}`)])
+      write(scenario, { [file]: JSON.stringify(answer) });
   }
   const task = (file: string, gate?: string) => ({ gate, write: { [file]: "done" }, commit: true });
   const parts = [task("feature.txt"), task("list.ts", "g"), task("film.ts")];
@@ -265,6 +268,20 @@ async function main() {
       await start("film-posters", "Show the poster of each film.", { goal: "Each film shows its poster" });
       await is("film-posters", "done");
       onGitHub("film-posters", "CLOSED");
+    })(),
+    (async () => {
+      const build = [task("feature.txt"), task("feature.txt", "g")];
+      build[1]!.write = { "feature.txt": "more" };
+      const thread = await start("watch-later", "I want a list of films to watch later.", {
+        build,
+        goal: "Films can go on a list for later",
+      });
+      await is("watch-later", "done");
+      await thread.run("steer", "watch-later", "Show how many there are, too.");
+      await thread.atGate();
+      onGitHub("watch-later", "MERGED"); // while the change is built
+      thread.go();
+      await is("watch-later", "stuck");
     })(),
     (async () => {
       const half = { write: { "feature.txt": "half" }, commit: true };

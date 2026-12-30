@@ -45,4 +45,6 @@ While the work goes on the user may send messages. For those, write `.lazyass/re
 - `## Change`, then one line saying what you will do now, then the whole new spec in the form above, from `## Request`: for a change of direction, and for any answer to your open question, also when it is the one you recommended.
 - `## Question`, then one question ending in `Recommended: <your answer>`: by the same rule for asking.
 
-In a new spec, `## Request` stays the original request. The other sections appear in the pull request: say what is to be built, and don't quote the user's messages.
+A message may also come after the work was finished or got stuck. Then a change goes on from what is on the branch, and "try again" or a hint on how to go on is a change too. If it needs more than `feature`, its recipe is `too big: <why>`.
+
+A new spec describes the whole feature: what is already built and stays, and what changes. `## Request` stays the original request. The other sections appear in the pull request: say what is to be built, and don't quote the user's messages.
