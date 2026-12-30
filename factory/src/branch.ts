@@ -2,7 +2,7 @@
 import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { git, gitTry, isAncestor, untracked, zlist } from "./git.ts";
+import { git, gitTry, isAncestor, revParse, untracked, zlist } from "./git.ts";
 import { worktreeDir } from "./paths.ts";
 import { matches } from "./patterns.ts";
 import type { State, Tests } from "./state.ts";
@@ -76,11 +76,6 @@ export async function forbidden(s: State, unpushedTo?: string): Promise<Map<stri
   return found;
 }
 
-const commitStaged = async (wt: string, message: string) => {
-  if ((await gitTry(wt, ["diff", "--cached", "--quiet"])).code !== 0)
-    await git(wt, ["commit", "--quiet", "--no-verify", "-m", message]);
-};
-
 /** Commits leftover work, leaving out copied, setup and forbidden files. */
 export async function commitAll(s: State, message: string) {
   const wt = worktreeDir(s.name);
@@ -92,7 +87,8 @@ export async function commitAll(s: State, message: string) {
       ["--literal-pathspecs", "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul"],
       skip.join("\0"),
     );
-  await commitStaged(wt, message);
+  if ((await gitTry(wt, ["diff", "--cached", "--quiet"])).code !== 0)
+    await git(wt, ["commit", "--quiet", "--no-verify", "-m", message]);
 }
 
 /** Throws away what `setup` or `check` left behind. Only safe after commitAll. */
@@ -121,7 +117,7 @@ export async function clearIndexLock(wt: string) {
 }
 
 /** The last commit of the feature's branch. */
-export const headOf = async (s: State) => (await git(worktreeDir(s.name), ["rev-parse", refOf(s.name)])).trim();
+export const headOf = (s: State) => revParse(worktreeDir(s.name), refOf(s.name));
 
 /** Whether the branch differs from a commit, by default the one it started from. */
 export const hasChanges = async (s: State, since = s.baseSha) =>

@@ -7,6 +7,8 @@ import { git, zlist } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import type { State } from "../state.ts";
 
+export const hasMap = (dir: string, map: string) => existsSync(join(dir, map, "README.md"));
+
 /** The feature files: every Markdown file of the map but its index. */
 export const featureFiles = (dir: string) =>
   readdirSync(dir, { withFileTypes: true })
@@ -58,7 +60,7 @@ export async function screensBehind(s: State): Promise<number | undefined> {
   const map = s.config.verify?.map;
   try {
     const wt = worktreeDir(s.name);
-    if (!map || !existsSync(join(wt, map, "README.md"))) return;
+    if (!map || !hasMap(wt, map)) return;
     return new Set((await drift(wt, map)).behind.flatMap((f) => f.changed)).size;
   } catch {
     // no line
@@ -71,7 +73,7 @@ const sizes = new Map<string, { of: string; size: Promise<Size> }>();
 
 /** How many files the map has, and how many of them are behind the code. Nothing without a map. */
 export async function mapSize(project: string, { verify }: Config): Promise<Size | undefined> {
-  if (!verify || !existsSync(join(project, verify.map, "README.md"))) return;
+  if (!verify || !hasMap(project, verify.map)) return;
   const { map } = verify;
   const times = featureFiles(join(project, map)).map((f) => [f, statSync(join(project, map, f)).mtimeMs]);
   const of = JSON.stringify([map, await git(project, ["rev-parse", "HEAD"]), times]);
@@ -89,7 +91,7 @@ export function mapOf(project: string): NonNullable<Config["verify"]> & { config
   const { verify } = config;
   const why = !verify
     ? `lazyass.toml has no "verify"`
-    : !existsSync(join(project, verify.map, "README.md")) && `There is no ${verify.map}/README.md`;
+    : !hasMap(project, verify.map) && `There is no ${verify.map}/README.md`;
   if (!verify || why) throw new Error(`${why}, so ${project} has no feature map. Make one with the factory-map skill.`);
   return { ...verify, config };
 }

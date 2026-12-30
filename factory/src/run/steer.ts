@@ -5,7 +5,7 @@ import { produce } from "../agents/agents.ts";
 import { stateFile } from "../agents/files.ts";
 import { blocks, contextPart, requestPart } from "../agents/prompt.ts";
 import { AGENTS, changedRecipe } from "../agents/roles.ts";
-import { save, type State, type Status, update } from "../state.ts";
+import { fresh, save, type State, type Status, update } from "../state.ts";
 import { block, Halt, pauseIfAsked, Redirect, undoUpdate } from "./end.ts";
 import { mailLock, messageText, pauseFile, pending } from "./mail.ts";
 import { dropText } from "./pull-request.ts";
@@ -57,8 +57,7 @@ async function handle(s: State, id: string) {
     question: undefined,
     specProblem: undefined,
     blocked: undefined,
-    lastFailure: undefined,
-    attempts: 0,
+    ...fresh,
     green: false,
     app: undefined,
     fixed: s.reviews.length,

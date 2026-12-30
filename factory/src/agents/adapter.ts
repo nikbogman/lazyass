@@ -34,37 +34,23 @@ export function claudeArgs(level: Level, effort: string, p: Permissions, mcp?: M
   // `--tools` covers only built-in tools, so these are named in the allow rules: mcp__<server>__<tool>.
   // `alwaysLoad` puts them in context at once; otherwise they are deferred behind tool search.
   const [command, ...args] = mcp?.command ?? [];
-  const server = mcp
-    ? [
-        "--mcp-config",
-        JSON.stringify({ mcpServers: { [mcp.name]: { type: "stdio", command, args, alwaysLoad: true } } }),
-      ]
-    : [];
+  const server = mcp && { [mcp.name]: { type: "stdio", command, args, alwaysLoad: true } };
   const tools = mcp?.tools.map((t) => `mcp__${mcp.name}__${t}`) ?? [];
   return [
-    "-p",
-    "--model",
-    MODELS[level],
-    "--effort",
-    effort,
-    "--setting-sources",
-    "", // no user or project settings: only our rules apply
-    "--strict-mcp-config",
-    ...server,
-    "--disable-slash-commands",
-    "--no-session-persistence",
-    "--permission-mode",
-    "dontAsk",
-    "--tools",
-    p.tools.join(","),
-    "--allowedTools",
-    ...p.allow,
-    ...tools,
-    "--disallowedTools",
-    ...p.deny,
-    "--output-format",
-    "json",
-  ];
+    ["-p"],
+    ["--model", MODELS[level]],
+    ["--effort", effort],
+    ["--setting-sources", ""], // no user or project settings: only our rules apply
+    ["--strict-mcp-config"],
+    server ? ["--mcp-config", JSON.stringify({ mcpServers: server })] : [],
+    ["--disable-slash-commands"],
+    ["--no-session-persistence"],
+    ["--permission-mode", "dontAsk"],
+    ["--tools", p.tools.join(",")],
+    ["--allowedTools", ...p.allow, ...tools],
+    ["--disallowedTools", ...p.deny],
+    ["--output-format", "json"],
+  ].flat();
 }
 
 const claude: Adapter = async (r) => {

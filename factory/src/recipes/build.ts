@@ -40,6 +40,9 @@ export async function checkUntouched(s: State, otherwise: string) {
   s.checkedBase = true;
 }
 
+const ONLY_CHECKS = " (the only ones you may run besides git)";
+const AND_QUICK_CHECK = " (besides git and the quick check below, the only ones you may run)";
+
 type Building = { job?: string; level?: Level; mustChange?: boolean; mayMoveUp?: boolean };
 
 /** One fresh Builder, its work committed. */
@@ -49,12 +52,7 @@ export async function runBuilder(s: State, o: Building & { retry?: string }): Pr
     specPart(s),
     o.job,
     `## Progress so far\n${read(s, "progress.md") || "Nothing yet."}`,
-    checksPart(
-      s,
-      s.config.quickCheck
-        ? " (besides git and the quick check below, the only ones you may run)"
-        : " (the only ones you may run besides git)",
-    ),
+    checksPart(s, s.config.quickCheck ? AND_QUICK_CHECK : ONLY_CHECKS),
     quickCheckPart(s),
     offLimitsPart(s),
     mapNote(s),

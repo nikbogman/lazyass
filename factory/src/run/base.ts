@@ -1,7 +1,7 @@
 // The base of a feature that builds on another one, named with `--from`.
 import { branchOf, featureOf, refOf } from "../branch.ts";
 import { ActionError } from "../errors.ts";
-import { baseOf, git, gitTry, isAncestor } from "../git.ts";
+import { baseOf, commitTree, git, gitTry, isAncestor, revParse } from "../git.ts";
 import { load, type State } from "../state.ts";
 import { mergedInto, pullRequest } from "./pull-request.ts";
 
@@ -47,7 +47,7 @@ async function branchOnOrigin(project: string, name: string): Promise<Base> {
   const base = branchOf(name);
   const ref = `refs/remotes/origin/${base}`;
   await git(project, ["fetch", "--quiet", "origin", `+refs/heads/${base}:${ref}`]);
-  return { base, baseSha: (await git(project, ["rev-parse", `${ref}^{commit}`])).trim() };
+  return { base, baseSha: await revParse(project, `${ref}^{commit}`) };
 }
 
 const known = async (project: string, commit: string) =>
@@ -56,12 +56,6 @@ const known = async (project: string, commit: string) =>
 /** The head of a merged pull request, whose branch may be gone. */
 async function fetchHead(project: string, head: string) {
   if (!(await known(project, head))) await git(project, ["fetch", "--quiet", "origin", head]);
-}
-
-/** What `commit` shares with the head of a merged pull request. */
-async function landed(project: string, commit: string, head: string): Promise<string> {
-  await fetchHead(project, head);
-  return (await git(project, ["merge-base", commit, head])).trim();
 }
 
 /** A merged pull request on the way to the target. */
@@ -119,7 +113,10 @@ export async function baseFor(s: State): Promise<Base> {
     else if (state !== "MERGED")
       throw new ActionError("not_allowed", `the pull request of "${name}", which this builds on, is closed.`);
     else {
-      if (name === old) on = await landed(s.project, s.baseSha, head);
+      if (name === old) {
+        await fetchHead(s.project, head);
+        on = (await git(s.project, ["merge-base", s.baseSha, head])).trim();
+      }
       // GitHub knows where it really went: the state doesn't hear of a pull request that was moved.
       const { into, commit } = await mergedInto(s.project, parent.prUrl);
       links.push({ name, into, commit, head });
@@ -139,7 +136,6 @@ export async function baseFor(s: State): Promise<Base> {
   if (await isAncestor(s.project, baseSha, on)) return { base, baseSha: on, on };
   // A squash or rebase merge: git can't tell that the target has the old base's work. This commit says so.
   const message = `Merge ${s.base} into ${base}`;
-  const args = ["commit-tree", `${baseSha}^{tree}`, "-p", on, "-p", baseSha, "-m", message];
-  const commit = (await git(s.project, args)).trim();
+  const commit = await commitTree(s.project, `${baseSha}^{tree}`, [on, baseSha], message);
   return { base, baseSha: commit, on, must: merged ? `${branchOf(old!)} was merged into ${base}` : undefined };
 }

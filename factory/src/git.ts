@@ -52,6 +52,12 @@ export async function isAncestor(cwd: string, ancestor: string, commit: string):
   return r.code === 0;
 }
 
+export const revParse = async (cwd: string, ref: string) => (await git(cwd, ["rev-parse", ref])).trim();
+
+/** A commit of `tree` that merges `theirs` into `ours`. No branch moves. */
+export const commitTree = async (cwd: string, tree: string, [ours, theirs]: [string, string], message: string) =>
+  (await git(cwd, ["commit-tree", tree, "-p", ours, "-p", theirs, "-m", message])).trim();
+
 /**
  * The tree that merging two commits gives, without touching a worktree or an index, so no merge is ever
  * left in progress. Conflicted files hold markers labelled with the two arguments. Needs git 2.38.

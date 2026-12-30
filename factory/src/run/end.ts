@@ -1,7 +1,7 @@
 // How a run stops before its last step: paused, stuck, or sent back to the top. And how an update from main is undone.
 import { existsSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 
+import { stateFile } from "../agents/files.ts";
 import { branchOf, discardNoise, hasChanges } from "../branch.ts";
 import { messageOf } from "../errors.ts";
 import { git } from "../git.ts";
@@ -60,7 +60,7 @@ export async function undoUpdate(s: State, patch?: Parameters<typeof update>[1])
   const wt = worktreeDir(s.name);
   await git(wt, ["reset", "--quiet", "--hard", before]);
   await discardNoise(s);
-  writeFileSync(join(wt, ".lazyass", "progress.md"), progress);
+  writeFileSync(stateFile(s, "progress.md"), progress);
   update(s, {
     ...undoable(s.updating),
     green: true,

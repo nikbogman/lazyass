@@ -3,7 +3,7 @@
 import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { limitsOf, read } from "../agents/files.ts";
+import { limitsOf, read, stateFile } from "../agents/files.ts";
 import { planPaths } from "../agents/parse.ts";
 import { blocks } from "../agents/prompt.ts";
 import {
@@ -18,7 +18,7 @@ import {
   refOf,
 } from "../branch.ts";
 import { messageOf } from "../errors.ts";
-import { git, isAncestor, mergeTree, tracked } from "../git.ts";
+import { commitTree, git, isAncestor, mergeTree, revParse, tracked } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import { covers } from "../patterns.ts";
 import { bugfixReviewing } from "../recipes/bugfix.ts";
@@ -96,6 +96,8 @@ function retarget(s: State, base: string, baseSha: string) {
   update(s, { base, baseSha, ...failed });
 }
 
+const mergeMessage = (s: State, base: string) => `Merge ${base} into ${branchOf(s.name)}`;
+
 /** Looks at main once and, if it matters, merges it into the branch. `lookedUp` hears what the base is now. */
 async function merge(s: State, lookedUp: (name: string) => void) {
   await between(s);
@@ -115,24 +117,23 @@ async function merge(s: State, lookedUp: (name: string) => void) {
   const wt = worktreeDir(s.name);
   const before = await headOf(s);
   const { tree, conflicted } = await mergeTree(wt, before, main.baseSha);
-  const commit = await mergeCommit(s, tree, before, main.baseSha, main.base);
+  const commit = await commitTree(wt, tree, [before, main.baseSha], mergeMessage(s, main.base));
   // Main's own edits of a test are no weakening of it: what was unchanged counts from the merge on.
   const moved = async <T extends Tests>(tests: T | undefined) => {
     if (!tests || conflicted.length || (await changesSince(s, tests))) return tests;
     return { ...tests, sha: commit };
   };
-  const updating: Updating = {
-    before,
-    main: main.baseSha,
-    merge: commit,
-    conflicted,
-    reviewing: false,
-    progress: read(s, "progress.md"),
-    ...undoable(s),
-  };
   // Saved before the branch moves: continuing moves it, wherever the run was stopped.
   update(s, {
-    updating,
+    updating: {
+      before,
+      main: main.baseSha,
+      merge: commit,
+      conflicted,
+      reviewing: false,
+      progress: read(s, "progress.md"),
+      ...undoable(s),
+    },
     base: main.base,
     baseSha: main.baseSha,
     test: await moved(s.test),
@@ -140,13 +141,6 @@ async function merge(s: State, lookedUp: (name: string) => void) {
     green: false,
     ...fresh,
   });
-}
-
-/** A commit of `tree` that merges `main` into the branch at `before`. The branch stays where it is. */
-async function mergeCommit(s: State, tree: string, before: string, main: string, base: string) {
-  const message = `Merge ${base} into ${branchOf(s.name)}`;
-  const args = ["commit-tree", tree, "-p", before, "-p", main, "-m", message];
-  return (await git(worktreeDir(s.name), args)).trim();
 }
 
 /**
@@ -157,9 +151,9 @@ async function moveBranch(s: State, u: Updating) {
   const wt = worktreeDir(s.name);
   if (!(await isAncestor(wt, u.merge, refOf(s.name)))) {
     // Conflicts that a Builder resolved are in the merge commit itself, and that code passed the checks.
-    const tree = (await git(wt, ["rev-parse", `${u.merge}^{tree}`])).trim();
+    const tree = await revParse(wt, `${u.merge}^{tree}`);
     const resolved = u.conflicted.length > 0 && tree !== (await mergeTree(wt, u.before, u.main)).tree;
-    if (!resolved) writeFileSync(join(wt, ".lazyass", "progress.md"), u.progress);
+    if (!resolved) writeFileSync(stateFile(s, "progress.md"), u.progress);
     // Saved before the reset, or a kill in between would leave the old state with the branch moved.
     update(s, {
       updating: { ...u, reviewing: false },
@@ -207,18 +201,16 @@ async function repair(s: State, u: Updating) {
   }
   const { attempts } = limitsOf(recipeOf(s));
   const plan = s.plan && `## Plan\n${s.plan.text}`;
-  const job = u.conflicted.length
-    ? blocks(
-        plan,
+  const parts = u.conflicted.length
+    ? [
         `## Your job: resolve the conflicts with ${baseName(s)}\nThe work of this feature is done, but \`${s.base}\` moved, and merging it conflicts. The merge commit is made already, with conflict markers. Resolve every conflict so that the intent of both sides is kept: what ${s.base} changed and what this feature does. \`git log -p ${u.main}..${u.before}\` shows what the feature did, \`git log -p ${u.before}..${u.main}\` what ${s.base} did. Leave no conflict marker in any file, and commit.`,
         `### Conflicted files\n${u.conflicted.join("\n")}`,
         `### What git said\n${(await mergeTree(worktreeDir(s.name), u.before, u.main)).messages}`,
-      )
-    : blocks(
-        plan,
+      ]
+    : [
         `## Your job: repair the code after the merge\nThe work of this feature is done. \`${s.base}\` moved and was merged into it without conflicts, but the merged code fails. Repair it so that both what ${s.base} changed and what this feature does work. \`git log -p ${u.before}..${u.main}\` shows what ${s.base} did.`,
-      );
-  await buildUntilGreen(s, { attempts, job, level: "strong", beforeChecks: hook });
+      ];
+  await buildUntilGreen(s, { attempts, job: blocks(plan, ...parts), level: "strong", beforeChecks: hook });
   save(s);
 }
 
@@ -250,10 +242,11 @@ async function complete(s: State) {
     if (!s.green) await repair(s, u);
     // One clean merge commit in place of the one with markers and the Builders' work on it, so none is pushed.
     if (u.conflicted.length && (await headOf(s)) !== u.merge) {
-      const tree = (await git(worktreeDir(s.name), ["rev-parse", "HEAD^{tree}"])).trim();
-      u = { ...u, merge: await mergeCommit(s, tree, u.before, u.main, s.base) };
+      const wt = worktreeDir(s.name);
+      const tree = await revParse(wt, "HEAD^{tree}");
+      u = { ...u, merge: await commitTree(wt, tree, [u.before, u.main], mergeMessage(s, s.base)) };
       update(s, { updating: u });
-      await git(worktreeDir(s.name), ["reset", "--quiet", "--hard", u.merge]);
+      await git(wt, ["reset", "--quiet", "--hard", u.merge]);
     }
   }
   await reviewMerge(s, u);

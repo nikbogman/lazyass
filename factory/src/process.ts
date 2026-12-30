@@ -6,8 +6,7 @@ import { join } from "node:path";
 export async function killTree(pid: number) {
   if (process.platform === "win32") {
     await Bun.spawn(["taskkill", "/PID", String(pid), "/T", "/F"], {
-      stdout: "ignore",
-      stderr: "ignore",
+      stdio: ["ignore", "ignore", "ignore"],
       windowsHide: true,
     }).exited;
     return;

@@ -9,11 +9,11 @@ import type { Recipe, State } from "../state.ts";
 export function markdown(path: string): { meta: Record<string, string>; body: string } {
   const text = readFileSync(join(ROOT, path), "utf8").replace(/\r\n/g, "\n");
   const [, head, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text)!;
-  const pair = (line: string): [string, string] => {
+  const pairs = head!.split("\n").map((line): [string, string] => {
     const [key = "", value = ""] = line.split(/:\s*/);
     return [key, value];
-  };
-  return { meta: Object.fromEntries(head!.split("\n").map(pair)), body: body!.trim() };
+  });
+  return { meta: Object.fromEntries(pairs), body: body!.trim() };
 }
 
 /** A file of the feature state in the worktree. */

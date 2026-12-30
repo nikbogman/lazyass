@@ -1,5 +1,5 @@
 // The Verifier's step: start the app, let the agent try the change in a browser, and say what came of it.
-import { existsSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { produce } from "../agents/agents.ts";
@@ -11,6 +11,7 @@ import { featureDir, screenshotDir, worktreeDir } from "../paths.ts";
 import { between } from "../run/steer.ts";
 import { type Finding, log, type State, update } from "../state.ts";
 import { findBrowser } from "./chromium.ts";
+import { hasMap } from "./map.ts";
 import { browserMcp, removeProfile, startApp } from "./start-app.ts";
 
 /** The finding for an app that did not start. The Verifier numbers from V1. */
@@ -59,7 +60,7 @@ async function tryChange(s: State, sha: string, url: string, { map, hosts }: Con
 
 /** Why the change can't be tried at all, if it can't. */
 function cannotCheck(s: State, map: string): string | undefined {
-  if (!existsSync(join(worktreeDir(s.name), map, "README.md"))) return `there is no feature map (${map}/README.md)`;
+  if (!hasMap(worktreeDir(s.name), map)) return `there is no feature map (${map}/README.md)`;
   try {
     findBrowser();
   } catch (e) {

@@ -61,22 +61,17 @@ if (import.meta.main) {
   process.stdout.on("error", exit);
   const write = (reply?: object) => reply && process.stdout.write(JSON.stringify(reply) + "\n");
   let queue: Promise<unknown> = Promise.resolve();
-  let buffer = "";
-  process.stdin.setEncoding("utf8");
-  process.stdin.on("data", (chunk: string) => {
-    buffer += chunk;
-    for (let at; (at = buffer.indexOf("\n")) >= 0; buffer = buffer.slice(at + 1)) {
-      let message: any;
-      try {
-        message = JSON.parse(buffer.slice(0, at));
-      } catch {
-        write({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
-        continue;
-      }
-      // Tool calls one at a time; a ping is answered while one runs.
-      if (message?.method === "tools/call") queue = queue.then(() => answer(message, call).then(write, exit));
-      else void answer(message, call).then(write);
+  for await (const line of console) {
+    let message: any;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      write({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+      continue;
     }
-  });
-  process.stdin.on("end", exit).on("close", exit);
+    // Tool calls one at a time; a ping is answered while one runs.
+    if (message?.method === "tools/call") queue = queue.then(() => answer(message, call).then(write, exit));
+    else void answer(message, call).then(write);
+  }
+  exit();
 }

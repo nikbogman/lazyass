@@ -24,12 +24,10 @@ async function listRemovals(s: State) {
 /** The list and the rules for removing it, as the agents are told. */
 function listed(s: State) {
   const list = `## What the Explorer listed\n${s.removals?.text ?? ""}`;
-  const keep = s.addedTests
-    ? `The tests added first, in ${listFiles(s.addedTests.files)}, hold the behaviour in place: don't weaken or delete them.`
-    : undefined;
   const rules = blocks(
     "Behaviour must not change. What is under ## Unsure stays. A listed item that turns out to be used stays too: say so in a line of your progress notes.\nTests that cover only removed code may go with it.",
-    keep,
+    s.addedTests &&
+      `The tests added first, in ${listFiles(s.addedTests.files)}, hold the behaviour in place: don't weaken or delete them.`,
   );
   return { list, rules };
 }
