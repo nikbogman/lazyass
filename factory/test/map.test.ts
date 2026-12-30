@@ -130,7 +130,7 @@ describe.concurrent("the map", () => {
   });
 
   test("check runs the Mapper at the project's level", async () => {
-    const w = make({}, { "lazyass.toml": toml({ ...CONFIG, level: "max", verify: VERIFY }) });
+    const w = make({}, { ".lazyass/config.toml": toml({ ...CONFIG, level: "max", verify: VERIFY }) });
     expect((await w.cli(["map", "check"])).code).toBe(0);
     expect(w.calls().map((c) => [c.agent, c.level])).toEqual([["mapper", "max"]]);
     await appStopped(w);

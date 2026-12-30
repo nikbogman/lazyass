@@ -79,7 +79,7 @@ function template(): string {
   const root = mkdtempSync(join(tmpdir(), "la-template-"));
   const project = join(root, "project");
   write(project, {
-    "lazyass.toml": toml(CONFIG),
+    ".lazyass/config.toml": toml(CONFIG),
     ".gitignore": ".env\nlocal/\n",
     "check.ts": `const f = Bun.file("feature.txt");
 if (!(await f.exists()) || (await f.text()) !== "done") { console.log("CHECK SAYS: not done"); process.exit(1); }
@@ -124,7 +124,7 @@ export function world(o: { scenario?: object; config?: object; files?: Record<st
     gitConfig,
     readFileSync(gitConfig, "utf8").replace(/url = .*/, () => `url = ${origin.replaceAll("\\", "/")}`),
   );
-  write(project, { "lazyass.toml": toml(o.config ?? CONFIG), ...o.files });
+  write(project, { ".lazyass/config.toml": toml(o.config ?? CONFIG), ...o.files });
   if (o.config || o.files) {
     sh(project, "git", "add", "-A");
     sh(project, "git", "commit", "-q", "-m", "setup");

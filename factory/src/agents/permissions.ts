@@ -1,12 +1,14 @@
 // What agents may do.
-import type { Config } from "../config.ts";
+import { type Config, CONFIG_FILES } from "../config.ts";
 import { git, zlist } from "../git.ts";
 import { denyRules, offLimits } from "../patterns.ts";
 import type { State } from "../state.ts";
 import type { Permissions } from "./adapter.ts";
 import { AGENTS } from "./roles.ts";
 
-const secretRules = (s: Pick<State, "config">) => denyRules(offLimits(s));
+/** Windows opens a file by its name in any case. The config is named the same in every project, so it can say so. */
+const inAnyCase = (path: string) => path.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
+const secretRules = (s: Pick<State, "config">) => denyRules([...offLimits(s), ...CONFIG_FILES.map(inAnyCase)]);
 const NEVER = ["Bash(git push:*)"];
 
 /** For an agent that reads the project and writes one file in `.lazyass/`. */

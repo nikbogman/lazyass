@@ -1,4 +1,4 @@
-// `start --level` and `level` in lazyass.toml, through the real command with a fake agent.
+// `start --level` and `level` in .lazyass/config.toml, through the real command with a fake agent.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -55,14 +55,14 @@ describe.concurrent("level", () => {
     expect(levels(w)).toEqual(all("strong"));
   });
 
-  test("level in lazyass.toml does the same for a new feature", async () => {
+  test("level in .lazyass/config.toml does the same for a new feature", async () => {
     const w = world({ scenario: SCENARIO, config: { ...CONFIG, level: "max" } });
     const out = await w.feature();
     expect(out).toContain("Level: max");
     expect(levels(w)).toEqual(all("max"));
   });
 
-  test("--level standard wins over a higher level in lazyass.toml, and weakens no agent", async () => {
+  test("--level standard wins over a higher level in .lazyass/config.toml, and weakens no agent", async () => {
     const w = world({ scenario: SCENARIO, config: { ...CONFIG, level: "max" } });
     const out = await w.feature("add both parts", ["--level", "standard"]);
     expect(out).toContain("Level: standard");
@@ -116,12 +116,12 @@ describe.concurrent("level", () => {
     expect(sh(w.project, "git", "branch", "--list", "lazyass/*")).toBe("");
   });
 
-  test("a bad level in lazyass.toml is refused", async () => {
+  test("a bad level in .lazyass/config.toml is refused", async () => {
     for (const level of ["huge", "", 3]) {
       const w = world({ config: { ...CONFIG, level } });
       const r = await w.cli(["start", "--name", "feat", "add the feature"]);
       expect(r.code).toBe(1);
-      expect(r.err).toContain(`lazyass.toml: "level" must be one of: standard, strong, max`);
+      expect(r.err).toContain(`.lazyass/config.toml: "level" must be one of: standard, strong, max`);
     }
   });
 

@@ -24,7 +24,7 @@ The `lazyass` command, TypeScript on Bun. What it does and why is in [docs/spec.
 `src/`, from the bottom up:
 
 - `guards.ts`, `errors.ts`, `paths.ts`, `process.ts`: checking data from outside, refusals, where everything is, running programs
-- `config.ts`, `state.ts`, `patterns.ts`, `step.ts`, `reason.ts`, `lock.ts`: `lazyass.toml`, what is saved of a feature, the paths that a project or a plan names, what a feature is doing in words, why one is stuck in words that may be shown anywhere, the locks
+- `config.ts`, `state.ts`, `patterns.ts`, `step.ts`, `reason.ts`, `lock.ts`: a project's config, what is saved of a feature, the paths that a project or a plan names, what a feature is doing in words, why one is stuck in words that may be shown anywhere, the locks
 - `git.ts`, `branch.ts`: running git, and a feature's branch with the rules on what may be pushed
 - `agents/`: the adapter and its usage limits, `roles.ts` with what each agent hands back, `permissions.ts` with what it may do, prompts, parsers, and `files.ts` for the Markdown they are given and write
 - `app-checks/`: starting and stopping the project's app, the Verifier's step, the feature map and its check. `browser.ts` is the Verifier's MCP server: `browser-tools.ts` has its tools, `screens.ts` does them, `outline.ts` puts a page in words, `chromium.ts` runs the browser
@@ -56,7 +56,7 @@ bun test/run.ts # everything, in WSL if it has Bun in ~/.bun: about 15 seconds
 
 ## lazyass builds itself
 
-[lazyass.toml](../lazyass.toml) connects this repo to the factory. The `lazyass` command and the skills must then run from a second clone, or a change here would change the factory while it works. Update that clone with `git pull` when no feature is running.
+[.lazyass/config.toml](../.lazyass/config.toml) connects this repo to the factory. The `lazyass` command and the skills must then run from a second clone, or a change here would change the factory while it works. Update that clone with `git pull` when no feature is running.
 
 ## Rules
 

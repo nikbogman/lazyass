@@ -12,7 +12,7 @@ import { featureDir, screenshotDir, worktreeDir } from "../paths.ts";
 import { between } from "../run/steer.ts";
 import { earlier, type Finding, log, type State, update } from "../state.ts";
 import { findBrowser } from "./chromium.ts";
-import { hasMap } from "./map.ts";
+import { hasMap, mapIn } from "./map.ts";
 import { browserMcp, removeProfile, startApp } from "./start-app.ts";
 
 /** The finding for an app that did not start. The Verifier numbers from V1. */
@@ -76,7 +76,8 @@ function cannotCheck(s: State, map: string): string | undefined {
 
 /** Adds what blocks to `review`, the last one. */
 export async function verify(s: State, review: Finding[]) {
-  const config = s.config.verify;
+  const map = mapIn(s);
+  const config = map && s.config.verify && { ...s.config.verify, map };
   const visible = visibility(s);
   if (!config || !visible?.yes || (s.app?.passed && s.app.sha === (await headOf(s)))) return;
   await between(s);

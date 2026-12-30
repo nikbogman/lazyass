@@ -16,8 +16,18 @@ const cases: [string, object, string][] = [
     "secrets/key.txt (off limits)",
   ],
   [
-    "lazyass.toml",
-    { steps: [good, { write: { "lazyass.toml": 'check = ["true"]' }, commit: true }] },
+    ".lazyass/config.toml",
+    { steps: [good, { write: { ".lazyass/config.toml": 'check = ["true"]' }, commit: true }] },
+    ".lazyass/config.toml (off limits)",
+  ],
+  [
+    "the config by another case of its name, which is the same file on Windows",
+    { steps: [good, { write: { ".LAZYASS/Config.toml": "check = []" }, commit: true }] },
+    "(off limits)",
+  ],
+  [
+    "the config of an older project",
+    { steps: [good, { write: { "lazyass.toml": "check = []" }, commit: true }] },
     "lazyass.toml (off limits)",
   ],
   [

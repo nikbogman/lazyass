@@ -47,7 +47,7 @@ The design is in [docs/spec.md](docs/spec.md), and what isn't built yet in [docs
 
 ## Connect a project
 
-In a Claude session in the project, say "connect this project to the factory". The [`factory-setup`](../skills/factory-setup/SKILL.md) skill works out the settings, tries them in a fresh copy and writes `lazyass.toml` to the project's root:
+In a Claude session in the project, say "connect this project to the factory". The [`factory-setup`](../skills/factory-setup/SKILL.md) skill works out the settings, tries them in a fresh copy and writes `.lazyass/config.toml` in the project:
 
 ```toml
 check = ["bun test"]
@@ -58,7 +58,7 @@ preview = "bun dev"
 deploy = "bun run deploy"
 ```
 
-Only `check` is required.
+Only `check` is required. A `lazyass.toml` in the project's root, the older place, still works if there is no `.lazyass/config.toml`.
 
 - **check**: tests the code
 - **quickCheck**: optional, one fast command such as `"bunx eslint"` that the Builder may run on just the files it works on, adding their paths at the end. lazyass still runs every `check` after each task. Write it above any table such as `[verify]`
@@ -130,7 +130,7 @@ lazyass app              # Ctrl+C stops the page. Threads go on without it
 lazyass app --port 8701  # if another program uses 8700
 ```
 
-- It shows the projects that have a `lazyass.toml` and whose folder is next to that of lazyass, and those of features you started anywhere else.
+- It shows the projects that have a config and whose folder is next to that of lazyass, and those of features you started anywhere else.
 - Only this computer can open it, and only a browser that was let in. `lazyass app` does that with a link that works once, within 10 minutes. On Linux and macOS it also prints such a link, for when no page opens: some browsers can't read the file that leads to it, in `~/.lazyass/tickets`.
 - A browser is let in until the page stops. After a new start, or for another browser, run `lazyass app` again: a page that already runs is opened, not started twice. Tabs that are still open then go on, with what you typed in them.
 - Programs use the API with the key in `~/.lazyass/key`, which only you can read. To change the key, stop the page, delete that file and start it again.

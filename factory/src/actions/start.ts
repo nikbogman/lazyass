@@ -2,8 +2,9 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
+import { ignoreState } from "../agents/files.ts";
 import { branchOf } from "../branch.ts";
-import type { Config, Level } from "../config.ts";
+import { type Config, type Level, MAP } from "../config.ts";
 import { baseOf, git, gitTry } from "../git.ts";
 import { lock, lockFile } from "../lock.ts";
 import { featureDir, home, worktreeDir } from "../paths.ts";
@@ -59,6 +60,22 @@ function recentLogin(...[gh, o]: Parameters<typeof githubLogin>): Promise<Github
   return asked.login;
 }
 
+/** What the project has in git that gets in the way of the feature state, or that keeps the map out of the work. */
+async function stateProblem(project: string): Promise<ActionError | undefined> {
+  const has = async (path: string) => (await git(project, ["ls-files", "--", path])) !== "";
+  if (await has(".lazyass/.gitignore"))
+    return new ActionError(
+      "project_problem",
+      "lazyass needs .lazyass/.gitignore for itself. Remove it from the project.",
+    );
+  const isLost = async () => (await gitTry(project, ["check-ignore", "-q", `${MAP}/new.md`])).code === 0;
+  if ((await has(`${MAP}/README.md`)) && (await isLost()))
+    return new ActionError(
+      "project_problem",
+      `git ignores ${MAP}, so new files of the feature map would get lost. Take the rule for it out of .gitignore.`,
+    );
+}
+
 /** Why the finished work could not become a pull request. `isLook`: only to show it, so a recent login counts too. */
 export async function cannotPublish(project: string, isLook = false): Promise<ActionError | undefined> {
   const problem = (text: string, full?: string) => new ActionError("project_problem", text, { full });
@@ -79,7 +96,7 @@ export async function cannotPublish(project: string, isLook = false): Promise<Ac
     host: known || undefined,
     timeoutMs: 60_000,
   });
-  if (login.isIn) return;
+  if (login.isIn) return stateProblem(project);
   const said = login.reason ?? login.said;
   const todo = "Check your connection, or log in with: gh auth login";
   return problem(
@@ -207,8 +224,7 @@ async function startAs(name: string, o: Checked): Promise<Started> {
       refuse("failed", `[${name}] not started: git could not make its worktree. A git hook or a full disk can be why.`),
     );
     const context = o.context?.trim() ?? "";
-    mkdirSync(join(wt, ".lazyass"), { recursive: true });
-    writeFileSync(join(wt, ".lazyass", ".gitignore"), "*\n"); // the folder ignores itself: feature state stays on this machine
+    ignoreState(name);
     writeFileSync(
       join(wt, ".lazyass", "request.md"),
       `# Request\n\n${request}\n` + (context ? `\n# Context from the chat (not the user's words)\n\n${context}\n` : ""),

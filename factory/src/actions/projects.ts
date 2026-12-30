@@ -3,7 +3,7 @@ import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 import { mapSize } from "../app-checks/map.ts";
-import type { Config } from "../config.ts";
+import { type Config, configFile } from "../config.ts";
 import { messageOf } from "../errors.ts";
 import { gitTry } from "../git.ts";
 import { home, REPO } from "../paths.ts";
@@ -33,7 +33,7 @@ function repositoryOf(origin: string, folder: string): string {
 }
 
 async function copyAt(folder: string): Promise<Copy> {
-  const isConnected = existsSync(join(folder, "lazyass.toml"));
+  const isConnected = configFile(folder) !== undefined;
   // A folder in a clone, a file in a worktree.
   const dotGit = existsSync(join(folder, ".git")) ? statSync(join(folder, ".git")) : undefined;
   const origin = dotGit && (await gitTry(folder, ["remote", "get-url", "origin"]).catch(() => undefined));
@@ -49,12 +49,12 @@ async function copyAt(folder: string): Promise<Copy> {
   };
 }
 
-/** The folders next to lazyass that have a lazyass.toml. */
+/** The folders next to lazyass that are connected to it. */
 function siblings(): string[] {
   const dir = dirname(REPO);
   return readdirSync(dir)
     .map((name) => join(dir, name))
-    .filter((folder) => existsSync(join(folder, "lazyass.toml")) && existsSync(join(folder, ".git")));
+    .filter((folder) => configFile(folder) && existsSync(join(folder, ".git")));
 }
 
 /** The project folder of every feature. */

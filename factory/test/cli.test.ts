@@ -127,7 +127,7 @@ describe.concurrent("start", () => {
     await fails(["--name", "Feat", "add it"], "Invalid feature name");
     await fails([], "What should be done?");
     const config = async (value: unknown, message: string) => {
-      write(w.project, { "lazyass.toml": typeof value === "string" ? value : toml(value as object) });
+      write(w.project, { ".lazyass/config.toml": typeof value === "string" ? value : toml(value as object) });
       await fails(["--name", "feat", "add it"], message);
     };
     await config({ check: ["x"], copy: ["../.env"] }, "inside the project");
@@ -142,7 +142,7 @@ describe.concurrent("start", () => {
     cpSync(join(w.project, ".gitignore"), join(w.root, "plain", "x"), { recursive: true });
     const none = await w.cli(["start", "add it"], { cwd: join(w.root, "plain") });
     expect(none.err).toContain("not in a git repository");
-    Bun.spawnSync(["git", "rm", "-q", "-f", "lazyass.toml"], { cwd: w.project });
+    Bun.spawnSync(["git", "rm", "-q", "-f", ".lazyass/config.toml"], { cwd: w.project });
     await fails(["add it"], 'check = ["bun test"]');
     expect(existsSync(join(w.home, "features", "feat"))).toBe(false);
     expect((await w.cli(["status"])).out).toBe("No features yet.");

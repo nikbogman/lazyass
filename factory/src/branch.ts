@@ -2,10 +2,17 @@
 import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { CONFIG_FILES, MAP } from "./config.ts";
 import { git, gitTry, isAncestor, revParse, untracked, zlist } from "./git.ts";
 import { worktreeDir } from "./paths.ts";
 import { matches } from "./patterns.ts";
 import type { State, Tests } from "./state.ts";
+
+/** In `.lazyass/` only the config and the feature map are the project's. */
+const isState = (path: string) => {
+  const p = path.toLowerCase();
+  return p.startsWith(".lazyass/") && !p.startsWith(`${MAP}/`) && !CONFIG_FILES.includes(p);
+};
 
 const PREFIX = "lazyass/";
 export const branchOf = (name: string) => PREFIX + name;
@@ -67,8 +74,8 @@ export async function forbidden(s: State, unpushedTo?: string): Promise<Map<stri
   const copied = new Set(s.copied.map((p) => p.toLowerCase()));
   const found = new Map<string, string>();
   for (const p of paths) {
-    if (p.toLowerCase().startsWith(".lazyass/")) found.set(p, "feature state");
-    else if (p.toLowerCase() === "lazyass.toml" || s.config.offLimits.some((g) => matches(p, g)))
+    if (isState(p)) found.set(p, "feature state");
+    else if (CONFIG_FILES.includes(p.toLowerCase()) || s.config.offLimits.some((g) => matches(p, g)))
       found.set(p, "off limits");
     else if (copied.has(p.toLowerCase())) found.set(p, "brought in by copy");
     else if (ignoredSet.has(p) && !inBase.has(p)) found.set(p, "git-ignored");
@@ -113,7 +120,7 @@ export async function uncommitted(s: State): Promise<string[]> {
   const own = new Set([...s.copied, ...s.setupFiles]);
   return [
     ...zlist(await git(wt, ["diff", "-z", "--name-only", "--no-renames", "HEAD", "--"])),
-    ...(await untracked(wt)).filter((p) => !own.has(p) && !p.startsWith(".lazyass/")),
+    ...(await untracked(wt)).filter((p) => !own.has(p) && !isState(p)),
   ];
 }
 

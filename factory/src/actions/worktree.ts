@@ -2,6 +2,7 @@
 import { cpSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
+import { CONFIG_FILES, MAP } from "../config.ts";
 import { gitTry } from "../git.ts";
 import { featureDir, worktreeDir } from "../paths.ts";
 import type { State } from "../state.ts";
@@ -10,7 +11,10 @@ import type { State } from "../state.ts";
 export async function removeWorktree(s: Pick<State, "name" | "project">) {
   const wt = worktreeDir(s.name);
   const kept = join(wt, ".lazyass");
-  if (existsSync(kept)) cpSync(kept, join(featureDir(s.name), "feature-state"), { recursive: true });
+  // Not the config and the map: those are the project's, and on the branch.
+  const theirs = [...CONFIG_FILES, MAP].map((path) => join(wt, path));
+  const filter = (path: string) => !theirs.includes(path);
+  if (existsSync(kept)) cpSync(kept, join(featureDir(s.name), "feature-state"), { recursive: true, filter });
   rmSync(join(wt, ".git"), { force: true }); // first: see isWhole
   for (let i = 0; ; i++) {
     try {

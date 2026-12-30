@@ -125,7 +125,7 @@ export type Project = {
   name: string;
   /** Why no thread can be started in it. */
   problem?: string;
-  /** What its lazyass.toml says. Missing if that file is wrong: see `problem`. */
+  /** What its config says. Missing if that file is wrong: see `problem`. */
   settings?: {
     /** The commands that prepare a copy, and those that test it. */
     setup: string[];

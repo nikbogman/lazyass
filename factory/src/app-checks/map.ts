@@ -2,12 +2,19 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { type Config, loadConfig, type VerifyConfig } from "../config.ts";
+import { type Config, configFile, loadConfig, MAP, type VerifyConfig } from "../config.ts";
 import { git, zlist } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import type { State } from "../state.ts";
 
 export const hasMap = (dir: string, map: string) => existsSync(join(dir, map, "README.md"));
+
+/** Where the map is in a feature's worktree: the project may have moved it since the start. */
+export function mapIn(s: State): string | undefined {
+  const map = s.config.verify?.map;
+  const wt = worktreeDir(s.name);
+  return map && !hasMap(wt, map) && hasMap(wt, MAP) ? MAP : map;
+}
 
 /** The feature files: every Markdown file of the map but its index. */
 export const featureFiles = (dir: string) =>
@@ -57,8 +64,8 @@ export async function drift(root: string, map: string) {
 
 /** For `status`, counted once at handover. Never in the way: any trouble means no line. */
 export async function screensBehind(s: State): Promise<number | undefined> {
-  const map = s.config.verify?.map;
   try {
+    const map = mapIn(s);
     const wt = worktreeDir(s.name);
     if (!map || !hasMap(wt, map)) return;
     return new Set((await drift(wt, map)).behind.flatMap((f) => f.changed)).size;
@@ -90,7 +97,7 @@ export function mapOf(project: string): VerifyConfig & { config: Config } {
   const config = loadConfig(project);
   const { verify } = config;
   const why = !verify
-    ? `lazyass.toml has no "verify"`
+    ? `${configFile(project)} has no "verify"`
     : !hasMap(project, verify.map) && `There is no ${verify.map}/README.md`;
   if (!verify || why) throw new Error(`${why}, so ${project} has no feature map. Make one with the factory-map skill.`);
   return { ...verify, config };

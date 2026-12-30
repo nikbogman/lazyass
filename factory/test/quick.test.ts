@@ -44,7 +44,7 @@ describe.concurrent("quick", () => {
     expect((await w.cli(["status"])).out).toBe("[feat] done: https://github.example/pr/1");
     expect(snapshot()).toEqual(before);
     const tree = w.files(w.origin, "lazyass/feat");
-    expect(tree.sort()).toEqual([".gitignore", "check.ts", "feature.txt", "lazyass.toml", "setup.ts"]);
+    expect(tree.sort()).toEqual([".gitignore", ".lazyass/config.toml", "check.ts", "feature.txt", "setup.ts"]);
     // Only code is pushed: no commit, not even a removed one, holds the request or its context.
     expect(sh(w.origin, "git", "log", "--format=", "--name-only", "main..lazyass/feat")).toBe("feature.txt");
     expect(sh(w.origin, "git", "log", "-p", "main..lazyass/feat")).not.toContain("we talked about stars");
@@ -170,7 +170,7 @@ describe.concurrent("quick", () => {
     const w = world({ scenario: { build: [{ write: { "feature.txt": "half" } }] } });
     const changed = toml({ check: ["bun --version"], offLimits: [] });
     await w.cli(["start", "--name", "feat", "add the feature"]);
-    writeFileSync(join(w.project, "lazyass.toml"), changed);
+    writeFileSync(join(w.project, ".lazyass/config.toml"), changed);
     expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith("[feat] done");
     const [, first, second] = w.calls();
     expect(second.permissions).toEqual(first.permissions);

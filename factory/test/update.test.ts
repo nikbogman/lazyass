@@ -133,8 +133,8 @@ describe.concurrent("a clean update", () => {
       build: [done, commit({ "part.txt": "x" })],
       verify: [{ gate: "g", text: REPORT }],
     };
-    const config = { ...CONFIG, verify: { map: "docs/features", start: "bun scripts/verify.ts" } };
-    const files = { "scripts/verify.ts": APP, "docs/features/README.md": "The list.\n" };
+    const config = { ...CONFIG, verify: { map: ".lazyass/map", start: "bun scripts/verify.ts" } };
+    const files = { "scripts/verify.ts": APP, ".lazyass/map/README.md": "The list.\n" };
     const w = world({ scenario, config, files });
     await moveMain(w, { "lib.txt": "changed" });
     expect(await wait(w)).toStartWith("[feat] done");
