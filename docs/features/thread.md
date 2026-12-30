@@ -13,7 +13,7 @@ A conversation: what the user asked, what was said since, and how it stands now.
 - If another unfinished thread changes some of the same files, it says so.
 - A question from an agent is shown large. The text field under it says "Type your answer".
 - The text field sends with Enter or with its arrow. The message shows at once. The reply comes when the agents have read it, between two steps.
-- While a thread runs, "More" at the top has "Pause" and "Cancel thread". A thread that waits, is paused, stuck or not merged yet can be cancelled there too.
+- While a thread runs or waits its turn, "More" at the top has "Pause" and "Cancel thread". One that waits for something else, is paused, stuck or not merged yet can be cancelled there too.
 - "Pause" waits for the step that is going on, and says "It pauses as soon as this step is done." A paused thread says "Paused by you" and has a button "Resume".
 - A thread that stopped unexpectedly says so, and has "Resume" too.
 - A thread that waits its turn says how many are running.
