@@ -36,7 +36,7 @@ if (noDrafts && (args.includes("--draft") || args.includes("--undo"))) {
   process.exit(1);
 }
 // Asking about a pull request, not making one.
-const query = ["state,headRefOid", "state,body", "baseRefName,mergeCommit", "mergedAt"].some((fields) =>
+const query = ["isDraft", "state,headRefOid", "state,body", "baseRefName,mergeCommit", "mergedAt"].some((fields) =>
   args.includes(fields),
 );
 // No pull request can be made, and the branch has none. Asking about another one still works.
@@ -75,6 +75,14 @@ const pr = existsSync(own) ? own : join(dir, "pr.json");
 // "gh-number": the number of this feature's pull request.
 const number = join(dir, "gh-number");
 const url = `https://github.example/pr/${existsSync(number) ? readFileSync(number, "utf8").trim() : 1}`;
+if (args.includes("isDraft")) {
+  console.log(JSON.stringify({ isDraft: !noDrafts }));
+  process.exit(0);
+}
+if (args.includes("state,body") && existsSync(join(dir, "gh-no-json"))) {
+  console.log("hello");
+  process.exit(0);
+}
 if (args.includes("state,body")) {
   const calls = readFileSync(join(dir, "gh.jsonl"), "utf8").trim().split("\n");
   const { body } = calls.map((l) => JSON.parse(l)).findLast((c) => c.body !== undefined);

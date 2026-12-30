@@ -68,7 +68,7 @@ function Queued({ running }: { running: number }) {
 function Stuck({ thread }: { thread: Thread }) {
   // One sentence of lazyass itself, sometimes with a second one.
   const [, first = "", rest = ""] = /^(.*?\.(?=\s|$))\s*(.*)$/s.exec(thread.reason ?? "It is stuck.") ?? [];
-  const isDraft = isWebAddress(thread.prUrl) && !thread.isLeftOut && !thread.isStillReady;
+  const isDraft = isWebAddress(thread.prUrl) && !thread.isLeftOut && !thread.isNoDraft;
   const stands = [
     thread.tasks.length ? doneOf(thread, "is", "are") : "",
     isDraft ? "saved as a draft pull request" : "",

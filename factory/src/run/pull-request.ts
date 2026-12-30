@@ -8,7 +8,7 @@ import { isTable, isText } from "../guards.ts";
 import { featureDir, worktreeDir } from "../paths.ts";
 import { exec } from "../process.ts";
 import { knownReason } from "../reason.ts";
-import { type State, STILL_READY } from "../state.ts";
+import { MAYBE_READY, type State, STILL_READY } from "../state.ts";
 
 /** Its text. The title is next to it, in `<file>.title`. */
 export const textFile = (name: string) => join(featureDir(name), "pr.md");
@@ -43,7 +43,10 @@ export async function makeDraft(cwd: string, url: string): Promise<string | unde
     await setDraft(cwd, url, true);
   } catch (e) {
     console.error(e);
-    return STILL_READY;
+    // Whether GitHub refused it, or never heard of it.
+    const { isDraft } = await view(cwd, url, "isDraft").catch(() => ({ isDraft: undefined }));
+    if (isDraft === true) return;
+    return isDraft === false ? STILL_READY : MAYBE_READY;
   }
 }
 
@@ -60,13 +63,16 @@ export async function markStuck(s: State, url: string, reason: string): Promise<
   const { state, body } = await view(wt, url, "state,body");
   if (isText(state) && state !== "OPEN") return leftOut(s, state);
   const line = await makeDraft(wt, url);
+  const all = line ? `${reason}\n${line}` : reason;
+  if (!isText(body)) return all; // GitHub gave no text to add to, and the one it has must not be lost
   const why = knownReason(reason) ?? "The computer it ran on has the reason.";
-  const before = (isText(body) ? body : "").replace(/^## Stuck\r?\n.*(\r?\n)*/, "");
-  writeFileSync(textFile(s.name), `## Stuck\nThe last change is not in here. ${why}\n\n${before}`);
-  const r = await gh(wt, ["pr", "edit", url, "--body-file", textFile(s.name)]);
-  dropText(s.name); // the next one is written anew
+  const before = body.replace(/^## Stuck\r?\n.*(\r?\n)*/, "");
+  // Not `textFile`: that one is taken for the finished text if this is killed here.
+  const file = join(featureDir(s.name), "pr-stuck.md");
+  writeFileSync(file, `## Stuck\nThe last change is not in here. ${why}\n\n${before}`);
+  const r = await gh(wt, ["pr", "edit", url, "--body-file", file]);
   if (r.code !== 0) console.error(`gh pr edit failed: ${r.err.trim() || r.out.trim()}`);
-  return line ? `${reason}\n${line}` : reason;
+  return all;
 }
 
 /** `gh pr view`. Without a usable answer it has no fields, which the caller refuses. */

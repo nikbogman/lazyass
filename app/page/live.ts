@@ -52,7 +52,7 @@ const isThread = shape<Thread>({
   prUrl: maybe(isText),
   pullRequest: maybe(oneOf(["open", "merged", "closed"])),
   isLeftOut: maybe(isFlag),
-  isStillReady: maybe(isFlag),
+  isNoDraft: maybe(isFlag),
   mergedAt: maybe(isNumber),
   hasCopy: isFlag,
   updatedAt: isNumber,

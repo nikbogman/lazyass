@@ -153,7 +153,7 @@ type Common = {
   messages?: { id: string; words: string; reply: string; question?: string; goal?: string }[];
   /** A message woke it up and is being read. A change drops this. */
   ended?: Ended;
-  /** The commit that the last change to finished work started from. */
+  /** The commit that a change to finished work started from, until some of that change is pushed as stuck. */
   changedFrom?: string;
   /** The Dispatcher's open question. It stays while the run handles the answer. */
   question?: string;
@@ -371,10 +371,11 @@ export const FAILED_INSIDE = "lazyass failed:";
 export const LEFT_OUT = /^Its pull request was (?:merged|closed) without the last change\./;
 /** The last line of the reason when the pull request is not the draft it should be. */
 export const STILL_READY = "Its pull request could not be made a draft and is still marked ready.";
+export const MAYBE_READY = "GitHub could not be reached, so its pull request may still be marked ready.";
 export const NO_DRAFT = "GitHub allows no draft pull requests here, so none was opened. The work is on its branch.";
 /** Splits a reason into what it says without such a line, and that line. */
 export function withoutDraft(reason: string): { why: string; line?: string } {
-  const line = [STILL_READY, NO_DRAFT].find((l) => reason.endsWith(`\n${l}`));
+  const line = [STILL_READY, MAYBE_READY, NO_DRAFT].find((l) => reason.endsWith(`\n${l}`));
   return { why: line ? reason.slice(0, -line.length - 1) : reason, line };
 }
 /** Its work is done, or it is stuck: a message wakes it up. */

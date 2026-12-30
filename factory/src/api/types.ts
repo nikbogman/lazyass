@@ -87,8 +87,8 @@ export type Thread = {
   pullRequest?: "open" | "merged" | "closed";
   /** It was merged or closed while a change to it was built, so it lacks that. `reason` says so. */
   isLeftOut?: boolean;
-  /** It is no draft, though the thread is stuck: GitHub refused that. One of the `notes` says so. */
-  isStillReady?: boolean;
+  /** The thread is stuck, but there is no draft of it, or nobody knows. One of the `notes` says why. */
+  isNoDraft?: boolean;
   /** When it was merged. */
   mergedAt?: number;
   /** Its working copy still takes up space on the computer. `POST /v1/clean` removes those of merged threads. */

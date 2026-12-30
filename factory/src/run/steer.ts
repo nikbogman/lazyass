@@ -12,10 +12,10 @@ import {
   dropQuestion,
   fresh,
   LEFT_OUT,
+  MAYBE_READY,
   save,
   type State,
   type Status,
-  STILL_READY,
   update,
 } from "../state.ts";
 import { block, Blocked, Halt, pauseIfAsked, Redirect, undoUpdate } from "./end.ts";
@@ -169,7 +169,7 @@ async function endBlocked(s: State, reason: string) {
   if (s.prUrl && !LEFT_OUT.test(reason))
     all = await markStuck(s, s.prUrl, reason).catch((e: unknown) => {
       console.error(e);
-      return `${reason}\n${STILL_READY}`;
+      return `${reason}\n${MAYBE_READY}`;
     });
   await finish(s, () => ({ status: "stuck", phase: "blocked", reason: all, ended: undefined }));
 }

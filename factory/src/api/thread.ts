@@ -19,7 +19,6 @@ import {
   LEFT_OUT,
   load,
   type State,
-  STILL_READY,
   withoutDraft,
 } from "../state.ts";
 import { step } from "../step.ts";
@@ -156,7 +155,7 @@ export function threadOf({ state, overlaps, pending, runs }: Details, project: P
     prUrl: s.prUrl || undefined, // the first version saved an empty one
     ...onGitHub,
     isLeftOut: (s.status === "stuck" && LEFT_OUT.test(s.reason)) || undefined,
-    isStillReady: (s.status === "stuck" && withoutDraft(s.reason).line === STILL_READY) || undefined,
+    isNoDraft: (s.status === "stuck" && !!withoutDraft(s.reason).line) || undefined,
     hasCopy: existsSync(worktreeDir(s.name)),
     updatedAt: Math.round(statSync(join(featureDir(s.name), "state.json")).mtimeMs),
   };

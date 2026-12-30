@@ -183,6 +183,25 @@ describe.concurrent("a change to finished work", () => {
     expect(remote(w)).not.toBe(old);
   });
 
+  test("that got stuck can be put back as it was", async () => {
+    const w = await finished({ build: [done, bad, bad, bad, done] });
+    await steer(w);
+    expect(await wait(w)).toStartWith("[feat] stuck: Checks still fail");
+    expect(sh(w.origin, "git", "show", "lazyass/feat:feature.txt")).toBe("bad");
+    await steer(w, "put it back as it was");
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(sh(w.origin, "git", "show", "lazyass/feat:feature.txt")).toBe("done");
+    expect(did(w).at(-1)).toBe("ready");
+  });
+
+  test("that got stuck without any work still has to build something", async () => {
+    const w = await finished({ build: [done, { steps: [], fail: "no" }, { steps: [] }] });
+    await steer(w);
+    expect(await wait(w)).toStartWith("[feat] stuck: The Builder failed");
+    await steer(w, "try again");
+    expect(await wait(w)).toStartWith("[feat] stuck: The Builder changed nothing.");
+  });
+
   test("a plan whose new task builds nothing is stuck too", async () => {
     const plan3 = `${PLAN}\n## Task 3: Show stars\nWrite stars.txt.\n`;
     const build = [done, commit({ "part.txt": "x" }), { steps: [] }];
@@ -233,6 +252,20 @@ describe.concurrent("where GitHub has no drafts", () => {
     await steer(w, "try again");
     expect(await wait(w)).toStartWith("[feat] done");
     expect(remote(w)).toBe(local(w));
+  });
+
+  test.each(["gh-fails", "gh-no-json"])("GitHub gives no answer (%s): it says only what is known", async (how) => {
+    const w = await finished({ build: [done, { gate: "g", steps: [] }] });
+    await steer(w);
+    await w.atGate("g");
+    write(w.scenario, { [how]: "" });
+    w.go("g");
+    expect(await wait(w)).toStartWith("[feat] stuck: The Builder changed nothing.");
+    const maybe = "\nGitHub could not be reached, so its pull request may still be marked ready.";
+    expect(state(w).reason.endsWith(maybe)).toBe(how === "gh-fails");
+    expect(state(w).reason).not.toContain(READY);
+    // Its text is not replaced by one that lacks what it said.
+    expect(asked(w, "edit")).toHaveLength(0);
   });
 
   test("a first run that gets stuck opens none, and one for the finished work later", async () => {
@@ -535,6 +568,19 @@ describe.concurrent("a run that is killed", () => {
     rmSync(join(w.scenario, "gh-gate"));
     await resume(w);
     expect(agents(w)).toEqual(["dispatcher", "builder", "reply", "builder"]);
+  });
+
+  test.each(["kill", "pause"])("while the pull request is told that the change is stuck: %s", async (how) => {
+    const w = await finished({ build: [done, { steps: [] }, stars] });
+    writeFileSync(join(w.scenario, "gh-gate"), "edit");
+    await steer(w);
+    await until(() => existsSync(join(w.scenario, "at-gh")), 150_000);
+    if (how === "kill") await kill(w);
+    else await out(w, "pause", "feat", "--now");
+    rmSync(join(w.scenario, "gh-gate"));
+    await resume(w);
+    expect(asked(w, "edit").at(-1).body).not.toContain("## Stuck");
+    expect(asked(w, "edit").at(-1).args).toContain("--title");
   });
 
   test("paused and cancelled in the middle", async () => {

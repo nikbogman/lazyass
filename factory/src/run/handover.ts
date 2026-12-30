@@ -6,7 +6,7 @@ import { sectionsOf } from "../agents/parse.ts";
 import { blocks, listFindings } from "../agents/prompt.ts";
 import { screensBehind } from "../app-checks/map.ts";
 import { appSection } from "../app-checks/verify.ts";
-import { branchOf, forbidden, headOf, listForbidden, refOf } from "../branch.ts";
+import { branchOf, forbidden, hasNewWork, headOf, listForbidden, refOf } from "../branch.ts";
 import { git } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import { bugSections } from "../recipes/bugfix.ts";
@@ -158,7 +158,9 @@ export async function handover(s: State) {
     published = await publish(s);
     const { prUrl, line } = published;
     const blocked = s.blocked && [withoutDraft(s.blocked).why, line].filter(Boolean).join("\n");
-    update(s, { prUrl, blocked }); // a cancel from here on closes it
+    // From here on it is stuck work like any other: putting it back as it was is work too.
+    const changedFrom = s.blocked && (await hasNewWork(s)) ? undefined : s.changedFrom;
+    update(s, { prUrl, blocked, changedFrom }); // a cancel from here on closes it
   } catch (e) {
     if (e instanceof Redirect || e instanceof Halt) throw e;
     const failure = handoverFailure(s, e);
