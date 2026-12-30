@@ -15,9 +15,10 @@ import { join } from "node:path";
 
 import { hasCode, home } from "../state.ts";
 
-/** Leaves a file to the current user alone. Windows ignores file modes, and a folder elsewhere may let others in. */
+/** Leaves a file, or a folder and what gets into it, to the current user alone. Windows ignores file modes, and a folder elsewhere may let others in. */
 export function makePrivate(file: string) {
-  if (process.platform !== "win32") return chmodSync(file, 0o600);
+  const isFolder = statSync(file).isDirectory();
+  if (process.platform !== "win32") return chmodSync(file, isFolder ? 0o700 : 0o600);
   const run = (tool: string, ...args: string[]) => {
     // By its full path: Git Bash has another `whoami`.
     const path = join(process.env.SystemRoot || "C:\\Windows", "System32", tool);
@@ -30,7 +31,7 @@ export function makePrivate(file: string) {
   // A new file may have entries of its own, from the default of an administrator's login, and the second call leaves
   // those of others in place. After a reset there are only inherited ones, which it removes.
   run("icacls.exe", file, "/reset");
-  run("icacls.exe", file, "/inheritance:r", "/grant:r", `*${sid}:F`);
+  run("icacls.exe", file, "/inheritance:r", "/grant:r", `*${sid}:${isFolder ? "(OI)(CI)" : ""}F`);
 }
 
 export const random = () => crypto.getRandomValues(new Uint8Array(32)).toHex();
@@ -74,9 +75,13 @@ const tickets = () => join(home(), "tickets");
 const ticketFile = (port: number, ticket: string) =>
   join(tickets(), `${port}-${new Bun.CryptoHasher("sha256").update(ticket).digest("hex")}`);
 
+let madePrivate = "";
 /** Removes the tickets that are too old, or all those of one server. */
 export function dropTickets(ofPort?: number) {
-  mkdirSync(tickets(), { recursive: true, mode: 0o700 });
+  const isNew = mkdirSync(tickets(), { recursive: true, mode: 0o700 }) !== undefined;
+  // Whoever can put a file here can let themselves in. Once is enough, and on Windows it takes a moment.
+  if (isNew || madePrivate !== tickets()) makePrivate(tickets());
+  madePrivate = tickets();
   for (const name of readdirSync(tickets())) {
     const file = join(tickets(), name);
     const madeAt = statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;

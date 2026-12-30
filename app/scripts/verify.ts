@@ -17,7 +17,7 @@ import { pathToFileURL } from "node:url";
 
 import { killTree } from "../../factory/src/process.ts";
 import { pauseFile, pending } from "../../factory/src/run/mail.ts";
-import { load, lockFile, type State } from "../../factory/src/state.ts";
+import { isUp, load, lockFile, type State } from "../../factory/src/state.ts";
 import { CONFIG, REPO, sh, toml, until, world, write } from "../../factory/test/helpers.ts";
 import { picture } from "./picture.ts";
 
@@ -25,30 +25,38 @@ const HOURS = 60 * 60_000;
 // Windows and WSL may share this clone, and neither sees the locks of the other.
 const ALL = join(REPO, "app", "node_modules", ".verify", process.platform);
 
+function fail(why: string): never {
+  console.error(why);
+  process.exit(1);
+}
+
 /** Ends what runs in a folder and removes it, once the start that made it has ended. */
 async function remove(dir: string, waitMs: number) {
   const held = lockFile(join(dir, "lock.db"), waitMs);
   if (!held) return;
   held.close();
   for (let tries = 0; tries < 10 && existsSync(dir); tries++) {
-    const homes = readdirSync(dir).map((name) => join(dir, name, "home"));
-    for (const home of homes.filter((h) => existsSync(join(h, "features")))) {
-      process.env.LAZYASS_HOME = home;
-      const states = readdirSync(join(home, "features")).flatMap((name) => load(name) ?? []);
-      // First, so that none takes a place that comes free. They end by themselves without a state.
-      for (const s of states) if (s.status === "queued") rmSync(join(home, "features", s.name, "state.json"));
-      for (const s of states) if (s.status === "running" && s.pid) await killTree(s.pid);
-    }
     try {
+      const homes = readdirSync(dir).map((name) => join(dir, name, "home"));
+      for (const home of homes.filter((h) => existsSync(join(h, "features")))) {
+        process.env.LAZYASS_HOME = home;
+        const states = readdirSync(join(home, "features")).flatMap((name) => load(name) ?? []);
+        // First, so that none takes a place that comes free. They end by themselves without a state.
+        for (const s of states) if (s.status === "queued") rmSync(join(home, "features", s.name, "state.json"));
+        // After a run its pid may belong to any program.
+        for (const s of states) if (s.status === "running" && s.pid && isUp(s)) await killTree(s.pid);
+      }
       rmSync(dir, { recursive: true, force: true });
     } catch {
-      await Bun.sleep(1000); // something still ends, or was just starting
+      await Bun.sleep(1000); // something still ends, was just starting, or removes this too
     }
   }
 }
 
 /** The page and its API, from a copy of lazyass that has only the made-up projects next to it. */
 async function serve(clone: string) {
+  if (!process.env.LAZYASS_HOME || process.env.LAZYASS_ADAPTER !== "fake")
+    fail("--serve is only for this script itself: it needs a LAZYASS_HOME of its own and the scripted agents.");
   const from = (file: string) => import(pathToFileURL(join(clone, file)).href) as Promise<unknown>;
   const { serveApi } = (await from("factory/src/api/server.ts")) as typeof import("../../factory/src/api/server.ts");
   const { buildPage } = (await from("app/server/page.ts")) as typeof import("../server/page.ts");
@@ -130,8 +138,13 @@ The same button.
 const DARK_PLAN = PLAN.replace("Save the choice", "Choose the colours").replace("the list", "the covers");
 
 async function main() {
+  const app = join(REPO, "app");
+  // Before anything is made in node_modules: `lazyass app` takes that folder for an install.
+  if (!existsSync(join(app, "node_modules", "react")))
+    fail(`The page needs its packages first. Install them with: bun install --cwd "${app}"`);
   mkdirSync(ALL, { recursive: true });
-  for (const old of readdirSync(ALL)) await remove(join(ALL, old), 0);
+  // One that its own remover deletes right now can't be opened anymore.
+  for (const old of readdirSync(ALL)) await remove(join(ALL, old), 0).catch(() => undefined);
   const dir = mkdtempSync(join(ALL, "run-"));
   const held = lockFile(join(dir, "lock.db"), 0);
   process.on("exit", () => held?.close());
@@ -140,7 +153,7 @@ async function main() {
   const code = `Bun.spawn(${JSON.stringify([process.execPath, import.meta.path, "--remove", dir])}, { cwd: ${JSON.stringify(REPO)}, detached: true, stdio: ["ignore", "ignore", "ignore"], windowsHide: true }).unref(); process.exit(0)`;
   Bun.spawnSync([process.execPath, "-e", code], { windowsHide: true });
 
-  for (const name of ["TMPDIR", "TEMP", "TMP"]) process.env[name] = dir; // where `world` makes its folder
+  for (const name of ["TMPDIR", "TEMP", "TMP"]) process.env[name] = dir; // for `world`, and for all that it starts
   const w = world({
     config: { ...CONFIG, copy: [".env"], level: "strong", verify: { map: "docs/features", start: "bun dev" } },
     files: {
@@ -149,7 +162,6 @@ async function main() {
       "list.ts": "export const films = [];\n",
     },
   });
-  for (const name of ["TMPDIR", "TEMP", "TMP"]) delete w.env[name];
   const [films, pantry] = [join(w.root, "films"), join(w.root, "pantry")];
   renameSync(w.project, films);
   mkdirSync(w.project); // where the commands run

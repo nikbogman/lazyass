@@ -169,7 +169,9 @@ export function serveApi(o: { port: number; page?: Handler }) {
     if (inLink && (hasTicket || isKey(inLink.get("key"), key))) {
       inLink.delete("key");
       inLink.delete("ticket");
-      const [to, login] = [`/${url.search}`, `${cookie}=${session}; Path=/; HttpOnly; SameSite=Strict`];
+      const to = `/${url.search}`;
+      // Kept when the browser is closed. Its value is of no use after this server.
+      const login = `${cookie}=${session}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict`;
       // A browser that comes from a file would not send the new cookie after a redirect: that counts as the file's.
       if (hasTicket)
         return new Response("Opening the page", { headers: { Refresh: `0; url=${to}`, "Set-Cookie": login } });

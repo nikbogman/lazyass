@@ -10,7 +10,7 @@ const isUnfinished = (s: State) => ["running", "queued", "paused", "waiting"].in
 /** What the branch changed. Nothing on any trouble, such as a project folder that is gone: `status` must work. */
 async function changed(s: State): Promise<string[]> {
   try {
-    const args = ["diff", "-z", "--name-only", "--no-renames", s.baseSha, `refs/heads/${branchOf(s.name)}`];
+    const args = ["diff", "-z", "--name-only", "--no-renames", s.baseSha, `refs/heads/${branchOf(s.name)}`, "--"];
     const r = await gitTry(s.project, args);
     return r.code === 0 ? zlist(r.out) : [];
   } catch {

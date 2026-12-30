@@ -1,9 +1,9 @@
 import { afterAll, afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
 
-import { makePrivate } from "../src/api/key.ts";
+import { dropTickets, makePrivate, ticketLink } from "../src/api/key.ts";
 import { serveApi } from "../src/api/server.ts";
 import { threadOf } from "../src/api/thread.ts";
 import type { Info, Thread, Threads } from "../src/api/types.ts";
@@ -415,6 +415,7 @@ test("only the key opens anything, the page included", async () => {
   const set = link.headers.get("set-cookie")!;
   expect(set).toContain("HttpOnly");
   expect(set).toContain("SameSite=Strict");
+  expect(set).toContain("Max-Age=31536000"); // it outlives the browser
   const page = await api.get("/", { Cookie: `a=b; ${set.split(";")[0]}` });
   expect([page.status, await page.text()]).toEqual([200, "the page"]);
 
@@ -481,6 +482,31 @@ test("the key is made once, and only the user can read it", () => {
     expectPrivate(other);
   } else expect(statSync(file).mode & 0o777).toBe(0o600);
   expect(existsSync(`${file}.${process.pid}.tmp`)).toBe(false);
+});
+
+test("only the user can put a ticket where the server looks for it", () => {
+  const w = world();
+  process.env.LAZYASS_HOME = w.home;
+  const folder = join(w.home, "tickets");
+  mkdirSync(folder, { recursive: true });
+  if (process.platform === "win32") sh(w.home, "icacls", folder, "/grant", "*S-1-5-32-545:(OI)(CI)F");
+  else chmodSync(folder, 0o777);
+  write(folder, { "8700-planted": "" });
+  dropTickets(8700); // what a server does first
+  expect(readdirSync(folder)).toEqual([]);
+  ticketLink(8700);
+  if (process.platform === "win32") {
+    expect(
+      sh(w.home, "icacls", folder)
+        .match(/:\([^\r\n]+/g)
+        ?.join(),
+    ).toBe(":(OI)(CI)(F)");
+    expect(
+      sh(w.home, "icacls", join(folder, readdirSync(folder)[0]!))
+        .match(/:\([^\r\n]+/g)
+        ?.join(),
+    ).toBe(":(I)(F)");
+  } else expect(statSync(folder).mode & 0o777).toBe(0o700);
 });
 
 test("it listens on 127.0.0.1 only", async () => {
