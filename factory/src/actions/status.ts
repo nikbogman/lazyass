@@ -3,8 +3,9 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
+import { featureDir, home } from "../paths.ts";
 import { messageText, pending } from "../run/mail.ts";
-import { featureDir, home, load, type State } from "../state.ts";
+import { load, type State } from "../state.ts";
 import { type Overlap, overlaps } from "./overlap.ts";
 import { existing } from "./shared.ts";
 import { type AgentRun, agentRuns } from "./usage.ts";

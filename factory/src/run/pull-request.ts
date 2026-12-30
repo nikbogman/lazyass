@@ -1,7 +1,7 @@
 // What GitHub says about a feature's pull request.
+import { ActionError } from "../errors.ts";
 import { isTable, isText } from "../guards.ts";
 import { exec } from "../process.ts";
-import { ActionError } from "../state.ts";
 
 const failed = (full: string) =>
   new ActionError(

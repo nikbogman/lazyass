@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 
 import { pause as pauseFeature, type Paused, resume as resumeFeature, type Resumed } from "../actions/pause.ts";
 import { existing } from "../actions/shared.ts";
-import { alive } from "../state.ts";
+import { alive } from "../lock.ts";
 import { queuedText } from "./shared.ts";
 
 function pauseText(name: string, r: Paused): string {

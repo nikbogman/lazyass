@@ -5,8 +5,11 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { ActionError, messageOf } from "../errors.ts";
 import { isTable } from "../guards.ts";
-import { ActionError, alive, home, load, lockFile, messageOf, type State, update } from "../state.ts";
+import { alive, lockFile } from "../lock.ts";
+import { home } from "../paths.ts";
+import { load, type State, update } from "../state.ts";
 
 /**
  * How many features run at a time, under one LAZYASS_HOME: `features` in its config.toml, or 3, a guess that is not

@@ -6,8 +6,11 @@ import type { Overlap } from "../actions/overlap.ts";
 import { existing, revive } from "../actions/shared.ts";
 import { type Details, statusOf, statusOfAll } from "../actions/status.ts";
 import { branchOf } from "../git.ts";
+import { alive } from "../lock.ts";
+import { hasScreenshots, logPath, screenshotDir, worktreeDir } from "../paths.ts";
 import { pauseFile } from "../run/mail.ts";
-import { alive, hasScreenshots, logPath, screenshotDir, type State, step, worktreeDir } from "../state.ts";
+import type { State } from "../state.ts";
+import { step } from "../step.ts";
 import { queuedText, reviveApart } from "./shared.ts";
 import { usage } from "./usage.ts";
 

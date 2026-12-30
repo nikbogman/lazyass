@@ -5,10 +5,11 @@ import { join } from "node:path";
 import type { Mcp } from "../agents/adapter.ts";
 import { AGENTS, produce, tail } from "../agents/agents.ts";
 import { blocks, requestPart, said, specPart } from "../agents/prompt.ts";
+import { messageOf } from "../errors.ts";
 import { discardNoise, headOf } from "../git.ts";
-import { ROOT } from "../paths.ts";
+import { featureDir, ROOT, screenshotDir, worktreeDir } from "../paths.ts";
 import { between } from "../run/steer.ts";
-import { featureDir, type Finding, log, messageOf, screenshotDir, type State, update, worktreeDir } from "../state.ts";
+import { type Finding, log, type State, update } from "../state.ts";
 import { findBrowser, type Options, TOOLS } from "./browser.ts";
 
 const START_TIMEOUT = 3 * 60_000;

@@ -2,9 +2,11 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 
+import { messageOf } from "./errors.ts";
 import { isTable } from "./guards.ts";
+import { home, worktreeDir } from "./paths.ts";
 import { exec } from "./process.ts";
-import { type Config, home, isLevel, LEVELS, messageOf, type State, worktreeDir } from "./state.ts";
+import { type Config, isLevel, LEVELS, type State } from "./state.ts";
 
 const EXAMPLE = `check = ["bun test"]
 setup = ["bun install"]

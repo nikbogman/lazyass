@@ -2,9 +2,10 @@
 import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
+import { messageOf } from "../errors.ts";
 import { REPO, ROOT } from "../paths.ts";
 import { places } from "../run/queue.ts";
-import { LEVELS, messageOf, RECIPES } from "../state.ts";
+import { LEVELS, RECIPES } from "../state.ts";
 
 export const USAGE = `lazyass start [--name <short-name>] [--project <name|path>] [--context <text>] [--recipe ${RECIPES.join("|")}] [--level ${LEVELS.join("|")}] [--from <name>] <request words | ->
 lazyass status [name] [--wait]

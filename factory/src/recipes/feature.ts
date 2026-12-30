@@ -17,9 +17,10 @@ import {
 } from "../agents/prompt.ts";
 import { appHelp, verify } from "../app-checks/verify.ts";
 import { branchOf, changedFiles, git, hasChanges } from "../git.ts";
+import { worktreeDir } from "../paths.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
-import { type Plan, save, type State, update, worktreeDir } from "../state.ts";
+import { type Plan, save, type State, update } from "../state.ts";
 import { buildUntilGreen } from "./build.ts";
 import { movedUpSoFar } from "./move-up.ts";
 

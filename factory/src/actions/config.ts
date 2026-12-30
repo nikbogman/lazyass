@@ -1,6 +1,7 @@
 // Reading the lazyass.toml of a project, with a refusal that says what is wrong with it.
+import { ActionError, messageOf } from "../errors.ts";
 import { loadConfig } from "../git.ts";
-import { ActionError, type Config, messageOf } from "../state.ts";
+import type { Config } from "../state.ts";
 
 const KEY = "setup|copy|check|quickCheck|preview|deploy|offLimits|level|verify(?:\\.(?:map|start|hosts))?";
 

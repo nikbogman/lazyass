@@ -3,8 +3,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { type Check, isNumber, isText, maybe, oneOf, shape } from "../guards.ts";
+import { featureDir } from "../paths.ts";
 import { mergedAt, pullRequest } from "../run/pull-request.ts";
-import { featureDir, load, replaceFile, type State } from "../state.ts";
+import { load, replaceFile, type State } from "../state.ts";
 
 const STATES = ["open", "merged", "closed"] as const;
 const isPullRequestState = oneOf(STATES);

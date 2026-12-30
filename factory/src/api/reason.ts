@@ -2,7 +2,8 @@
 // a program or an agent said, and that can be anywhere in it, also on the first line. So nothing is cut out of it:
 // each reason that lazyass writes is known here by how it starts, and gives a sentence from this file.
 // A reason that is new or reworded elsewhere gets the general sentence until it is added.
-import { type State, step } from "../state.ts";
+import type { State } from "../state.ts";
+import { step } from "../step.ts";
 
 const WHO = "The (Dispatcher|Planner|Explorer|Builder|Reviewer|Verifier)";
 

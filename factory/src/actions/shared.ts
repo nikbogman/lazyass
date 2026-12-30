@@ -3,25 +3,14 @@
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { ROOT } from "../paths.ts";
+import { type ActionCode, ActionError, messageOf } from "../errors.ts";
+import { alive, isUp, lock } from "../lock.ts";
+import { featureDir, home, ROOT } from "../paths.ts";
 import { killTree } from "../process.ts";
 import { takePlace } from "../run/queue.ts";
-import {
-  type ActionCode,
-  ActionError,
-  alive,
-  featureDir,
-  home,
-  isUp,
-  load,
-  lock,
-  messageOf,
-  type State,
-  update,
-} from "../state.ts";
+import { load, type State, update } from "../state.ts";
 import { isLive } from "./allowed.ts";
-
-export { type ActionCode, ActionError } from "../state.ts";
+export { type ActionCode, ActionError } from "../errors.ts";
 
 /** What an error from lower down says without anything from outside: its own text, or `otherwise`. */
 export const textOf = (e: unknown, otherwise: string) => (e instanceof ActionError ? e.text : otherwise);

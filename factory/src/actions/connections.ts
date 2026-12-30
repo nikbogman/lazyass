@@ -1,8 +1,8 @@
 // Whether GitHub and the coding agent can be used. Only the state of the login leaves this file, never whose it is.
 import { agentLogin, type Login } from "../agents/adapter.ts";
 import { oneOf } from "../guards.ts";
+import { home } from "../paths.ts";
 import { exec } from "../process.ts";
-import { home } from "../state.ts";
 
 /** `gh auth status`. `reason`: what is wrong if it is not the login. `isSure`: false if gh didn't tell those two apart. */
 export async function githubLogin(

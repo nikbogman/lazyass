@@ -4,7 +4,9 @@ import { parseArgs } from "node:util";
 
 import { dropTickets, ticketLink, ticketPage } from "../../factory/src/api/key.ts";
 import { serveApi } from "../../factory/src/api/server.ts";
-import { hasCode, home, lockFile } from "../../factory/src/state.ts";
+import { hasCode } from "../../factory/src/errors.ts";
+import { lockFile } from "../../factory/src/lock.ts";
+import { home } from "../../factory/src/paths.ts";
 import { buildPage } from "./page.ts";
 
 function portFrom(args: string[]): number {

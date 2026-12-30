@@ -15,9 +15,10 @@ import {
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { isUp, lockFile } from "../../factory/src/lock.ts";
 import { killTree } from "../../factory/src/process.ts";
 import { pauseFile, pending } from "../../factory/src/run/mail.ts";
-import { isUp, load, lockFile, type State } from "../../factory/src/state.ts";
+import { load, type State } from "../../factory/src/state.ts";
 import { CONFIG, REPO, sh, toml, until, world, write } from "../../factory/test/helpers.ts";
 import { picture } from "./picture.ts";
 

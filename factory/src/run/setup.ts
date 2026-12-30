@@ -3,8 +3,9 @@ import { cpSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
 import { git, untracked, zlist } from "../git.ts";
+import { worktreeDir } from "../paths.ts";
 import { commands } from "../recipes/build.ts";
-import { save, type State, update, worktreeDir } from "../state.ts";
+import { save, type State, update } from "../state.ts";
 import { stuck } from "./end.ts";
 
 async function copyFiles(s: State) {

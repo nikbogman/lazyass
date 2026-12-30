@@ -3,19 +3,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { dirname, join, resolve } from "node:path";
 
 import { baseOf, branchOf, git, gitTry } from "../git.ts";
+import { lock, lockFile } from "../lock.ts";
+import { featureDir, home, worktreeDir } from "../paths.ts";
 import { startingPoint } from "../run/base.ts";
 import { places, takePlace } from "../run/queue.ts";
-import {
-  type Config,
-  featureDir,
-  home,
-  type Level,
-  lock,
-  lockFile,
-  type Recipe,
-  type State,
-  worktreeDir,
-} from "../state.ts";
+import type { Config, Level, Recipe, State } from "../state.ts";
 import { configOf } from "./config.ts";
 import { githubLogin } from "./connections.ts";
 import { ActionError, checkName, launch, refuse, relaunch, revive, SENT_OTHER, startedWith } from "./shared.ts";

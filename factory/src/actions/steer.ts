@@ -1,7 +1,7 @@
 // Leaving a message for a live feature.
+import { alive } from "../lock.ts";
 import { leave, mailLock, messageText, pending, sent } from "../run/mail.ts";
 import { places } from "../run/queue.ts";
-import { alive } from "../state.ts";
 import { whyNoMessage } from "./allowed.ts";
 import { ActionError, existing, relaunch, restart, SENT_OTHER } from "./shared.ts";
 

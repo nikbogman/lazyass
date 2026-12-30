@@ -2,10 +2,12 @@
 import { builderPermissions, describe, read, runAgent, tail } from "../agents/agents.ts";
 import { blocks, checksPart, mapNote, offLimitsPart, quickCheckPart, specPart } from "../agents/prompt.ts";
 import { commitAll, discardNoise, forbidden, hasChanges } from "../git.ts";
+import { worktreeDir } from "../paths.ts";
 import { exec } from "../process.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
-import { type Level, log, save, type State, step, update, worktreeDir } from "../state.ts";
+import { type Level, log, save, type State, update } from "../state.ts";
+import { step } from "../step.ts";
 import { dropReport, moveUp, rejectedReport } from "./move-up.ts";
 
 const CHECK_TIMEOUT = 15 * 60_000;

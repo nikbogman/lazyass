@@ -2,8 +2,8 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { lockFile } from "../src/lock.ts";
 import { killTree } from "../src/process.ts";
-import { lockFile } from "../src/state.ts";
 import { cleanup, REPO, running, sh, until, world, write } from "./helpers.ts";
 
 setDefaultTimeout(120_000);

@@ -3,9 +3,10 @@ import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 import { mapSize } from "../app-checks/map.ts";
+import { messageOf } from "../errors.ts";
 import { gitTry } from "../git.ts";
-import { REPO } from "../paths.ts";
-import { type Config, home, load, messageOf } from "../state.ts";
+import { home, REPO } from "../paths.ts";
+import { type Config, load } from "../state.ts";
 import { configOf } from "./config.ts";
 import { ActionError } from "./shared.ts";
 import { cannotPublish } from "./start.ts";

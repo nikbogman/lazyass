@@ -3,12 +3,15 @@ import { rmSync } from "node:fs";
 
 import { AGENTS, chosenRecipe, markdown, produce, stateFile } from "../agents/agents.ts";
 import { blocks, contextPart, offLimitsPart, requestPart, said } from "../agents/prompt.ts";
+import { messageOf } from "../errors.ts";
 import { clearIndexLock, commitAll, discardNoise } from "../git.ts";
+import { lock } from "../lock.ts";
+import { isWhole, worktreeDir } from "../paths.ts";
 import { bugfix } from "../recipes/bugfix.ts";
 import { buildUntilGreen } from "../recipes/build.ts";
 import { cleanup } from "../recipes/cleanup.ts";
 import { feature, plan } from "../recipes/feature.ts";
-import { isWhole, leftNoise, load, lock, messageOf, RECIPES, type State, update, worktreeDir } from "../state.ts";
+import { leftNoise, load, RECIPES, type State, update } from "../state.ts";
 import { block, steered } from "./end.ts";
 import { handover } from "./handover.ts";
 import { pauseFile, pending } from "./mail.ts";

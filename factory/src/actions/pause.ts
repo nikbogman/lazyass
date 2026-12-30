@@ -1,9 +1,10 @@
 // Pausing a feature and continuing it.
 import { rmSync, writeFileSync } from "node:fs";
 
+import { alive } from "../lock.ts";
 import { mailLock, pauseFile } from "../run/mail.ts";
 import { places } from "../run/queue.ts";
-import { alive, type State, update } from "../state.ts";
+import { type State, update } from "../state.ts";
 import { canRestart, isLive, isPausing } from "./allowed.ts";
 import { existing, relaunch, restart, revive, takeLock } from "./shared.ts";
 

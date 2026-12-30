@@ -1,19 +1,10 @@
-// Machine state under LAZYASS_HOME, the per-feature lock, and running processes.
-import { Database } from "bun:sqlite";
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+// What is saved of a feature: its state and its log.
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
+import { ActionError, hasCode, messageOf } from "./errors.ts";
 import { type Check, isFlag, isNumber, isTable, isText, listOf, maybe, oneOf, shape } from "./guards.ts";
+import { featureDir, logPath } from "./paths.ts";
 
 export const RECIPES = ["quick", "bugfix", "cleanup", "feature"] as const;
 export type Recipe = (typeof RECIPES)[number];
@@ -298,42 +289,6 @@ function parseState(text: string): State {
   return s;
 }
 
-// The real path: agents' "./**" rules don't match through a symlink or a Windows 8.3 short name.
-export function home(): string {
-  const dir = resolve(process.env.LAZYASS_HOME || join(homedir(), ".lazyass"));
-  mkdirSync(dir, { recursive: true });
-  return realpathSync.native(dir);
-}
-export const featureDir = (name: string) => join(home(), "features", name);
-export const worktreeDir = (name: string) => join(home(), "worktrees", name);
-/** False once a removal has begun: what is left was saved or checked before, and is no longer a checkout. */
-export const isWhole = (name: string) => existsSync(join(worktreeDir(name), ".git"));
-export const logPath = (name: string) => join(featureDir(name), "log.jsonl");
-export const screenshotDir = (name: string) => join(featureDir(name), "screenshots");
-export const hasScreenshots = (name: string) =>
-  existsSync(screenshotDir(name)) && readdirSync(screenshotDir(name)).length > 0;
-
-export type ActionCode = "invalid" | "not_found" | "name_taken" | "not_allowed" | "project_problem" | "failed";
-
-/**
- * A refusal: what was asked can't be done, and why. Any other error is unexpected.
- * `text` goes to whoever asked over HTTP, so it holds only words of lazyass itself: no output of a program, no path of
- * this machine and no address. With any of those there is a `full` message too, which the command prints instead.
- */
-export class ActionError extends Error {
-  constructor(
-    readonly code: ActionCode,
-    readonly text: string,
-    options: ErrorOptions & { full?: string } = {},
-  ) {
-    super(options.full ?? text, options);
-    this.name = "ActionError";
-  }
-}
-
-export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
-export const hasCode = (e: unknown, code: string) => e instanceof Error && "code" in e && e.code === code;
-
 export function load(name: string): State | undefined {
   const file = join(featureDir(name), "state.json");
   let text: string;
@@ -387,78 +342,6 @@ export const leftNoise = (s: State) => ["setup", "check", "app", "verify"].inclu
 /** What texts about an update call `base`. Without `--from` it is "main", whatever the default branch is called. */
 export const baseName = (s: Pick<State, "from" | "base">) => (s.from ? s.base : "main");
 
-/** What a running feature is doing. */
-export function step(s: State): string {
-  // The phases of building and reviewing are used as usual while main is merged in.
-  if (s.updating || s.phase === "update") {
-    const inApp = s.phase === "app" || s.phase === "verify";
-    const what = s.phase === "review" ? ", review" : inApp ? ", checking in the app" : "";
-    return `updating from ${baseName(s)}${what}` + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
-  }
-  if (s.phase === "plan") return "planning";
-  if (s.phase === "review") return `review, round ${s.reviews.length + 1}`;
-  if (s.phase === "cause") return "finding the cause";
-  if (s.phase === "app") return "starting the app";
-  if (s.phase === "verify") return "checking in the app";
-  // A cleanup paused after the list was made is still in the phase of the step before.
-  const listed = s.recipe === "cleanup" && s.phase === "removals";
-  if (s.phase === "removals" && !s.removals) return "listing what to remove";
-  if (s.phase !== "build" && s.phase !== "check" && !listed) return s.phase;
-  if (s.recipe === "cleanup") {
-    if (!s.removals) return s.checkedBase ? "listing what to remove" : "checking the untouched code";
-    const job = s.reviews.length
-      ? `fixing, round ${s.reviews.length}`
-      : s.addedTests || s.removals.noTests
-        ? "removing"
-        : "writing missing tests";
-    return job + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
-  }
-  if (s.recipe === "bugfix") {
-    const fix = s.reviews.length
-      ? `fixing, round ${s.reviews.length}`
-      : s.test || s.cause?.noTest
-        ? "fixing"
-        : "writing a failing test";
-    return fix + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
-  }
-  if (!s.plan) return `${s.phase}, attempt ${s.attempts + 1}`;
-  const tasks = s.plan.tasks.length;
-  const job = s.task < tasks ? `task ${s.task + 1}/${tasks}` : `fixing, round ${s.reviews.length}`;
-  return job + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
-}
-
 export const logTo = (file: string, entry: object) =>
   appendFileSync(file, JSON.stringify({ time: new Date().toISOString(), ...entry }) + "\n");
 export const log = (name: string, entry: object) => logTo(logPath(name), entry);
-
-// The lock is a SQLite transaction: the OS drops it when the process dies, so it can't go stale.
-export const lock = (name: string, waitMs: number, file = "lock.db") => lockFile(join(featureDir(name), file), waitMs);
-
-export function lockFile(path: string, waitMs: number): Database | undefined {
-  const db = new Database(path);
-  try {
-    db.exec(`PRAGMA busy_timeout = ${waitMs}`);
-    db.exec("BEGIN EXCLUSIVE");
-    return db;
-  } catch {
-    db.close();
-  }
-}
-
-function isLocked(name: string, file: string): boolean {
-  const db = new Database(join(featureDir(name), file));
-  try {
-    db.query("SELECT count(*) FROM sqlite_master").get(); // a shared lock, so readers don't block each other
-    return false;
-  } catch {
-    return true;
-  } finally {
-    db.close();
-  }
-}
-
-/** Whether its process is up: the run, or for a queued one the process that waits for a place. */
-export const isUp = (s: State) => isLocked(s.name, s.status === "queued" ? "waiter.db" : "lock.db");
-
-/** Whether the feature has its process, or will in a moment. */
-export const alive = (s: State) => isUp(s) || (s.pid === undefined && Date.now() - s.spawnedAt < 30_000); // not locked yet: still starting

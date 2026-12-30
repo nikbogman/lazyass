@@ -1,6 +1,7 @@
 // Checks what is sent to the API, with one parser per request.
+import { ActionError } from "../errors.ts";
 import { type Check, isFlag, isNumber, isTable, isText, oneOf } from "../guards.ts";
-import { ActionError, isLevel, type Level, LEVELS, type Recipe, RECIPES } from "../state.ts";
+import { isLevel, type Level, LEVELS, type Recipe, RECIPES } from "../state.ts";
 import type { EmptyRequest, MessageRequest, PauseRequest, SettingsRequest, StartRequest } from "./types.ts";
 
 type Field<T> = { is: Check<T>; must: string };

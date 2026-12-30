@@ -11,7 +11,7 @@ import { start } from "./commands/start.ts";
 import { status } from "./commands/status.ts";
 import { steer } from "./commands/steer.ts";
 import { updateFeature } from "./commands/update.ts";
-import { messageOf } from "./state.ts";
+import { messageOf } from "./errors.ts";
 
 const commands: Record<string, (args: string[]) => unknown> = {
   start,

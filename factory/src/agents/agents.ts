@@ -3,9 +3,10 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { denyRules, forbidden, offLimits } from "../git.ts";
-import { ROOT } from "../paths.ts";
+import { hasScreenshots, ROOT, worktreeDir } from "../paths.ts";
 import { block, stuck, waitForLimit } from "../run/end.ts";
-import { hasScreenshots, isLevel, type Level, LEVELS, log, type State, step, update, worktreeDir } from "../state.ts";
+import { isLevel, type Level, LEVELS, log, type State, update } from "../state.ts";
+import { step } from "../step.ts";
 import { adapter, type Mcp, type Permissions, type Response } from "./adapter.ts";
 import {
   checkSpec,

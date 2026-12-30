@@ -3,7 +3,8 @@ import { cpSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { gitTry } from "../git.ts";
-import { featureDir, type State, worktreeDir } from "../state.ts";
+import { featureDir, worktreeDir } from "../paths.ts";
+import type { State } from "../state.ts";
 
 /** Keeps the feature state. If this throws, call it again to finish. */
 export async function removeWorktree(s: Pick<State, "name" | "project">) {

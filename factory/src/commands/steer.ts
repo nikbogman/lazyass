@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 
 import { existing } from "../actions/shared.ts";
 import { steer as steerFeature, type Steered } from "../actions/steer.ts";
-import { alive } from "../state.ts";
+import { alive } from "../lock.ts";
 import { queuedText, reviveApart, userWords } from "./shared.ts";
 
 function said(name: string, kind: Steered["kind"]): string {

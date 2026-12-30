@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, markdown, read } from "../agents/agents.ts";
 import { planPaths } from "../agents/parse.ts";
 import { blocks } from "../agents/prompt.ts";
+import { messageOf } from "../errors.ts";
 import {
   branchOf,
   changesSince,
@@ -20,11 +21,12 @@ import {
   mergeTree,
   zlist,
 } from "../git.ts";
+import { featureDir, worktreeDir } from "../paths.ts";
 import { bugfixReviewing } from "../recipes/bugfix.ts";
 import { buildUntilGreen, runChecks } from "../recipes/build.ts";
 import { cleanupReviewing } from "../recipes/cleanup.ts";
 import { featureReviewing, type Reviewing, reviewLoop } from "../recipes/feature.ts";
-import { baseName, featureDir, log, messageOf, recipeOf, save, type State, update, worktreeDir } from "../state.ts";
+import { baseName, log, recipeOf, save, type State, update } from "../state.ts";
 import { baseFor } from "./base.ts";
 import { Halt, Redirect, undoUpdate } from "./end.ts";
 import { pullRequest } from "./pull-request.ts";
