@@ -2,37 +2,20 @@
 import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
-import type { Permissions, Response } from "../agents/adapter.ts";
+import type { Response } from "../agents/adapter.ts";
 import { callAgent } from "../agents/agents.ts";
 import { parseMapReport } from "../agents/parse.ts";
-import { NEVER, secretRules } from "../agents/permissions.ts";
-import { blocks, tail } from "../agents/prompt.ts";
-import type { Config } from "../config.ts";
-import { git, zlist } from "../git.ts";
+import { mapperPermissions } from "../agents/permissions.ts";
+import { blocks } from "../agents/prompt.ts";
 import { lockFile } from "../lock.ts";
 import { home } from "../paths.ts";
-import { killChildren } from "../process.ts";
+import { killChildren, tail } from "../process.ts";
 import { logTo } from "../state.ts";
 import { findBrowser } from "./chromium.ts";
 import { featureFiles, mapOf } from "./map.ts";
 import { browserMcp, removeProfile, startApp } from "./start-app.ts";
 
-type Wait = (until: number) => Promise<void>;
-
-/** The user's working copy holds what a worktree doesn't: every git-ignored file, `.env` and the like. None is read. */
-async function permissions(project: string, config: Config): Promise<Permissions> {
-  // ponytail: one rule per ignored file or folder, on the command line. Very many would pass Windows' 32k limit.
-  const ignored = zlist(await git(project, ["ls-files", "-z", "-o", "-i", "--exclude-standard", "--directory"]));
-  return {
-    tools: ["Read", "Glob", "Grep"],
-    allow: ["Read(./**)"],
-    deny: [
-      ...NEVER,
-      ...secretRules({ config }),
-      ...ignored.map((p) => p.replace(/\/$/, "")).flatMap((p) => [`Read(./${p})`, `Read(./${p}/**)`]),
-    ],
-  };
-}
+type Listener = { limit: (until: number) => Promise<void>; report: (report: string, shots: string) => void };
 
 /** Asks the mapper about these files, and once more if its report is refused. Returns the report. */
 async function askMapper(files: string[], map: string, ask: (prompt: string) => Promise<Response>) {
@@ -61,9 +44,9 @@ function chosen(dir: string, map: string, only: string[]): string[] {
 
 /**
  * Starts the app in the project folder itself and has the mapper compare the map with it. Writes nothing there.
- * `wait` is called for a usage limit. `shots`: the folder with the screenshots.
+ * `on.report` gets the report as soon as it is there, and the folder with the screenshots.
  */
-export async function mapCheck(folder: string, only: string[], wait: Wait): Promise<{ report: string; shots: string }> {
+export async function mapCheck(folder: string, only: string[], on: Listener) {
   const project = realpathSync.native(folder); // "./**" rules don't match through a link or a short name
   const { map, start, hosts, config } = mapOf(project);
   const files = chosen(join(project, map), map, only);
@@ -76,7 +59,7 @@ export async function mapCheck(folder: string, only: string[], wait: Wait): Prom
   if (!held) throw new Error(`A map check of ${project} is already running.`);
   const [shots, profile, appLog] = [join(dir, "screenshots"), join(dir, "browser"), join(dir, "app.log")];
   try {
-    const allowed = await permissions(project, config);
+    const allowed = await mapperPermissions(project, config);
     rmSync(shots, { recursive: true, force: true });
     const app = await startApp(project, appLog, start);
     const end = async () => {
@@ -94,8 +77,8 @@ export async function mapCheck(folder: string, only: string[], wait: Wait): Prom
       const mcp = browserMcp({ url: app.url, hosts, shots, profile });
       const job = { cwd: project, permissions: allowed, mcp, min: config.level };
       const record = (call: object) => logTo(join(dir, "log.jsonl"), call);
-      const ask = (prompt: string) => callAgent("mapper", { prompt, ...job }, record, wait);
-      return { report: await askMapper(files, map, ask), shots };
+      const ask = (prompt: string) => callAgent("mapper", { prompt, ...job }, record, on.limit);
+      on.report(await askMapper(files, map, ask), shots);
     } finally {
       await app.stop();
       removeProfile(profile);

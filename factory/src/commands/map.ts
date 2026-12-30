@@ -33,6 +33,8 @@ export async function map(args: string[]) {
   if (sub !== undefined && sub !== "check") throw new Error(USAGE);
   const project = await projectOf(projectFolder(values.project));
   if (!sub) return console.log(statusText(await drift(project, mapOf(project).map)));
-  const { report, shots } = await mapCheck(project, files, waitHere);
-  console.log(`${report}\n\nScreenshots: ${shots}`);
+  await mapCheck(project, files, {
+    limit: waitHere,
+    report: (report, shots) => console.log(`${report}\n\nScreenshots: ${shots}`),
+  });
 }

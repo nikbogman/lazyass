@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { type Config, loadConfig } from "../config.ts";
+import { type Config, loadConfig, type VerifyConfig } from "../config.ts";
 import { git, zlist } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import type { State } from "../state.ts";
@@ -16,7 +16,7 @@ export const featureFiles = (dir: string) =>
     .map((f) => f.name)
     .sort();
 
-function covers(text: string): string[] {
+function coveredPaths(text: string): string[] {
   const head = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
   const line = /^covers:(.*)$/m.exec(head)?.[1] ?? "";
   return line
@@ -33,7 +33,7 @@ export async function drift(root: string, map: string) {
   const unmatched: { file: string; pattern: string }[] = [];
   for (const file of files) {
     const specs: string[] = [];
-    const patterns = covers(readFileSync(join(root, map, file), "utf8"));
+    const patterns = coveredPaths(readFileSync(join(root, map, file), "utf8"));
     if (!patterns.length) uncovered.push(file);
     for (const pattern of patterns) {
       // `:(glob)` in front makes any magic of the pattern plain text. git fails on a path outside the repository.
@@ -86,7 +86,7 @@ export async function mapSize(project: string, { verify }: Config): Promise<Size
   return size;
 }
 
-export function mapOf(project: string): NonNullable<Config["verify"]> & { config: Config } {
+export function mapOf(project: string): VerifyConfig & { config: Config } {
   const config = loadConfig(project);
   const { verify } = config;
   const why = !verify

@@ -2,16 +2,17 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { describe, forbidden } from "../branch.ts";
+import { forbidden, listForbidden } from "../branch.ts";
 import { isLevel, type Level, LEVELS } from "../config.ts";
 import { worktreeDir } from "../paths.ts";
+import { tail } from "../process.ts";
 import { block, stuck, waitForLimit } from "../run/end.ts";
 import { log, type State, update } from "../state.ts";
 import { step } from "../step.ts";
 import { adapter, type Mcp, type Permissions, type Response } from "./adapter.ts";
 import { markdown, read, stateFile } from "./files.ts";
-import { NEVER, secretRules } from "./permissions.ts";
-import { blocks, tail } from "./prompt.ts";
+import { filePermissions } from "./permissions.ts";
+import { blocks } from "./prompt.ts";
 import type { Agent, Name } from "./roles.ts";
 
 type Job = {
@@ -67,14 +68,17 @@ export async function callAgent(
   }
 }
 
-/** An agent of a feature, in its worktree. */
-export const runAgent = (s: State, agent: Name, job: Omit<Job, "cwd" | "min">) =>
-  callAgent(
-    agent,
-    { ...job, cwd: worktreeDir(s.name), min: s.config.level },
-    (call) => log(s.name, { step: step(s), ...call }),
-    (until) => waitForLimit(s, until),
-  );
+const titled = (agent: Name) => agent[0]!.toUpperCase() + agent.slice(1);
+
+/** An agent of a feature, in its worktree. If it touched a forbidden file, the feature ends here. */
+export async function runAgent(s: State, agent: Name, job: Omit<Job, "cwd" | "min">): Promise<Response> {
+  const own = { ...job, cwd: worktreeDir(s.name), min: s.config.level };
+  const record = (call: object) => log(s.name, { step: step(s), ...call });
+  const r = await callAgent(agent, own, record, (until) => waitForLimit(s, until));
+  const bad = await forbidden(s);
+  if (bad.size) block(s, `The ${titled(agent)} touched forbidden files: ${listForbidden(bad)}. Nothing was pushed.`);
+  return r;
+}
 
 /** Runs an agent for its file, with one retry if the file is refused. */
 export async function produce<T extends object>(
@@ -83,12 +87,8 @@ export async function produce<T extends object>(
   prompt: string,
   more: Pick<Job, "part" | "mcp"> = {},
 ): Promise<T> {
-  const who = name[0]!.toUpperCase() + name.slice(1);
-  const permissions = {
-    tools: ["Read", "Edit", "Write", "Glob", "Grep"],
-    allow: ["Read(./**)", `Edit(./.lazyass/${file})`],
-    deny: [...NEVER, ...secretRules(s), ...deny],
-  };
+  const who = titled(name);
+  const permissions = filePermissions(s, file, deny);
   // A spec written just before the run was killed is kept. A Builder can't have planted it: it may not edit
   // spec.md, and `plan` deletes it before the Dispatcher has to write it again.
   let out = file === "spec.md" && existsSync(stateFile(s, file)) ? parse(read(s, file), s) : undefined;
@@ -97,8 +97,6 @@ export async function produce<T extends object>(
     mkdirSync(dirname(stateFile(s, file)), { recursive: true });
     const again = s.rejected && `## Your last ${file} was rejected\n${s.rejected}`;
     const r = await runAgent(s, name, { prompt: blocks(prompt, again), permissions, part, ...more });
-    const bad = await forbidden(s);
-    if (bad.size) block(s, `The ${who} touched forbidden files: ${describe(bad)}. Nothing was pushed.`);
     if (!r.ok) {
       if (!failed) return stuck(s, `The ${who} failed: ${tail(r.text, 1000)}`);
       out = failed(`the ${who} failed`); // its words are in the log only: they may hold anything

@@ -3,13 +3,14 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { produce } from "../agents/agents.ts";
-import { asked, blocks, earlier } from "../agents/prompt.ts";
+import { asked, blocks } from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
 import { discardNoise, headOf } from "../branch.ts";
+import type { VerifyConfig } from "../config.ts";
 import { messageOf } from "../errors.ts";
 import { featureDir, screenshotDir, worktreeDir } from "../paths.ts";
 import { between } from "../run/steer.ts";
-import { type Finding, log, type State, update } from "../state.ts";
+import { earlier, type Finding, log, type State, update } from "../state.ts";
 import { findBrowser } from "./chromium.ts";
 import { hasMap } from "./map.ts";
 import { browserMcp, removeProfile, startApp } from "./start-app.ts";
@@ -34,10 +35,14 @@ export function appHelp(s: State, blocking: Finding[]): string | undefined {
   );
 }
 
-type Config = NonNullable<State["config"]["verify"]>;
-
 /** Lets the Verifier try the change in the app that runs at `url`. Returns what blocks. */
-async function tryChange(s: State, sha: string, url: string, { map, hosts }: Config, look: string): Promise<Finding[]> {
+async function tryChange(
+  s: State,
+  sha: string,
+  url: string,
+  { map, hosts }: VerifyConfig,
+  look: string,
+): Promise<Finding[]> {
   update(s, { phase: "verify" });
   const found = earlier(s, (f) => f.id.startsWith("V") && f.id !== NO_START);
   const prompt = blocks(

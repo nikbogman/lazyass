@@ -6,16 +6,15 @@ import { checkSpec } from "../agents/parse.ts";
 import { blocks, listFindings } from "../agents/prompt.ts";
 import { screensBehind } from "../app-checks/map.ts";
 import { appSection } from "../app-checks/verify.ts";
-import { branchOf, describe, forbidden, headOf, refOf } from "../branch.ts";
+import { branchOf, forbidden, headOf, listForbidden, refOf } from "../branch.ts";
 import { git } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import { bugSections } from "../recipes/bugfix.ts";
 import { cleanupSections } from "../recipes/cleanup.ts";
-import { lastReview } from "../recipes/review.ts";
-import { load, recipeOf, type State, update } from "../state.ts";
+import { lastReview, load, recipeOf, type State, update } from "../state.ts";
 import { baseFor, parentOf } from "./base.ts";
-import { block, handoverFailure, Redirect } from "./end.ts";
-import { gh, textFile } from "./pull-request.ts";
+import { block, Halt, Redirect } from "./end.ts";
+import { gh, handoverFailure, textFile } from "./pull-request.ts";
 import { between, finishPublished } from "./steer.ts";
 
 async function updateSection(s: State) {
@@ -118,14 +117,12 @@ async function publish(s: State): Promise<string> {
   const bad = await forbidden(s);
   // The other's commits come along with the push, and not all of them may be on GitHub.
   if (s.from) for (const [path, why] of await forbidden(s, target)) bad.set(path, why);
-  if (bad.size) throw new Forbidden(describe(bad));
+  if (bad.size) block(s, `Forbidden files on the branch: ${listForbidden(bad)}. Nothing was pushed.`);
   // Push the exact commit that was just scanned.
   const sha = await headOf(s);
   await git(worktreeDir(s.name), ["push", "--quiet", "origin", `${sha}:${refOf(s.name)}`]);
   return openPullRequest(s, target, bodyFile);
 }
-
-class Forbidden extends Error {}
 
 export async function handover(s: State) {
   await between(s);
@@ -135,8 +132,7 @@ export async function handover(s: State) {
     prUrl = await publish(s);
     update(s, { prUrl }); // a cancel from here on closes it
   } catch (e) {
-    if (e instanceof Redirect) throw e;
-    if (e instanceof Forbidden) block(s, `Forbidden files on the branch: ${e.message}. Nothing was pushed.`);
+    if (e instanceof Redirect || e instanceof Halt) throw e;
     const failure = handoverFailure(s, e);
     return update(s, { status: "stuck", reason: s.blocked ? `${s.blocked}\n${failure}` : failure });
   }

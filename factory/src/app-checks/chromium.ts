@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { killTree } from "../process.ts";
+import { kill, killTree } from "../process.ts";
 import type { Options } from "./browser-tools.ts";
 
 const WINDOWS = [
@@ -11,9 +11,7 @@ const WINDOWS = [
   "Google\\Chrome\\Application\\chrome.exe",
   "Chromium\\Application\\chrome.exe",
 ];
-const LINUX = "microsoft-edge microsoft-edge-stable google-chrome google-chrome-stable chromium chromium-browser".split(
-  " ",
-);
+const LINUX = "microsoft-edge microsoft-edge-stable google-chrome google-chrome-stable chromium chromium-browser";
 
 export function findBrowser(): string {
   const env = process.env;
@@ -25,7 +23,9 @@ export function findBrowser(): string {
   const found =
     process.platform === "win32"
       ? WINDOWS.flatMap((path) => folders.map((dir) => dir && join(dir, path))).find((path) => path && existsSync(path))
-      : LINUX.map((name) => Bun.which(name)).find(Boolean);
+      : LINUX.split(" ")
+          .map((name) => Bun.which(name))
+          .find(Boolean);
   if (!found)
     throw new Error("No Chromium browser found. Install Edge, Chrome or Chromium, or set LAZYASS_BROWSER to its path.");
   return found;
@@ -72,18 +72,6 @@ export function chromium(
   const tell = (method: string, params?: object, sessionId?: string) =>
     void send(method, params, sessionId).catch(() => {});
 
-  function kill() {
-    const pid = child?.pid;
-    child = undefined;
-    if (!pid) return;
-    if (process.platform === "win32") return killTree(pid);
-    try {
-      process.kill(-pid, "SIGKILL"); // its own process group
-    } catch {
-      // already gone
-    }
-  }
-
   /** Call when the server ends: no browser and no profile stay behind. */
   async function close() {
     const browser = child;
@@ -91,7 +79,9 @@ export function chromium(
     // Asked first, it ends its own processes and lets go of the profile. Killed if it doesn't.
     tell("Browser.close");
     await Promise.race([browser.exited, Bun.sleep(2000)]);
-    await kill();
+    const left = child;
+    child = undefined;
+    if (left) await (process.platform === "win32" ? killTree(left.pid) : kill(-left.pid)); // its own process group
     // An agent's CLI may not give us this long; whoever started us removes what is left.
     for (const end = Date.now() + 3000; Date.now() < end; await Bun.sleep(50)) {
       try {

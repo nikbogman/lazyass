@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 
 import { produce } from "../agents/agents.ts";
 import { stateFile } from "../agents/files.ts";
-import { asked, blocks, earlier, listFindings, mapNote } from "../agents/prompt.ts";
+import { asked, blocks, listFindings, mapNote } from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
 import { appHelp, verify } from "../app-checks/verify.ts";
 import { hasChanges, refOf } from "../branch.ts";
@@ -12,7 +12,7 @@ import { git } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
-import { save, type State, update } from "../state.ts";
+import { earlier, lastReview, save, type State, update } from "../state.ts";
 import { buildUntilGreen } from "./build.ts";
 
 /** How a recipe reviews: its limits, its checklist, and what the Reviewer and the fixing Builder are told. */
@@ -23,9 +23,6 @@ export type Reviewing = {
   forReviewer: () => string | Promise<string>;
   forBuilder: string;
 };
-
-/** What the last review said. Each review repeats the earlier notes that still hold. */
-export const lastReview = (s: State) => s.reviews.at(-1) ?? [];
 
 async function review(s: State, o: Reviewing) {
   update(s, { phase: "review" });

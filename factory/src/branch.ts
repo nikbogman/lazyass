@@ -76,6 +76,12 @@ export async function forbidden(s: State, unpushedTo?: string): Promise<Map<stri
   return found;
 }
 
+export const listForbidden = (bad: Map<string, string>) =>
+  [...bad]
+    .slice(0, 20)
+    .map(([path, why]) => `${path} (${why})`)
+    .join(", ");
+
 /** Commits leftover work, leaving out copied, setup and forbidden files. */
 export async function commitAll(s: State, message: string) {
   const wt = worktreeDir(s.name);
@@ -137,9 +143,3 @@ export const changedFiles = (s: State) => nameStatus(s, s.baseSha);
 /** Which of the files of these tests were changed or deleted on the branch after them, in the same form. */
 export const changesSince = async (s: State, tests: Tests | undefined) =>
   tests?.files.length ? nameStatus(s, tests.sha, tests.files) : ""; // without paths, git would list every file
-
-export const describe = (bad: Map<string, string>) =>
-  [...bad]
-    .slice(0, 20)
-    .map(([path, why]) => `${path} (${why})`)
-    .join(", ");

@@ -1,13 +1,12 @@
 // The cleanup recipe: an Explorer lists what to remove, a Builder adds missing tests, another removes, then review.
 import { produce } from "../agents/agents.ts";
-import { limitsOf } from "../agents/files.ts";
 import { asked, blocks, checksPart, listFiles, offLimitsPart } from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
 import { changesSince, filesBetween, hasChanges, headOf } from "../branch.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
 import { type State, update } from "../state.ts";
-import { buildUntilGreen, checkUntouched } from "./build.ts";
+import { buildUntilGreen, checkUntouched, limitsOf } from "./build.ts";
 import { type Reviewing, reviewLoop } from "./review.ts";
 
 async function listRemovals(s: State) {

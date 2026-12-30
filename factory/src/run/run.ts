@@ -2,7 +2,7 @@
 import { rmSync } from "node:fs";
 
 import { produce } from "../agents/agents.ts";
-import { limitsOf, markdown, stateFile } from "../agents/files.ts";
+import { markdown, stateFile } from "../agents/files.ts";
 import { blocks, contextPart, offLimitsPart, requestPart, said } from "../agents/prompt.ts";
 import { AGENTS, chosenRecipe } from "../agents/roles.ts";
 import { clearIndexLock, commitAll, discardNoise } from "../branch.ts";
@@ -10,7 +10,7 @@ import { messageOf } from "../errors.ts";
 import { lock } from "../lock.ts";
 import { isWhole, worktreeDir } from "../paths.ts";
 import { bugfix } from "../recipes/bugfix.ts";
-import { buildUntilGreen } from "../recipes/build.ts";
+import { buildUntilGreen, limitsOf } from "../recipes/build.ts";
 import { cleanup } from "../recipes/cleanup.ts";
 import { feature, plan } from "../recipes/feature.ts";
 import { leftNoise, load, RECIPES, type State, update } from "../state.ts";

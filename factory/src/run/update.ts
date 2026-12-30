@@ -3,18 +3,18 @@
 import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { limitsOf, read, stateFile } from "../agents/files.ts";
+import { read, stateFile } from "../agents/files.ts";
 import { planPaths } from "../agents/parse.ts";
 import { blocks } from "../agents/prompt.ts";
 import {
   branchOf,
   changesSince,
-  describe,
   discardNoise,
   filesBetween,
   forbidden,
   hasChanges,
   headOf,
+  listForbidden,
   refOf,
 } from "../branch.ts";
 import { messageOf } from "../errors.ts";
@@ -22,18 +22,27 @@ import { commitTree, git, isAncestor, mergeTree, revParse, tracked } from "../gi
 import { worktreeDir } from "../paths.ts";
 import { covers } from "../patterns.ts";
 import { bugfixReviewing } from "../recipes/bugfix.ts";
-import { buildUntilGreen, runChecks } from "../recipes/build.ts";
+import { buildUntilGreen, limitsOf, runChecks } from "../recipes/build.ts";
 import { cleanupReviewing } from "../recipes/cleanup.ts";
 import { featureReviewing } from "../recipes/feature.ts";
 import { type Reviewing, reviewLoop } from "../recipes/review.ts";
-import { baseName, fresh, log, recipeOf, save, type State, type Tests, undoable, update } from "../state.ts";
+import {
+  baseName,
+  fresh,
+  log,
+  recipeOf,
+  save,
+  type State,
+  type Tests,
+  undoable,
+  update,
+  type Updating,
+} from "../state.ts";
 import { baseFor } from "./base.ts";
-import { Halt, handoverFailure, Redirect, undoUpdate } from "./end.ts";
-import { dropText, pullRequest } from "./pull-request.ts";
+import { Halt, Redirect, undoUpdate } from "./end.ts";
+import { dropText, handoverFailure, pullRequest } from "./pull-request.ts";
 import { prepare } from "./setup.ts";
 import { between, finish, finishPublished } from "./steer.ts";
-
-type Updating = NonNullable<State["updating"]>;
 
 /**
  * Why the branch has to be updated from the commit `main`: nothing if it has all of it already,
@@ -252,7 +261,7 @@ async function complete(s: State) {
   await reviewMerge(s, u);
 
   const bad = await forbidden(s);
-  if (bad.size) throw new Error(`Forbidden files on the branch: ${describe(bad)}. Nothing was pushed.`);
+  if (bad.size) throw new Error(`Forbidden files on the branch: ${listForbidden(bad)}. Nothing was pushed.`);
   // A Builder may have taken long. A push after a merge or a close would open a second pull request.
   if (s.onlyUpdate && !(await stillOpen(s))) {
     update(s, { phase: "update" }); // killed after the undo, this looks again and doesn't build

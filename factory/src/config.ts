@@ -10,7 +10,8 @@ export const LEVELS = ["standard", "strong", "max"] as const;
 export type Level = (typeof LEVELS)[number];
 export const isLevel = oneOf(LEVELS);
 
-/** `lazyass.toml`. */
+/** How the Verifier checks a change in the app. */
+export type VerifyConfig = { map: string; start: string; hosts: string[] };
 export type Config = {
   setup: string[];
   copy: string[];
@@ -22,8 +23,7 @@ export type Config = {
   offLimits: string[];
   /** The lowest level any agent runs at. `start --level` wins over `lazyass.toml`. */
   level?: Level;
-  /** How the Verifier checks a change in the app. */
-  verify?: { map: string; start: string; hosts: string[] };
+  verify?: VerifyConfig;
 };
 
 const EXAMPLE = `check = ["bun test"]
@@ -85,7 +85,7 @@ const LABEL = "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
 const HOST = new RegExp(`^(${LABEL}\\.)+(?=[a-z0-9-]*[a-z])${LABEL}$`, "i");
 const isHost = (v: unknown): v is string => isText(v) && HOST.test(v);
 
-function verifyOf(v: unknown): Config["verify"] {
+function verifyOf(v: unknown): VerifyConfig | undefined {
   if (v === undefined) return;
   const table = checked("verify", v, isTable, "a table");
   checkKeys(table, ["map", "start", "hosts"], "verify.");

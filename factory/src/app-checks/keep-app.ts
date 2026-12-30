@@ -2,21 +2,14 @@
 // It stops the app's whole process tree when its stdin closes: when lazyass says so, or dies in any way.
 import { openSync } from "node:fs";
 
-import { killTree, shell } from "../process.ts";
+import { kill, killTree, shell } from "../process.ts";
 
 const [log, command] = process.argv.slice(2);
 const out = openSync(log!, "w");
 const windows = process.platform === "win32";
 // Elsewhere its own process group, which also holds what the command left in the background.
 const app = Bun.spawn({ ...shell(command!), stdio: ["ignore", out, out], windowsHide: true, detached: !windows });
-const group = () => {
-  if (windows) return;
-  try {
-    process.kill(-app.pid, "SIGKILL");
-  } catch {
-    // already empty
-  }
-};
+const group = () => (windows ? undefined : kill(-app.pid));
 let stopping = false;
 async function stop() {
   if (stopping) return;

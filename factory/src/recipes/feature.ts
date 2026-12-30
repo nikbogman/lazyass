@@ -2,14 +2,14 @@
 import { rmSync } from "node:fs";
 
 import { produce } from "../agents/agents.ts";
-import { limitsOf, stateFile } from "../agents/files.ts";
+import { stateFile } from "../agents/files.ts";
 import { asked, blocks, checksPart, listFiles, offLimitsPart, visibleAsk } from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
 import { changedFiles } from "../branch.ts";
 import { stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
 import { type Plan, save, type State, update } from "../state.ts";
-import { buildUntilGreen } from "./build.ts";
+import { buildUntilGreen, limitsOf } from "./build.ts";
 import { movedUpSoFar } from "./move-up.ts";
 import { type Reviewing, reviewLoop } from "./review.ts";
 

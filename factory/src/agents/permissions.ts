@@ -1,11 +1,20 @@
 // What agents may do.
+import type { Config } from "../config.ts";
+import { git, zlist } from "../git.ts";
 import { denyRules, offLimits } from "../patterns.ts";
 import type { State } from "../state.ts";
 import type { Permissions } from "./adapter.ts";
 import { AGENTS } from "./roles.ts";
 
-export const secretRules = (s: Pick<State, "config">) => denyRules(offLimits(s));
-export const NEVER = ["Bash(git push:*)"];
+const secretRules = (s: Pick<State, "config">) => denyRules(offLimits(s));
+const NEVER = ["Bash(git push:*)"];
+
+/** For an agent that reads the project and writes one file in `.lazyass/`. */
+export const filePermissions = (s: State, file: string, deny: string[]): Permissions => ({
+  tools: ["Read", "Edit", "Write", "Glob", "Grep"],
+  allow: ["Read(./**)", `Edit(./.lazyass/${file})`],
+  deny: [...NEVER, ...secretRules(s), ...deny],
+});
 
 // Tested against the real CLI, 2026-12-27. `Read(./**)` also covers Glob and Grep; allowing those by
 // name lets them search outside the worktree. `git commit` must start with -m, because
@@ -64,3 +73,18 @@ export const builderPermissions = (s: State): Permissions => ({
     ...quickCheckDenies(s),
   ],
 });
+
+/** The user's working copy holds what a worktree doesn't: every git-ignored file, `.env` and the like. None is read. */
+export async function mapperPermissions(project: string, config: Config): Promise<Permissions> {
+  // ponytail: one rule per ignored file or folder, on the command line. Very many would pass Windows' 32k limit.
+  const ignored = zlist(await git(project, ["ls-files", "-z", "-o", "-i", "--exclude-standard", "--directory"]));
+  return {
+    tools: ["Read", "Glob", "Grep"],
+    allow: ["Read(./**)"],
+    deny: [
+      ...NEVER,
+      ...secretRules({ config }),
+      ...ignored.map((p) => p.replace(/\/$/, "")).flatMap((p) => [`Read(./${p})`, `Read(./${p}/**)`]),
+    ],
+  };
+}

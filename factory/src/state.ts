@@ -44,7 +44,7 @@ type AppCheck = { sha: string; passed: boolean } & (
 /** What an update from main changes of the state, and an undo restores. */
 type Undoable = Pick<Common, "base" | "baseSha" | "reviews" | "fixed" | "roundsFrom" | "app" | "test" | "addedTests">;
 /** An update from main that is going on. See run/update.ts. */
-type Updating = {
+export type Updating = {
   /** The branch's commit before it. */
   before: string;
   /** The commit of main that is merged, and the merge commit. */
@@ -320,6 +320,15 @@ export const fresh = { attempts: 0, lastFailure: undefined, rejected: undefined 
 
 /** The first version had only `quick` and saved no recipe. */
 export const recipeOf = (s: State): Recipe => s.recipe ?? "quick";
+
+/** What the last review said. Each review repeats the earlier notes that still hold. */
+export const lastReview = (s: State) => s.reviews.at(-1) ?? [];
+
+/** The last version of each earlier finding: one that was fixed and returns keeps its id. */
+export function earlier(s: State, which: (f: Finding) => boolean): Finding[] {
+  const found = s.reviews.flat().filter(which);
+  return [...new Map(found.map((f) => [f.id, f])).values()];
+}
 
 /** In these phases the project's own commands ran. What they left uncommitted is no work, so it is dropped. */
 export const leftNoise = (s: State) => ["setup", "check", "app", "verify"].includes(s.phase);

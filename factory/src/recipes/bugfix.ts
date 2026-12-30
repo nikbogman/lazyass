@@ -1,13 +1,12 @@
 // The bugfix recipe: an Explorer finds the cause, a Builder writes a failing test and then the fix, then review.
 import { produce } from "../agents/agents.ts";
-import { limitsOf } from "../agents/files.ts";
 import { asked, blocks, checksPart, listFiles, offLimitsPart, visibleAsk } from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
 import { changesSince, filesBetween, hasChanges, headOf } from "../branch.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
 import { type Cause, save, type State, update } from "../state.ts";
-import { buildUntilGreen, checkUntouched, runBuilder, runChecks } from "./build.ts";
+import { buildUntilGreen, checkUntouched, limitsOf, runBuilder, runChecks } from "./build.ts";
 import { type Reviewing, reviewLoop } from "./review.ts";
 
 async function findCause(s: State): Promise<Cause> {

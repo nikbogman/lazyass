@@ -2,10 +2,12 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { ActionError } from "../errors.ts";
+import { branchOf } from "../branch.ts";
+import { ActionError, messageOf } from "../errors.ts";
 import { isTable, isText } from "../guards.ts";
 import { featureDir } from "../paths.ts";
 import { exec } from "../process.ts";
+import type { State } from "../state.ts";
 
 /** Its text. The title is next to it, in `<file>.title`. */
 export const textFile = (name: string) => join(featureDir(name), "pr.md");
@@ -68,3 +70,7 @@ export async function mergedAt(cwd: string, url: string): Promise<number> {
   if (Number.isNaN(time)) throw failed("gh pr view gave no time of the merge");
   return time;
 }
+
+/** The reason when the pull request can't be made. */
+export const handoverFailure = (s: State, e: unknown) =>
+  `Handover failed: ${messageOf(e)}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass resume ${s.name}`;

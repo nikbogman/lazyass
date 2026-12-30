@@ -3,8 +3,8 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Mcp } from "../agents/adapter.ts";
-import { tail } from "../agents/prompt.ts";
 import { ROOT } from "../paths.ts";
+import { tail } from "../process.ts";
 import { type Options, TOOLS } from "./browser-tools.ts";
 
 const START_TIMEOUT = 3 * 60_000;
