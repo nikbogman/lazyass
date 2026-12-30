@@ -31,7 +31,7 @@ Look at the project, then write `.lazyass/spec.md`, the only file you may write:
 
 Every section needs content. Context from the chat is not the user's words: use it to understand the request, but keep it out of `## Request`.
 
-The title is one line of plain text in the language of the request, 60 characters at most, without a full stop. If you are given the title so far, keep it unless the work has become something else.
+The title is one line of plain text in the language of the request, 60 characters at most, without a full stop. It is also the title of the pull request, which others may read: say what is built, and nothing private from the request or the chat. If you are given the title so far, keep it unless the work has become something else.
 
 Pick the recipe from the descriptions below, with a reason of a few words, such as `feature: touches the list, the filter and the settings`. If one was already chosen, use that.
 

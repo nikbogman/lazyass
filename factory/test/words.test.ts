@@ -17,6 +17,10 @@ afterAll(async () => {
   cleanup();
 });
 
+/** What the pull request was called, each time its text was written. */
+const prTitles = (w: ReturnType<typeof world>) =>
+  w.gh().flatMap(({ args }) => (args.includes("--title") ? [args[args.indexOf("--title") + 1]] : []));
+
 const STARS = `Can I turn your old ratings into stars?
 143 films are rated 1 to 10, the other 69 have stars.
 
@@ -187,7 +191,7 @@ test("a question with answers: in the spec, in a reply, after the Planner, and a
   expect((await thread()).question).toMatchObject({ options: OPTIONS });
   expect(await say("no, leave it")).toStartWith("[feat] done");
   expect(w.remoteBranch()).toContain("lazyass/feat");
-  expect(JSON.stringify(w.gh())).not.toContain("Sort films by rating"); // the title stays on this computer
+  expect(prTitles(w)).toEqual(["Sort films by rating"]);
 });
 
 test("a change may bring a new title, and a bad one leaves the old", async () => {
@@ -206,6 +210,7 @@ test("a change may bring a new title, and a bad one leaves the old", async () =>
     titles.push((await thread()).title);
   }
   expect(titles).toEqual(["Old", "New", "New"]);
+  expect(prTitles(w)).toEqual(titles);
 });
 
 test("a question can't steer the terminal", async () => {
@@ -227,4 +232,5 @@ test("the name stands in until there is a title, and for good without a usable o
   w.go("g");
   await until(async () => (await thread()).status === "done");
   expect((await thread()).title).toBe("feat");
+  expect(prTitles(w)).toEqual(["Add the feature"]); // its goal
 });

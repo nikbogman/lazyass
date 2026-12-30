@@ -74,8 +74,8 @@ async function writePullRequest(s: State, target: string) {
     s.config.deploy && `## Deploy\n\`${s.config.deploy}\` (lazyass never runs this)`,
   );
   const line = (sections["Goal"] ?? `lazyass: ${s.name}`).split("\n")[0]!.replace(/^[-*\s]+/, "");
-  const title = line.length <= 72 ? line : line.slice(0, 72).replace(/\s+\S*$/, "") + "...";
-  writeFileSync(file + ".title", title);
+  const short = line.length <= 72 ? line : line.slice(0, 72).replace(/\s+\S*$/, "") + "...";
+  writeFileSync(file + ".title", s.title ?? short);
   writeFileSync(file, body);
   return file;
 }
