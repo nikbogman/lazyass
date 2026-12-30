@@ -17,7 +17,7 @@ import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
 import { type Cause, type FailingTest, save, type State, update } from "../state.ts";
 import { buildUntilGreen, checkUntouched, runBuilder, runChecks } from "./build.ts";
-import { type Reviewing, reviewLoop } from "./feature.ts";
+import { type Reviewing, reviewLoop } from "./review.ts";
 
 async function findCause(s: State): Promise<Cause> {
   await between(s);

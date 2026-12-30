@@ -8,7 +8,7 @@ import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
 import { type State, update } from "../state.ts";
 import { buildUntilGreen, checkUntouched } from "./build.ts";
-import { type Reviewing, reviewLoop } from "./feature.ts";
+import { type Reviewing, reviewLoop } from "./review.ts";
 
 async function listRemovals(s: State) {
   await between(s);

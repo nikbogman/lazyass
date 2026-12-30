@@ -14,7 +14,7 @@ import { featureDir, worktreeDir } from "../paths.ts";
 import { exec } from "../process.ts";
 import { bugSections } from "../recipes/bugfix.ts";
 import { cleanupSections } from "../recipes/cleanup.ts";
-import { lastReview } from "../recipes/feature.ts";
+import { lastReview } from "../recipes/review.ts";
 import { load, recipeOf, type State, update } from "../state.ts";
 import { baseFor, parentOf } from "./base.ts";
 import { block, Redirect } from "./end.ts";
