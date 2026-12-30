@@ -1,4 +1,5 @@
 // The parts of a prompt that more than one agent is shown.
+import { mapIn } from "../app-checks/map.ts";
 import { offLimits } from "../patterns.ts";
 import type { Finding, State } from "../state.ts";
 
@@ -44,7 +45,7 @@ export const visibleAsk = (s: State, where: string) =>
 /** For Builders and the Reviewer of a project with a map. */
 export const mapNote = (s: State, forReviewer = false) =>
   s.config.verify &&
-  `## Feature map\n\`${s.config.verify.map}/\` describes the app's screens, one file per feature. ` +
+  `## Feature map\n\`${mapIn(s)}/\` describes the app's screens, one file per feature. ` +
     (forReviewer
       ? "A change to a screen needs its map file updated to match. A missing or wrong update is blocking."
       : "If you change a screen, update its map file in the same work. Never describe broken behaviour as if it were meant.");

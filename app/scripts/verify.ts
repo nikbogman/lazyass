@@ -188,10 +188,10 @@ async function main() {
 
   for (const name of ["TMPDIR", "TEMP", "TMP"]) process.env[name] = dir; // for `world`, and for all that it starts
   const w = world({
-    config: { ...CONFIG, copy: [".env"], level: "strong", verify: { map: "docs/features", start: "bun dev" } },
+    config: { ...CONFIG, copy: [".env"], level: "strong", verify: { map: ".lazyass/map", start: "bun dev" } },
     files: {
-      "docs/features/README.md": "The screens.\n",
-      "docs/features/list.md": "---\ncovers: list.ts\n---\nThe list.\n",
+      ".lazyass/map/README.md": "The screens.\n",
+      ".lazyass/map/list.md": "---\ncovers: list.ts\n---\nThe list.\n",
       "list.ts": "export const films = [];\n",
     },
   });
@@ -208,7 +208,7 @@ async function main() {
   ])
     sh(pantry, "git", "config", key!, value!);
   // Not connected to GitHub, so nothing can start there.
-  write(join(w.root, "walks"), { "lazyass.toml": toml(CONFIG) });
+  write(join(w.root, "walks"), { ".lazyass/config.toml": toml(CONFIG) });
   sh(w.root, "git", "init", "-q", join(w.root, "walks"));
 
   w.env.LAZYASS_FAKE = join(import.meta.dir, "agent.ts");

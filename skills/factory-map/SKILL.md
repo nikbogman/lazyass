@@ -5,6 +5,8 @@ description: Makes or checks a project's feature map, which lazyass uses to try 
 
 A feature map is a folder in the project that says what each screen does and how to see that it works. lazyass's Verifier knows nothing else about the app. A start script brings the app up with made-up data.
 
+The map is in `.lazyass/map`, or where `map` under `[verify]` in the config says. In a project whose `.lazyass/` is lazyass's own folder, such as one in the home folder, it can't be there: use `docs/features`, and write `map = "docs/features"` in step 4.
+
 If there is no map yet, do "Make it". Otherwise do "Check it".
 
 Work on a branch of its own, in a git worktree if the project folder has other work in it. Never change product code: report to the user what is broken, and never write it into the map as normal.
@@ -30,7 +32,7 @@ Done when it has run twice, the second run started clean too, and the user's own
 
 ### 3. Write the map
 
-`docs/features/README.md`, the index:
+`.lazyass/map/README.md`, the index:
 
 - how to sign in, with the test account
 - the screens: a name, a size, touch or not, and how it is controlled
@@ -69,12 +71,11 @@ What it is for, in a sentence or two.
 
 ### 4. Connect it
 
-Add to the end of `lazyass.toml` (no such file: use the `factory-setup` skill first). `hosts` are the other sites the pages load from, as few as possible:
+Add to the end of `.lazyass/config.toml` (an older project may have `lazyass.toml` in its root instead; neither: use the `factory-setup` skill first). `hosts` are the other sites the pages load from, as few as possible:
 
 ```toml
 # How lazyass tries changes in the running app.
 [verify]
-map = "docs/features"
 start = "bun scripts/verify.ts"
 hosts = []
 ```

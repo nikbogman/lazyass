@@ -11,6 +11,5 @@ offLimits = [".github/**"]
 
 # How lazyass tries changes in the running app.
 [verify]
-map = "docs/features"
 start = "bun app/scripts/verify.ts"
 hosts = []

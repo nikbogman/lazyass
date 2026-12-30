@@ -1,4 +1,4 @@
-// `quickCheck` in lazyass.toml, through the real command with a fake agent.
+// `quickCheck` in .lazyass/config.toml, through the real command with a fake agent.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 
 import { cleanup, CONFIG, world } from "./helpers.ts";
@@ -44,7 +44,7 @@ describe.concurrent("quickCheck", () => {
     expect(without.permissions.deny.filter((r: string) => r.includes(QUICK))).toEqual([]);
 
     for (const args of [
-      "lazyass.toml",
+      ".lazyass/config.toml",
       "secrets/key.txt",
       "secrets\\key.txt",
       ".env",

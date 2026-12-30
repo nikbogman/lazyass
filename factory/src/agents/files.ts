@@ -1,5 +1,5 @@
 // The Markdown that agents are given and write: lazyass's own files, and those of the feature state.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { ROOT, worktreeDir } from "../paths.ts";
@@ -14,6 +14,16 @@ export function markdown(path: string): { meta: Record<string, string>; body: st
     return [key, value];
   });
   return { meta: Object.fromEntries(pairs), body: body!.trim() };
+}
+
+/**
+ * Feature state stays on this machine: its folder ignores itself. Not the map, which is the project's: a new file of it
+ * goes along. Written before each run too, for a feature that an older version started.
+ */
+export function ignoreState(name: string) {
+  const dir = join(worktreeDir(name), ".lazyass");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, ".gitignore"), "*\n!/map/\n!/map/**\n");
 }
 
 /** A file of the feature state in the worktree. */

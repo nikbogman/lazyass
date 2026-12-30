@@ -1,11 +1,17 @@
 ---
 name: factory-setup
-description: Connects a project to lazyass by writing and trying its lazyass.toml. Use for "connect this project to lazyass" or "to the factory", "set up lazyass here", "make a lazyass config", when lazyass says there is no lazyass.toml or that it is wrong, to change an existing one, or to set a project's model level, as in "always use the strongest model here".
+description: Connects a project to lazyass by writing and trying its .lazyass/config.toml. Use for "connect this project to lazyass" or "to the factory", "set up lazyass here", "make a lazyass config", when lazyass says there is no config or that it is wrong, to change an existing one, or to set a project's model level, as in "always use the strongest model here".
 ---
 
-lazyass builds each request in a fresh git worktree. `lazyass.toml`, in the project's root, says how to prepare and test that copy, and what to leave alone.
+lazyass builds each request in a fresh git worktree. `.lazyass/config.toml`, in the project, says how to prepare and test that copy, and what to leave alone.
 
-If the file exists, change only what was asked or is wrong, then do steps 3 and 4. If there is an old `lazyass.json`, move its settings over and delete it.
+If the file exists, change only what was asked or is wrong, then do steps 3 and 4. If there is an old `lazyass.json`, move its settings over and delete it. An old `lazyass.toml` in the root still works. To move it, if the user wants that:
+
+1. `mkdir -p .lazyass`
+2. `git mv lazyass.toml .lazyass/config.toml`. If git says it is not under version control, use `mv`, and name the new file instead of the old one in `.git/info/exclude`.
+3. A feature map can move too: `git mv docs/features .lazyass/map`, or `mv` if it isn't in git. Then take `map` under `[verify]` out.
+
+**A project in the home folder**, or any whose `.lazyass/` is lazyass's own folder (`~/.lazyass`, or `LAZYASS_HOME`), keeps its config in `lazyass.toml` in the root: `.lazyass/config.toml` there has the settings of lazyass itself. Read `lazyass.toml` for `.lazyass/config.toml` below, and never move it.
 
 ## 1. Learn the project
 
@@ -13,7 +19,9 @@ Read the scripts (`package.json`, `Makefile` and the like), the CI workflows, `A
 
 Then ask the user, in one go, only what is left open. Usually that is what is off limits: propose a list.
 
-## 2. Write `lazyass.toml`
+## 2. Write `.lazyass/config.toml`
+
+If `git check-ignore .lazyass/config.toml` names it, take that rule out: the folder is committed. `git check-ignore -v` says which file has it.
 
 Only `check` is required. Leave out what the project doesn't need. Above each setting, a short comment says why it is so in this project.
 
@@ -47,7 +55,7 @@ deploy = "bun run deploy"
 
 ## 3. Check the file
 
-Run `lazyass map` in the project. `lazyass.toml has no "verify"` means that the rest is valid. Any other message about `lazyass.toml` says what to fix.
+Run `lazyass map` in the project. `.lazyass/config.toml has no "verify"` means that the rest is valid. Any other message about that file says what to fix.
 
 ## 4. Try it
 
@@ -62,5 +70,5 @@ Remove each worktree with `git worktree remove --force`, also after a failure. D
 
 Show the file, how long setup and the checks took, and anything that failed. Then offer:
 
-- A pull request with the file. If the project isn't the user's own, ask first whether the file may be in it. It also works uncommitted: add `lazyass.toml` to `.git/info/exclude`.
+- A pull request with the file. If the project isn't the user's own, ask first whether the file may be in it. It also works uncommitted: add `.lazyass/config.toml` to `.git/info/exclude`.
 - If it has a user interface, a feature map, with the `factory-map` skill, so that lazyass can try changes in the running app.

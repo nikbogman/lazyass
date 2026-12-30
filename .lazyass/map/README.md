@@ -63,3 +63,8 @@ Three threads run at once, and three do already, so another one waits its turn. 
 - "Open pull request" and "Open the draft": they lead to another site, which isn't there.
 - "Copy": the clipboard can't be read.
 - "No connection": the server can't be stopped from the page. The tests do that too.
+
+## Still open
+
+- Bold in what an answer leads to shows its asterisks on the button. They are never sent.
+- When "Update from main" is refused because of another thread, the message calls that one by its name, not its title.

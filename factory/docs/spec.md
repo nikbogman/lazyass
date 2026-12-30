@@ -24,7 +24,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 | **Mapper** | Compares the feature map with the app, for `lazyass map check` | A report | standard | medium |
 
 - **Agent files name a level, never a model**, so that changing vendor or model doesn't touch them. For Claude, `standard` is Sonnet, `strong` is Opus and `max` is Fable. No agent file names `max`; it is used only when chosen.
-- **A level can be chosen,** with `start --level` for one feature or `level` in `lazyass.toml` for a project. The table has the usual levels. The chosen one is a minimum: an agent that needs a higher one keeps it, so `standard` never weakens an agent. `--level` wins over the project's `level`, also when it is lower. With neither, each agent has its usual level. The level of a feature that has started can't be changed.
+- **A level can be chosen,** with `start --level` for one feature or `level` in `.lazyass/config.toml` for a project. The table has the usual levels. The chosen one is a minimum: an agent that needs a higher one keeps it, so `standard` never weakens an agent. `--level` wins over the project's `level`, also when it is lower. With neither, each agent has its usual level. The level of a feature that has started can't be changed.
 - **Only the Builder changes code.** The others may write only their own file; the Mapper writes none.
 - **The Dispatcher runs separately from the session you type in.** That session only passes messages, word for word, so the intent isn't lost in a retelling.
 - **The Reviewer and the Verifier can't read the Builders' progress notes.** They judge the result, not what was said about it.
@@ -163,7 +163,7 @@ Config, the start script, the browser's protection and the upkeep of the map are
 - **An allowlist.** Agents can use only the tools and commands named for them; everything else is refused without asking. The Builder can edit its worktree, run the `check` commands, and use `git status`, `log`, `diff`, `add` and `commit`. No other agent has a shell.
 - **The quick check.** With `quickCheck`, the Builder may also run that command with arguments of its own. It is refused for off-limits files, copied files and paths outside the worktree, as far as rules on the text of a command can tell: a folder that contains such a file gets through, and a path that only resembles one may be refused too. The rules match the exact text, so on Windows another case, such as `.ENV`, gets through.
 - **Never pushing, merging or deploying.** The program pushes the feature's own branch and opens the pull request. Merging and deploying are the user's.
-- **Secrets.** Agents can't read or edit off-limits files, copied files or `lazyass.toml`. Before a push, every commit on the branch is checked for those, for git-ignored files and for feature state. One match and nothing is pushed.
+- **Secrets.** Agents can't read or edit off-limits files, copied files or the project's config. Before a push, every commit on the branch is checked for those, for git-ignored files and for feature state. One match and nothing is pushed.
 - **A pull request may be public.** The program never puts the output of checks or the user's words in one, and agents are told not to quote them. The first may contain secrets, the second are private.
 - The user's own Claude settings and MCP servers are not loaded, so only these rules apply.
 
@@ -171,8 +171,11 @@ This prevents accidents. It is not a sandbox: `setup` and `check` run code the B
 
 ## Config
 
-`lazyass.toml` in the project; the keys are in the [README](../README.md#connect-a-project).
+`.lazyass/config.toml` in the project; the keys are in the [README](../README.md#connect-a-project).
 
+- **`.lazyass/` in a project has the config and the feature map,** both committed. In a worktree the feature state is in that folder too: git ignores it there, and a commit that has any of it is never pushed. A start is refused if the map belongs there and git ignores it, by the rules of the commit it starts from: a new file of it would get lost. An update after which such a rule counts is undone; if it had conflicts, that is checked once they are resolved.
+- **A feature keeps the config it started with.** Only the map is looked for in `.lazyass/map` too, if the project moved it there meanwhile.
+- `lazyass.toml` in the root is from before that, and is read only if there is no `.lazyass/config.toml`. If a project's `.lazyass/` is `~/.lazyass` or `LAZYASS_HOME`, only `lazyass.toml` counts, and its map has to be named and be outside `.lazyass/`. Agents can't read or edit either.
 - It is read once, at `start`, so an agent can't widen its own permissions. An edit, also of `level`, affects only new features.
 - `quickCheck` is optional: one command for the [Builder](#the-loop). Like the rest it is read once, at `start`.
 - `level` (`standard`, `strong` or `max`) is the [minimum level](#agents) for every agent of the project's features, and for the Mapper in `lazyass map check`.

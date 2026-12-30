@@ -2,10 +2,11 @@
 import { rmSync } from "node:fs";
 
 import { produce } from "../agents/agents.ts";
-import { markdown, stateFile } from "../agents/files.ts";
+import { ignoreState, markdown, stateFile } from "../agents/files.ts";
 import { blocks, contextPart, offLimitsPart, requestPart, said, titlePart } from "../agents/prompt.ts";
 import { AGENTS, chosenRecipe } from "../agents/roles.ts";
 import { clearIndexLock, commitAll, discardNoise } from "../branch.ts";
+import { CONFIG_FILES } from "../config.ts";
 import { messageOf } from "../errors.ts";
 import { lock } from "../lock.ts";
 import { isWhole, worktreeDir } from "../paths.ts";
@@ -35,7 +36,7 @@ async function dispatch(s: State) {
     contextPart(s),
     titlePart(s),
     said(s),
-    offLimitsPart(s, ["lazyass.toml", ...s.config.offLimits]),
+    offLimitsPart(s, [...CONFIG_FILES, ...s.config.offLimits]),
     s.specProblem && `## Correct your last spec\nThe Planner read the code and says: ${s.specProblem}`,
   );
   const out = await produce(s, AGENTS.dispatcher, prompt);
@@ -56,6 +57,7 @@ async function quick(s: State) {
 }
 
 async function recipe(s: State) {
+  ignoreState(s.name);
   await clearIndexLock(worktreeDir(s.name));
   if (s.ended) {
     // A message woke it up. A change takes the recipe from the top; after anything else it ends as it was.

@@ -4,12 +4,14 @@ import {
   closeSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
 } from "node:fs";
 import { join } from "node:path";
 
@@ -387,15 +389,15 @@ test("a refusal says what to do, and nothing that came from outside", async () =
   texts.push(JSON.stringify(await api.get<Info>("/v1/info")));
   write(w.home, { "config.toml": "" });
   for (const [toml, message] of [
-    ["hunter2 = 5", "lazyass.toml has a key that lazyass doesn't know. Correct it in the project."],
-    ["check = [hunter2]", "lazyass.toml is not valid TOML. Correct it in the project."],
+    ["hunter2 = 5", ".lazyass/config.toml has a key that lazyass doesn't know. Correct it in the project."],
+    ["check = [hunter2]", ".lazyass/config.toml is not valid TOML. Correct it in the project."],
     [
       'check = ["x"]\ncopy = ["../hunter2"]',
-      'lazyass.toml: "copy" must list paths inside the project, without "!" and "{}".',
+      '.lazyass/config.toml: "copy" must list paths inside the project, without "!" and "{}".',
     ],
-    ["check = 3", 'lazyass.toml: "check" must be an array of non-empty strings.'],
+    ["check = 3", '.lazyass/config.toml: "check" must be an array of non-empty strings.'],
   ] as const) {
-    write(w.project, { "lazyass.toml": toml });
+    write(w.project, { ".lazyass/config.toml": toml });
     await start(`${message} ${details}`);
     texts.push(JSON.stringify(await api.get<Projects>("/v1/projects")));
   }
@@ -476,7 +478,7 @@ test("two clones and a worktree of one repository are one project", async () => 
   github(join(w.root, "films"), "git@github.com:somebody/films");
   // Another repository, with settings that are wrong, and one that can't get a pull request.
   sh(w.root, "git", "clone", "-q", w.origin, join(w.root, "wrong"));
-  write(join(w.root, "wrong"), { "lazyass.toml": "check = 3" });
+  write(join(w.root, "wrong"), { ".lazyass/config.toml": "check = 3" });
   github(join(w.root, "wrong"), "https://github.com/somebody/wrong");
   sh(w.root, "git", "clone", "-q", w.origin, join(w.root, "lonely"));
   sh(join(w.root, "lonely"), "git", "remote", "remove", "origin");
@@ -497,7 +499,7 @@ test("two clones and a worktree of one repository are one project", async () => 
 
   // A clone goes before a worktree, whatever the order of their names.
   renameSync(join(w.root, "films"), join(w.root, "zz"));
-  write(join(w.root, "zz"), { "lazyass.toml": "" });
+  write(join(w.root, "zz"), { ".lazyass/config.toml": "" });
   sh(join(w.root, "zz"), "git", "remote", "remove", "origin");
   const names = (await api.get<Projects>("/v1/projects")).projects.map((p) => p.name);
   expect(names).toContain("project");
@@ -536,6 +538,25 @@ test("threads at once is changed in the file, which keeps its comments", async (
   expect(readFileSync(file, "utf8")).toBe("featurs = 5 # oops");
   expect(readdirSync(w.home).filter((f) => f.endsWith(".tmp"))).toEqual([]);
 });
+
+// Windows makes a link to a file only for an administrator.
+test.skipIf(process.platform === "win32")(
+  "a config.toml that is a link stays one, also with changes at once",
+  async () => {
+    const w = world();
+    const api = await serve(w);
+    const set = async (threads: number) =>
+      (await api.send("PATCH", "/v1/settings", JSON.stringify({ threads }))).status;
+    write(w.root, { "dotfiles/real.toml": "features = 3 # mine\n" });
+    symlinkSync("real.toml", join(w.root, "dotfiles", "config.toml"));
+    symlinkSync("../dotfiles/config.toml", join(w.home, "config.toml"));
+    for (let i = 0; i < 10; i++) expect(await Promise.all([set(6), set(7)])).toEqual([200, 200]);
+    expect(await set(4)).toBe(200);
+    expect(readFileSync(join(w.root, "dotfiles", "real.toml"), "utf8")).toBe("features = 4 # mine\n");
+    expect(lstatSync(join(w.home, "config.toml")).isSymbolicLink()).toBe(true);
+    expect(readdirSync(join(w.root, "dotfiles")).sort()).toEqual(["config.toml", "real.toml"]);
+  },
+);
 
 test("a config.toml that another program has open is changed once it is free, and nothing is left behind", async () => {
   const w = world();
@@ -623,7 +644,7 @@ test("refuses what is not a request, and says nothing about what it did not expe
 test("a start on another thread's branch uses the copy that has it", async () => {
   const w = world();
   sh(w.root, "git", "clone", "-q", w.origin, join(w.root, "origin")); // named after its repository, so it is chosen
-  write(join(w.root, "origin"), { "lazyass.toml": toml(CONFIG) });
+  write(join(w.root, "origin"), { ".lazyass/config.toml": toml(CONFIG) });
   const api = await serve(w);
   const project = await api.project("origin");
   await w.feature();

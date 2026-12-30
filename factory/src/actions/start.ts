@@ -1,9 +1,11 @@
 // Starting a feature.
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 
+import { ignoreState } from "../agents/files.ts";
+import { ruleAgainstMap } from "../app-checks/map.ts";
 import { branchOf } from "../branch.ts";
-import type { Config, Level } from "../config.ts";
+import { type Config, type Level, MAP } from "../config.ts";
 import { baseOf, git, gitTry } from "../git.ts";
 import { lock, lockFile } from "../lock.ts";
 import { featureDir, home, worktreeDir } from "../paths.ts";
@@ -59,6 +61,29 @@ function recentLogin(...[gh, o]: Parameters<typeof githubLogin>): Promise<Github
   return asked.login;
 }
 
+/**
+ * Makes the folder of the feature state in a new worktree. Refuses if the project's own ignore rules would let that be
+ * pushed, or would leave a new file of the map behind without a word. Those of the commit it starts from count.
+ */
+async function makeStateFolder(name: string, { verify }: Config) {
+  const wt = worktreeDir(name);
+  const problem = (text: string, full = text) => {
+    const not = `[${name}] not started: `;
+    return new ActionError("project_problem", not + text, { full: not + full });
+  };
+  if (await git(wt, ["ls-files", "--", ".lazyass/.gitignore"]))
+    throw problem("lazyass needs .lazyass/.gitignore for itself. Remove it from the project.");
+  ignoreState(name);
+  const against = verify?.map === MAP && (await ruleAgainstMap(wt));
+  if (!against) return;
+  const { file, rule } = against;
+  const why = (what: string, where: string) =>
+    `git ignores ${MAP}, so new files of the feature map would get lost. Take the rule ${what} out of ${where}.`;
+  const isOwn = /[\\/]info[\\/]exclude$/.test(file);
+  const where = isOwn ? ".git/info/exclude" : isAbsolute(file) ? "your own git ignore file" : file;
+  throw problem(why("for it", where), why(`"${rule}"`, file));
+}
+
 /** Why the finished work could not become a pull request. `isLook`: only to show it, so a recent login counts too. */
 export async function cannotPublish(project: string, isLook = false): Promise<ActionError | undefined> {
   const problem = (text: string, full?: string) => new ActionError("project_problem", text, { full });
@@ -99,6 +124,7 @@ async function undo(name: string) {
   const [baseSha = "", project = ""] = readFileSync(unfinished(name), "utf8").split("\n");
   const there = existsSync(project); // else only the folder is left to remove
   await removeWorktree({ name, project: there ? project : featureDir(name) });
+  rmSync(join(featureDir(name), "feature-state"), { recursive: true, force: true });
   // Only while it has no commits: then nobody has used it.
   if (there) await gitTry(project, ["update-ref", "-d", `refs/heads/${branchOf(name)}`, baseSha]);
   rmSync(unfinished(name));
@@ -207,8 +233,7 @@ async function startAs(name: string, o: Checked): Promise<Started> {
       refuse("failed", `[${name}] not started: git could not make its worktree. A git hook or a full disk can be why.`),
     );
     const context = o.context?.trim() ?? "";
-    mkdirSync(join(wt, ".lazyass"), { recursive: true });
-    writeFileSync(join(wt, ".lazyass", ".gitignore"), "*\n"); // the folder ignores itself: feature state stays on this machine
+    await makeStateFolder(name, config);
     writeFileSync(
       join(wt, ".lazyass", "request.md"),
       `# Request\n\n${request}\n` + (context ? `\n# Context from the chat (not the user's words)\n\n${context}\n` : ""),

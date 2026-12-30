@@ -23,7 +23,7 @@ const app = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Respons
 appendFileSync(process.env.SCENARIO + "/app.pids", process.pid + "\\n");
 console.log("ready http://127.0.0.1:" + app.port);
 `;
-const VERIFY = { map: "docs/features", start: "bun scripts/verify.ts" };
+const VERIFY = { map: ".lazyass/map", start: "bun scripts/verify.ts" };
 
 const commit = (path: string, text = "x") => ({ write: { [path]: text }, commit: true });
 const tasks = [commit("feature.txt", "done"), commit("part.txt")];
@@ -34,7 +34,7 @@ const found = (...ids: string[]) => REPORT.replace("## Already", ids.map((id) =>
 function make(scenario: object = {}, o: { config?: object; files?: Record<string, string> } = {}) {
   return world({
     config: o.config ?? { ...CONFIG, verify: VERIFY },
-    files: { "scripts/verify.ts": START, "docs/features/README.md": "Sign in as test / test-password.\n", ...o.files },
+    files: { "scripts/verify.ts": START, ".lazyass/map/README.md": "Sign in as test / test-password.\n", ...o.files },
     scenario: { dispatch: ["feature"], build: tasks, ...scenario },
   });
 }
@@ -105,19 +105,23 @@ test("the report format", () => {
   for (const text of bad) expect([text, "error" in parseVerified(text)]).toEqual([text, true]);
 });
 
-test("verify in lazyass.toml", () => {
+test("verify in .lazyass/config.toml", () => {
   const w = world();
   const load = (verify: unknown) => {
-    write(w.project, { "lazyass.toml": toml({ ...CONFIG, verify }) });
+    write(w.project, { ".lazyass/config.toml": toml({ ...CONFIG, verify }) });
     return loadConfig(w.project).verify;
   };
   expect(load(undefined)).toBeUndefined();
-  expect(load({ ...VERIFY, map: "./docs/features/" })).toEqual({ ...VERIFY, hosts: [] });
+  expect(load({ ...VERIFY, map: "./.lazyass/map/" })).toEqual({ ...VERIFY, hosts: [] });
+  expect(load({ start: "x" })).toEqual({ map: ".lazyass/map", start: "x", hosts: [] });
+  expect(load({ ...VERIFY, map: "docs/features" })!.map).toBe("docs/features");
   expect(load({ ...VERIFY, hosts: ["image.tmdb.org"] })!.hosts).toEqual(["image.tmdb.org"]);
   const bad = [
     [],
     { map: "docs" },
-    { start: "x" },
+    { start: "" },
+    { ...VERIFY, map: ".lazyass" },
+    { ...VERIFY, map: ".lazyass/features" }, // it would count as feature state
     { ...VERIFY, map: "../docs" },
     { ...VERIFY, map: "C:/docs" },
     { ...VERIFY, extra: 1 },
@@ -134,7 +138,7 @@ test("verify in lazyass.toml", () => {
       "a..com",
     ].map((h) => ({ ...VERIFY, hosts: [h] })),
   ];
-  for (const verify of bad) expect(() => load(verify)).toThrow("lazyass.toml:");
+  for (const verify of bad) expect(() => load(verify)).toThrow(".lazyass/config.toml:");
 });
 
 test("the browser goes to Claude as an MCP server with only its tools allowed", () => {
@@ -170,7 +174,7 @@ describe.concurrent("checked in the app", () => {
     for (const part of [
       "add the list",
       "feature.txt says done",
-      "docs/features/README.md",
+      ".lazyass/map/README.md",
       "## What to look at\nthe list",
     ])
       expect(verifier.prompt).toContain(part);
@@ -188,7 +192,7 @@ describe.concurrent("checked in the app", () => {
     expect(verifier.mcp.tools).toEqual(["open", "look", "click", "type", "press", "wait", "screenshot", "problems"]);
     for (const builder of of(w, "builder")) {
       expect(builder.permissions.deny).toContain("Edit(./.lazyass/verified.md)");
-      expect(builder.prompt).toContain("`docs/features/` describes the app's screens");
+      expect(builder.prompt).toContain("`.lazyass/map/` describes the app's screens");
     }
     expect(of(w, "reviewer")[0].prompt).toContain("A missing or wrong update is blocking.");
     expect(of(w, "planner")[0].prompt).toContain("## Visible");
@@ -247,7 +251,7 @@ describe.concurrent("checked in the app", () => {
       {
         dispatch: ["bugfix"],
         cause: [cause],
-        build: [commit("feature.txt", "done"), commit("docs/features/list.md", "map")],
+        build: [commit("feature.txt", "done"), commit(".lazyass/map/list.md", "map")],
         review: ["## Note N1: naming\nSmall.\n", "## Note N1: naming\nStill small.\n"],
         verify: [
           REPORT.replace("## Already", blocking("V1", "map") + "## Already").replace("None", "- The clock is wrong."),

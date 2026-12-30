@@ -1237,7 +1237,7 @@ describe.skipIf(!installed)("the page", () => {
   test("shows the project of the first thread, and offers a new request where a thread takes no message", async () => {
     const w = world();
     const other = join(w.root, "a-pantry"); // the first one by name
-    write(other, { "lazyass.toml": 'check = ["true"]\n' });
+    write(other, { ".lazyass/config.toml": 'check = ["true"]\n' });
     Bun.spawnSync(["git", "init", "-q", other]);
     const { link, port } = await app(w, copyOf(w, { packages: true }));
     const page = browse(w, port);
@@ -1264,7 +1264,7 @@ describe.skipIf(!installed)("the page", () => {
     const w = world({ scenario: { dispatch: ["question"] } });
     await w.feature();
     const other = join(w.root, "pantry");
-    write(other, { "lazyass.toml": 'check = ["true"]\n' });
+    write(other, { ".lazyass/config.toml": 'check = ["true"]\n' });
     Bun.spawnSync(["git", "init", "-q", other]);
     const { link, port } = await app(w, copyOf(w, { packages: true }));
     const page = browse(w, port);
@@ -1284,7 +1284,7 @@ describe.skipIf(!installed)("the page", () => {
     const w = world({ scenario: { dispatch: ["question"] } });
     await w.feature();
     const other = join(w.root, "pantry");
-    write(other, { "lazyass.toml": 'check = ["true"]\n' });
+    write(other, { ".lazyass/config.toml": 'check = ["true"]\n' });
     Bun.spawnSync(["git", "init", "-q", other]);
     const feat = w.state();
     const save = (name: string, more: object) =>
@@ -1610,8 +1610,8 @@ describe.skipIf(!installed)("the page", () => {
     expect(details).toContain('button "Copy the deploy command"');
     expect(details).toContain('heading "project is connected"');
     // A change of the settings file shows while the screen stays open.
-    const settings = readFileSync(join(w.project, "lazyass.toml"), "utf8");
-    write(w.project, { "lazyass.toml": settings.replace("bun ship", "bun launch") });
+    const settings = readFileSync(join(w.project, ".lazyass/config.toml"), "utf8");
+    write(w.project, { ".lazyass/config.toml": settings.replace("bun ship", "bun launch") });
     await page.wait("bun launch");
     renameSync(join(w.project, ".git", "refs", "heads"), join(w.project, ".git", "refs", "away"));
     write(w.project, { "docs/map/film.md": chapter("film.tsx") });
@@ -1624,21 +1624,21 @@ describe.skipIf(!installed)("the page", () => {
     expect(how).toContain("if its folder is next to the folder that the factory was cloned into");
     expect(how).toContain("give the factory your first request. Then it is in your list too.");
     const other = join(w.root, "pantry");
-    write(other, { "lazyass.toml": 'check = ["true"]\n' });
+    write(other, { ".lazyass/config.toml": 'check = ["true"]\n' });
     Bun.spawnSync(["git", "init", "-q", other]);
     expect(await page.wait("Environment")).toContain('link "Project: pantry"');
   });
 
   test("has a screen for no project, no thread and no connection, and connects again", async () => {
     const w = world();
-    const config = readFileSync(join(w.project, "lazyass.toml"), "utf8");
-    rmSync(join(w.project, "lazyass.toml"));
+    const config = readFileSync(join(w.project, ".lazyass/config.toml"), "utf8");
+    rmSync(join(w.project, ".lazyass/config.toml"));
     const clone = copyOf(w, { packages: true });
     const first = await app(w, clone);
     const page = browse(w, first.port);
     await page.open(pathOf(first.link));
     expect(await page.wait("No projects yet")).toContain("connect this project to the factory");
-    write(w.project, { "lazyass.toml": config });
+    write(w.project, { ".lazyass/config.toml": config });
     await page.open("/");
     await page.wait("No threads yet");
     expect(await page.problems()).toBe("None.");

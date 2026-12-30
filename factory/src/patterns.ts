@@ -1,8 +1,9 @@
 // The paths that a project or a plan names, and what may not be read or changed.
+import { CONFIG_FILES } from "./config.ts";
 import type { State } from "./state.ts";
 
 /** What agents may not read or change. */
-export const offLimits = (s: Pick<State, "config">) => ["lazyass.toml", ...s.config.offLimits, ...s.config.copy];
+export const offLimits = (s: Pick<State, "config">) => [...CONFIG_FILES, ...s.config.offLimits, ...s.config.copy];
 
 /** A pattern without "/" matches at any depth; a matched folder covers everything in it. */
 export function matches(path: string, pattern: string): boolean {
