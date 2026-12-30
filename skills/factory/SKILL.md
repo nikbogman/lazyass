@@ -35,7 +35,7 @@ EOF
 
 Run it in the background, show the reply word for word, then `lazyass status <name> --wait` in the background again. A status of `waiting for an answer` is a question for the user: show it word for word and don't answer it yourself.
 
-**Pause and resume**: `lazyass pause <name>` (`--now` to stop mid-task), `lazyass resume <name>`. `resume` also continues a feature that is `dead` (after a crash or reboot), or stuck with `Handover failed` once that problem is fixed. After resuming, wait with `status --wait` again.
+**Pause and resume**: `lazyass pause <name>` (`--now` to stop mid-task), `lazyass resume <name>`. `resume` also continues a feature that is `dead` (after a crash or reboot), stuck with `Handover failed` once that problem is fixed, or stuck with `lazyass failed`: that one goes on from the step where it failed. After resuming, wait with `status --wait` again.
 
 **Ask**: `lazyass status` for everything, `lazyass status <name>` for one. Screenshots of a checked change are in the folder on its `Screenshots:` line. What it cost is on its `Used:` line; with a subscription, nothing extra is paid.
 

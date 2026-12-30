@@ -31,7 +31,7 @@ export function steer(o: { name: string; words: string; id?: string }): Steered 
     const before = o.id === undefined ? undefined : sent(name, o.id);
     if (before && messageText(name, before) !== o.words) throw SENT_OTHER();
     if (before && (refused || !pending(s).includes(before))) return { id: before, kind: "sent_before" };
-    if (refused === "handover_failed")
+    if (refused === "resume_first")
       throw new ActionError(
         "not_allowed",
         `[${name}] is stuck and can't be steered. Fix the problem in \`lazyass status ${name}\`, then: lazyass resume ${name}`,

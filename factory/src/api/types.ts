@@ -19,6 +19,8 @@ export type Question = {
   why?: string;
   /** The first is recommended. Empty: the answer is typed. */
   options: { label: string; effect: string; example?: string }[];
+  /** The `id` of the message whose reply is this question. Missing if it is no reply. */
+  message?: string;
 };
 
 /** A thread is what the code calls a feature: one request and all work for it. */
@@ -41,7 +43,7 @@ export type Thread = {
   agent?: string;
   /** What can be done now. The page shows a button for each and has no rules of its own. */
   actions: ThreadAction[];
-  /** While `waiting`. */
+  /** While `waiting`. A `cancelled` thread has the one that was still open, if nothing else in the thread has it. */
   question?: Question;
   /** While `stuck`: a sentence of lazyass itself, never what a check or an agent said. */
   reason?: string;
@@ -60,8 +62,11 @@ export type Thread = {
   /** The thread this one builds on. */
   from?: string;
   tasks: { title: string; done: boolean }[];
-  /** Oldest first. Without a reply it has not been handled yet. */
-  messages: { id: string; text: string; reply?: string }[];
+  /**
+   * Oldest first. Without a reply it has not been handled yet. `question`: the one that was open until this message, if
+   * no earlier reply is that question.
+   */
+  messages: { id: string; text: string; reply?: string; question?: string }[];
   /** Other unfinished threads that touch the same files. */
   overlaps: { thread: string; files: string[] }[];
   /** File names, for `/v1/threads/<name>/documents/<file>`: Markdown. */

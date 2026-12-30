@@ -65,7 +65,8 @@ async function refusal(s: State): Promise<Why | { source: string }> {
   if (s.from && (main.base !== s.base || main.must)) return { source };
   const reasons = await reasonsToUpdate(s, main.baseSha, main.base);
   if (!reasons) return plain(`${source} has not moved.`);
-  if (!reasons.length) return plain("nothing in it matters to this feature.");
+  if (!reasons.length)
+    return { why: "nothing in it matters to this feature.", text: `nothing new on ${source} matters to it.` };
   return { source };
 }
 

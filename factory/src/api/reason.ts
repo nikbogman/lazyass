@@ -2,7 +2,7 @@
 // a program or an agent said, and that can be anywhere in it, also on the first line. So nothing is cut out of it:
 // each reason that lazyass writes is known here by how it starts, and gives a sentence from this file.
 // A reason that is new or reworded elsewhere gets the general sentence until it is added.
-import type { State } from "../state.ts";
+import { FAILED_INSIDE, type State } from "../state.ts";
 import { step } from "../step.ts";
 
 const WHO = "The (Dispatcher|Planner|Explorer|Builder|Reviewer|Verifier)";
@@ -35,7 +35,6 @@ const KNOWN: [RegExp, string][] = [
   [/^Handover failed:/, "The pull request could not be made or brought up to date."],
   [/^The update from \S+ failed, and so did undoing it:/, "The update failed, and so did undoing it."],
   [/^The update from \S+ failed\./, "The update failed."],
-  [/^lazyass failed:/, "The factory itself failed."],
   [/^Its worktree is incomplete: a cancel did not finish\./, "A cancel did not finish. Cancel it again."],
 ];
 
@@ -51,6 +50,7 @@ export function knownReason(reason: string): string | undefined {
   }
 }
 
+const REST = "The computer it runs on has the rest.";
 const MORE = { notes: "The notes tell more.", review: "The review tells more." };
 
 /**
@@ -61,9 +61,10 @@ export function reasonOf(
   s: Extract<State, { status: "stuck" }>,
   { lastStep, more }: { lastStep?: string; more?: "notes" | "review" },
 ): string {
+  if (s.reason.startsWith(FAILED_INSIDE)) return `The factory itself failed at this step: ${step(s)}. ${REST}`;
   // These two phases come after getting stuck, and don't say where that was.
   const at = (s.phase === "blocked" || s.phase === "handover") && lastStep ? lastStep : step(s);
   const known = knownReason(s.reason) ?? `It stopped unexpectedly at this step: ${at}.`;
   if (known === s.reason.trim()) return known;
-  return `${known} ${more ? MORE[more] : "The computer it runs on has the rest."}`;
+  return `${known} ${more ? MORE[more] : REST}`;
 }

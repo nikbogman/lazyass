@@ -5,11 +5,14 @@ import { existsSync } from "node:fs";
 import { alive } from "../lock.ts";
 import { isWhole, worktreeDir } from "../paths.ts";
 import { pauseFile } from "../run/mail.ts";
-import { baseName, type State } from "../state.ts";
+import { baseName, FAILED_INSIDE, type State } from "../state.ts";
 
 /** The work is done, but its pull request could not be made. One that did get a draft has `blocked` as its reason. */
 export const handoverFailed = (s: State) =>
   s.status === "stuck" && (s.phase === "handover" || s.phase === "update") && s.reason !== s.blocked;
+
+/** An error nobody expected ended its run, at the step it is still in. After an undone update that is `blocked` too. */
+const failedInside = (s: State) => s.status === "stuck" && s.reason.startsWith(FAILED_INSIDE) && s.reason !== s.blocked;
 
 /** Its run stopped unexpectedly. */
 export const isStopped = (s: State) => s.status === "running" && !alive(s);
@@ -22,11 +25,11 @@ export const isLive = (s: State): s is Extract<State, { status: "running" | "que
 export const isPausing = (s: State) => s.status === "running" && existsSync(pauseFile(s.name));
 
 /** Its run is over, but it can go on from there. */
-export const canRestart = (s: State) => isStopped(s) || handoverFailed(s);
+export const canRestart = (s: State) => isStopped(s) || handoverFailed(s) || failedInside(s);
 
 /** Why it takes no message, if it doesn't. */
-export function whyNoMessage(s: State): "handover_failed" | "ended" | undefined {
-  if (handoverFailed(s)) return "handover_failed";
+export function whyNoMessage(s: State): "resume_first" | "ended" | undefined {
+  if (handoverFailed(s) || failedInside(s)) return "resume_first";
   if (s.status === "done" || s.status === "stuck" || s.status === "cancelled") return "ended";
 }
 
@@ -36,6 +39,7 @@ export const isCleanedUp = (s: State) => s.status === "done" && !existsSync(work
 /** Why this feature's state does not allow an update, if it doesn't. */
 export function notFinished(s: State): string | undefined {
   if (s.status === "stuck" && s.updating) return; // the undo of a failed update did not finish
+  if (failedInside(s)) return `lazyass itself failed at it. To go on from there: lazyass resume ${s.name}`;
   if (handoverFailed(s)) return `its handover failed. Fix the problem, then: lazyass resume ${s.name}`;
   if (s.status === "done" || (s.status === "stuck" && s.updateFailed)) return;
   if (s.status === "stuck" || s.status === "cancelled")

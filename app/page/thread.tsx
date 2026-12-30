@@ -321,7 +321,16 @@ function whyNoField(thread: Thread): string {
   if (thread.status === "cancelled") return "To try again, start a new thread.";
   if (thread.pullRequest === "merged") return "This is merged, so a change is a new thread.";
   if (thread.pullRequest === "closed") return "This is closed, so a change is a new request.";
+  if (thread.actions.includes("resume")) return "This is stuck. Once it goes on, you can ask for a change here.";
   return `This is ${thread.status === "stuck" ? "stuck" : "finished"}, so a change is a new request.`;
+}
+
+/** For a message it can't take now, or could not take when that was sent. */
+function notTaken(thread: Thread): string {
+  if (thread.actions.includes("message")) return wordsFor("message", { code: "not_allowed", message: "" });
+  return thread.actions.includes("resume")
+    ? "Not sent: this thread is stuck. Resume it first."
+    : "Not sent: this thread has ended.";
 }
 
 /**
@@ -358,9 +367,13 @@ function useWriting(thread: Thread) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- only when the screen opens, or the thread has ended
   }, [leftOver]);
 
-  // The text of a thread that has ended goes along to a new request, unless something is in there already.
+  // The text of a thread that has ended goes along to a new request, unless something is in there already. One that can be
+  // resumed keeps it.
   const isLeftOver = !canSend && !isBlank;
-  const request = isLeftOver ? (stored(draftKey(thread.projectId), isRequest) ?? BLANK) : undefined;
+  const request =
+    isLeftOver && !thread.actions.includes("resume")
+      ? (stored(draftKey(thread.projectId), isRequest) ?? BLANK)
+      : undefined;
   const goesAlong = window.navigation && request && !request.request.trim();
   useEffect(() => {
     if (!goesAlong) return;
@@ -460,21 +473,22 @@ const Unsent = ({ text }: { text: string }) =>
 /** `why`: missing if nobody knows whether it arrived. No connection has its own message. */
 function NotSent(props: { thread: Thread; message: Outgoing; why?: Failure; takeBack?: (one: Outgoing) => void }) {
   const { thread, message, why, takeBack } = props;
-  const reason: Failure | undefined = thread.actions.includes("message") ? why : { code: "not_allowed", message: "" };
+  const canSend = thread.actions.includes("message");
+  const reason: Failure | undefined = canSend ? why : { code: "not_allowed", message: "" };
   const isRefused = reason && reason.code !== "offline";
   const bringBack = () => {
     takeBack?.(message);
     document.querySelector<HTMLElement>(".composer input")?.focus();
   };
   const again =
-    !reason || canTryAgain(reason)
+    !reason || canTryAgain(reason) || (canSend && reason.code === "not_allowed")
       ? { label: "Send again", onClick: () => sendAgain(message) }
       : reason.code === "too_long" && takeBack
         ? { label: "Bring it back", onClick: bringBack }
         : undefined;
   return (
     <Notice again={again} onRemove={isRefused ? () => remove([message]) : undefined}>
-      {isRefused ? wordsFor("message", reason) : "Not sent"}
+      {!isRefused ? "Not sent" : reason.code === "not_allowed" ? notTaken(thread) : wordsFor("message", reason)}
     </Notice>
   );
 }
@@ -520,19 +534,33 @@ export function ThreadScreen(props: {
   }, [newest]);
 
   const isPausing = thread.status === "running" && thread.actions.includes("resume");
+  const lastUnread = thread.messages.findLast((m) => m.reply === undefined)?.id;
+  const whenRead = thread.actions.includes("resume")
+    ? "This is read once you resume."
+    : thread.status === "running"
+      ? "This is read after the current step."
+      : undefined;
+  /** The question that ended with a message is above it. */
+  const asked = ({ id, question }: { id: string; question?: string }) =>
+    question === undefined
+      ? []
+      : [{ key: `${id} question`, agent: "dispatcher" as const, what: <Markdown>{question}</Markdown> }];
   const said: { key: string; mine?: string; agent?: Agent; what?: ReactNode }[] = [
     { key: "request", mine: thread.request },
-    ...thread.messages.flatMap(({ id, text, reply }) =>
-      reply === undefined
+    ...thread.messages.flatMap((message) => {
+      const { id, text, reply } = message;
+      return reply === undefined
         ? []
         : [
+            ...asked(message),
             { key: id, mine: text },
             // A question that is still open is shown below.
-            ...(thread.status === "waiting" && reply === thread.question?.text
+            ...(thread.status === "waiting" && id === thread.question?.message
               ? []
               : [{ key: `${id} reply`, agent: "dispatcher" as const, what: <Markdown>{reply}</Markdown> }]),
-          ],
-    ),
+          ];
+    }),
+    ...asked({ id: "last", question: thread.status === "cancelled" ? thread.question?.text : undefined }),
     {
       key: "now",
       agent: agentOf(thread),
@@ -556,7 +584,9 @@ export function ThreadScreen(props: {
       ),
     },
     // Not handled yet, so they come after how it stands.
-    ...thread.messages.flatMap(({ id, text, reply }) => (reply === undefined ? [{ key: id, mine: text }] : [])),
+    ...thread.messages.flatMap((message) =>
+      message.reply === undefined ? [...asked(message), { key: message.id, mine: message.text }] : [],
+    ),
   ];
   return (
     <main>
@@ -585,7 +615,10 @@ export function ThreadScreen(props: {
                 {what}
               </Says>
             ) : (
-              <Mine key={key}>{mine ?? ""}</Mine>
+              <Fragment key={key}>
+                <Mine>{mine ?? ""}</Mine>
+                {key === lastUnread && whenRead ? <p className="note muted when">{whenRead}</p> : null}
+              </Fragment>
             ),
           )}
           {outbox.map((message) => (
@@ -600,8 +633,7 @@ export function ThreadScreen(props: {
             <>
               <Unsent text={writing.text} />
               <Notice onRemove={writing.clear}>
-                {wordsFor("message", { code: "not_allowed", message: "" }) +
-                  (writing.goesAlong ? " New request takes it along." : "")}
+                {notTaken(thread) + (writing.goesAlong ? " New request takes it along." : "")}
               </Notice>
             </>
           ) : null}

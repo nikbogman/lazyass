@@ -79,7 +79,7 @@ lazyass status
 lazyass status sort-by-rating --wait
 lazyass steer sort-by-rating --wait use stars instead   # a change, an answer or a question
 lazyass pause sort-by-rating                            # after this task; --now stops at once
-lazyass resume sort-by-rating                           # also after a crash, reboot or failed handover; may queue
+lazyass resume sort-by-rating                           # also after a crash, reboot, failed handover or `lazyass failed`; may queue
 lazyass cancel sort-by-rating
 lazyass update sort-by-rating                          # merge a moved main into a finished feature; may queue
 lazyass clean                                          # remove the worktrees of merged features

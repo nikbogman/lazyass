@@ -22,7 +22,7 @@ const ThreadList = ({ project }: { project: ProjectView }) => (
         <>
           <div className="narrow-only">
             <div className="stack-m">
-              <Groups threads={project.threads} inSidebar={false} />
+              <Groups project={project.id} threads={project.threads} inSidebar={false} />
             </div>
           </div>
           <p className="muted wide-only">Open a thread on the left.</p>
