@@ -24,7 +24,7 @@ function covers(text: string): string[] {
 }
 
 /** For each map file: what it covers that changed since the commit that last touched it. */
-async function drift(root: string, map: string) {
+export async function drift(root: string, map: string) {
   const files = featureFiles(join(root, map));
   const behind: { file: string; changed: string[] }[] = [];
   const uncovered: string[] = [];
@@ -92,19 +92,4 @@ export function mapOf(project: string): NonNullable<Config["verify"]> & { config
     : !existsSync(join(project, verify.map, "README.md")) && `There is no ${verify.map}/README.md`;
   if (!verify || why) throw new Error(`${why}, so ${project} has no feature map. Make one with the factory-map skill.`);
   return { ...verify, config };
-}
-
-export async function mapStatus(project: string) {
-  const { files, behind, uncovered, unmatched } = await drift(project, mapOf(project).map);
-  const count = `${files.length} ${files.length === 1 ? "file" : "files"}`;
-  const lines = behind.length
-    ? [`${behind.length} of ${files.length} map ${files.length === 1 ? "file is" : "files are"} behind the code:`]
-    : [`The map is up to date (${count}).`];
-  for (const { file, changed } of behind)
-    lines.push(
-      `- ${file}: ${changed.slice(0, 2).join(", ")}${changed.length > 2 ? ` (+${changed.length - 2} more)` : ""}`,
-    );
-  if (uncovered.length) lines.push(`No "covers", so not compared: ${uncovered.join(", ")}`);
-  for (const { file, pattern } of unmatched) lines.push(`${file}: "${pattern}" in "covers" matches no tracked file.`);
-  console.log(lines.join("\n"));
 }

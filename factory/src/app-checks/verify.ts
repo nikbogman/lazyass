@@ -16,6 +16,8 @@ import { browserMcp, removeProfile, startApp } from "./start-app.ts";
 /** The finding for an app that did not start. The Verifier numbers from V1. */
 const NO_START = "V0";
 
+const profileOf = (s: State) => join(featureDir(s.name), "browser");
+
 /** What the Planner or the Explorer said about seeing the change. */
 const visibility = (s: State) =>
   s.recipe === "feature" ? s.plan?.visible : s.recipe === "bugfix" ? s.cause?.visible : undefined;
@@ -31,6 +33,41 @@ export function appHelp(s: State, blocking: Finding[]): string | undefined {
   );
 }
 
+type Config = NonNullable<State["config"]["verify"]>;
+
+/** Lets the Verifier try the change in the app that runs at `url`. Returns what blocks. */
+async function tryChange(s: State, sha: string, url: string, { map, hosts }: Config, look: string): Promise<Finding[]> {
+  update(s, { phase: "verify" });
+  const found = earlier(s, (f) => f.id.startsWith("V") && f.id !== NO_START);
+  const prompt = blocks(
+    asked(s, true),
+    `## Feature map\n\`${map}/\`, starting at \`${map}/README.md\`.`,
+    `## What to look at\n${look}`,
+    "## The change\n`.lazyass/diff.patch` is the whole diff, to know what this change touches.",
+    found.length && `## Findings of earlier checks\n${found.map((f) => `${f.id} ${f.title}\n${f.body}`).join("\n\n")}`,
+  );
+  const mcp = browserMcp({ url, hosts, shots: screenshotDir(s.name), profile: profileOf(s) });
+  const out = await produce(s, AGENTS.verifier, prompt, { mcp });
+  if ("notChecked" in out) {
+    update(s, { app: { sha, passed: true, notChecked: out.notChecked } });
+    return [];
+  }
+  const { findings, tried, broken, untested } = out;
+  s.app = { sha, passed: !findings.length, report: { tried, broken, untested } };
+  return findings;
+}
+
+/** Why the change can't be tried at all, if it can't. */
+function cannotCheck(s: State, map: string): string | undefined {
+  if (!existsSync(join(worktreeDir(s.name), map, "README.md"))) return `there is no feature map (${map}/README.md)`;
+  try {
+    findBrowser();
+  } catch (e) {
+    log(s.name, { error: messageOf(e) });
+    return "no browser is installed";
+  }
+}
+
 /** Adds what blocks to `review`, the last one. */
 export async function verify(s: State, review: Finding[]) {
   const config = s.config.verify;
@@ -38,21 +75,10 @@ export async function verify(s: State, review: Finding[]) {
   if (!config || !visible?.yes || (s.app?.passed && s.app.sha === (await headOf(s)))) return;
   await between(s);
   const sha = await headOf(s);
-  const skip = (notChecked: string) => {
-    update(s, { app: { sha, passed: true, notChecked } });
-  };
-  if (!existsSync(join(worktreeDir(s.name), config.map, "README.md")))
-    return skip(`there is no feature map (${config.map}/README.md)`);
-  try {
-    findBrowser();
-  } catch (e) {
-    log(s.name, { error: messageOf(e) });
-    return skip("no browser is installed");
-  }
+  const notChecked = cannotCheck(s, config.map);
+  if (notChecked) return update(s, { app: { sha, passed: true, notChecked } });
 
-  const shots = screenshotDir(s.name);
-  const profile = join(featureDir(s.name), "browser");
-  rmSync(shots, { recursive: true, force: true });
+  rmSync(screenshotDir(s.name), { recursive: true, force: true });
   update(s, { phase: "app", appFailure: undefined });
   const app = await startApp(worktreeDir(s.name), join(featureDir(s.name), "app.log"), config.start);
   try {
@@ -65,32 +91,24 @@ export async function verify(s: State, review: Finding[]) {
         body: "The project's start command did not report the app ready.",
       });
       s.app = { sha, passed: false, notChecked: "the app did not start" };
-    } else {
-      update(s, { phase: "verify" });
-      const found = earlier(s, (f) => f.id.startsWith("V") && f.id !== NO_START);
-      const prompt = blocks(
-        asked(s, true),
-        `## Feature map\n\`${config.map}/\`, starting at \`${config.map}/README.md\`.`,
-        `## What to look at\n${visible.why}`,
-        "## The change\n`.lazyass/diff.patch` is the whole diff, to know what this change touches.",
-        found.length &&
-          `## Findings of earlier checks\n${found.map((f) => `${f.id} ${f.title}\n${f.body}`).join("\n\n")}`,
-      );
-      const mcp = browserMcp({ url: app.url, hosts: config.hosts, shots, profile });
-      const out = await produce(s, AGENTS.verifier, prompt, { mcp });
-      if ("notChecked" in out) skip(out.notChecked);
-      else {
-        const { findings, tried, broken, untested } = out;
-        review.push(...findings);
-        s.app = { sha, passed: !findings.length, report: { tried, broken, untested } };
-      }
-    }
+    } else review.push(...(await tryChange(s, sha, app.url, config, visible.why)));
   } finally {
     await app.stop();
-    removeProfile(profile);
+    removeProfile(profileOf(s));
     await discardNoise(s); // what the app wrote is never committed
   }
   update(s, { phase: "review" });
+}
+
+/** `app`: the last check, if it was of the code as it is now. */
+function whyNotChecked(s: State, app: State["app"]): string {
+  if (!s.config.verify) return "the project has no feature map";
+  if (s.recipe === "quick") return "quick changes are not checked";
+  if (s.recipe === "cleanup") return "cleanups are not checked, because behaviour must not change";
+  const visible = visibility(s);
+  if (visible && !visible.yes) return `the change can't be seen in the app: ${visible.why}`;
+  if (!s.app) return "the work stopped before it could be checked";
+  return app && "notChecked" in app ? app.notChecked : "the code changed after the last check";
 }
 
 /** For the pull request. Never the app's output, and no paths. */
@@ -101,19 +119,5 @@ export async function appSection(s: State): Promise<string> {
     const { report } = app;
     return `## Checked in the app\n### Tried\n${report.tried}\n\n### Already broken before this change\n${report.broken}\n\n### Not tested\n${report.untested}`;
   }
-  const visible = visibility(s);
-  const why = !s.config.verify
-    ? "the project has no feature map"
-    : s.recipe === "quick"
-      ? "quick changes are not checked"
-      : s.recipe === "cleanup"
-        ? "cleanups are not checked, because behaviour must not change"
-        : visible && !visible.yes
-          ? `the change can't be seen in the app: ${visible.why}`
-          : !s.app
-            ? "the work stopped before it could be checked"
-            : !app
-              ? "the code changed after the last check"
-              : app.notChecked;
-  return `## Not checked in the app\n${why}`;
+  return `## Not checked in the app\n${whyNotChecked(s, app)}`;
 }

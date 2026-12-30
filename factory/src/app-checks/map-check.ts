@@ -17,6 +17,8 @@ import { findBrowser } from "./chromium.ts";
 import { featureFiles, mapOf } from "./map.ts";
 import { browserMcp, removeProfile, startApp } from "./start-app.ts";
 
+type Wait = (until: number) => Promise<void>;
+
 /** The user's working copy holds what a worktree doesn't: every git-ignored file, `.env` and the like. None is read. */
 async function permissions(project: string, config: Config): Promise<Permissions> {
   // ponytail: one rule per ignored file or folder, on the command line. Very many would pass Windows' 32k limit.
@@ -32,31 +34,49 @@ async function permissions(project: string, config: Config): Promise<Permissions
   };
 }
 
-async function waitHere(until: number) {
-  // stdout is the report
-  console.error(
-    `Waiting for a Claude usage limit, until ${new Date(until).toLocaleString()}. It then continues by itself; Ctrl+C stops it.`,
-  );
-  while (Date.now() < until) await Bun.sleep(200); // by the clock: a laptop that slept carries on
+/** Asks the mapper about these files, and once more if its report is refused. Returns the report. */
+async function askMapper(
+  files: string[],
+  map: string,
+  job: Omit<Parameters<typeof callAgent>[1], "prompt">,
+  log: string,
+  wait: Wait,
+) {
+  const list = files.map((f) => `- \`${map}/${f}\``).join("\n");
+  const task = `## Feature map\n\`${map}/\`, starting at \`${map}/README.md\`.\n\n## Files to check\n${list}`;
+  for (let rejected: string | undefined; ;) {
+    const prompt = blocks(task, rejected && `## Your last report was rejected\n${rejected}`);
+    const r = await callAgent("mapper", { ...job, prompt }, (call) => logTo(log, call), wait);
+    if (!r.ok) throw new Error(`The mapper failed: ${tail(r.text, 1000)}`);
+    const out = parseMapReport(r.text);
+    if ("report" in out) return out.report;
+    if (rejected) throw new Error(`The mapper's report was rejected twice. ${out.error}\nIt said:\n${tail(r.text)}`);
+    rejected = out.error;
+  }
 }
 
-/** Starts the app in the project folder itself and has the mapper compare the map with it. Writes nothing there. */
-export async function mapCheck(folder: string, only: string[]) {
-  const project = realpathSync.native(folder); // "./**" rules don't match through a link or a short name
-  const { map, start, hosts, config } = mapOf(project);
-  const files = featureFiles(join(project, map));
+/** The files to check: those that were named, or all. */
+function chosen(dir: string, map: string, only: string[]): string[] {
+  const files = featureFiles(dir);
   const unknown = only.filter((f) => !files.includes(f));
   if (unknown.length)
     throw new Error(`Not a feature file in ${map}/: ${unknown.join(", ")}. There are: ${files.join(", ") || "none"}.`);
-  const checked = only.length ? [...new Set(only)] : files;
-  if (!checked.length) throw new Error(`${map}/ has no feature files yet. Make them with the factory-map skill.`);
+  if (!files.length) throw new Error(`${map}/ has no feature files yet. Make them with the factory-map skill.`);
+  return only.length ? [...new Set(only)] : files;
+}
+
+/**
+ * Starts the app in the project folder itself and has the mapper compare the map with it. Writes nothing there.
+ * `wait` is called for a usage limit. `shots`: the folder with the screenshots.
+ */
+export async function mapCheck(folder: string, only: string[], wait: Wait): Promise<{ report: string; shots: string }> {
+  const project = realpathSync.native(folder); // "./**" rules don't match through a link or a short name
+  const { map, start, hosts, config } = mapOf(project);
+  const files = chosen(join(project, map), map, only);
   findBrowser();
 
-  const dir = join(
-    home(),
-    "maps",
-    `${basename(project)}-${new Bun.CryptoHasher("sha1").update(project).digest("hex").slice(0, 8)}`,
-  );
+  const hash = new Bun.CryptoHasher("sha1").update(project).digest("hex").slice(0, 8);
+  const dir = join(home(), "maps", `${basename(project)}-${hash}`);
   mkdirSync(dir, { recursive: true });
   const held = lockFile(join(dir, "lock.db"), 0);
   if (!held) throw new Error(`A map check of ${project} is already running.`);
@@ -78,23 +98,8 @@ export async function mapCheck(folder: string, only: string[]) {
       if ("failure" in app)
         throw new Error(`The app did not start with "${start}". ${app.failure}\nThe whole log: ${appLog}`);
       const mcp = browserMcp({ url: app.url, hosts, shots, profile });
-      const task = `## Feature map\n\`${map}/\`, starting at \`${map}/README.md\`.\n\n## Files to check\n${checked.map((f) => `- \`${map}/${f}\``).join("\n")}`;
-      let rejected: string | undefined;
-      for (;;) {
-        const prompt = blocks(task, rejected && `## Your last report was rejected\n${rejected}`);
-        const r = await callAgent(
-          "mapper",
-          { prompt, cwd: project, permissions: allowed, mcp, min: config.level },
-          (call) => logTo(join(dir, "log.jsonl"), call),
-          waitHere,
-        );
-        if (!r.ok) throw new Error(`The mapper failed: ${tail(r.text, 1000)}`);
-        const out = parseMapReport(r.text);
-        if ("report" in out) return console.log(`${out.report}\n\nScreenshots: ${shots}`);
-        if (rejected)
-          throw new Error(`The mapper's report was rejected twice. ${out.error}\nIt said:\n${tail(r.text)}`);
-        rejected = out.error;
-      }
+      const job = { cwd: project, permissions: allowed, mcp, min: config.level };
+      return { report: await askMapper(files, map, job, join(dir, "log.jsonl"), wait), shots };
     } finally {
       await app.stop();
       removeProfile(profile);
