@@ -191,6 +191,21 @@ test("a merged pull request is shown with its time, and never asked about again"
   expect(three.picture.get("feat")?.pullRequest).toBe("merged");
 });
 
+test("GitHub is asked at once about a thread that ends while somebody looks, and only once", async () => {
+  const w = world({ scenario: { build: [{ gate: "g", write: { "feature.txt": "done" }, commit: true }] } });
+  pr(w, { state: "OPEN" });
+  await w.cli(["start", "--name", "feat", "add the feature"]);
+  await w.atGate("g");
+  const api = await serve(w);
+  const one = await api.listen();
+  await until(() => one.picture.get("feat")?.status === "running");
+  expect(asked(w)).toBe(0);
+  w.go("g");
+  await until(() => one.picture.get("feat")?.pullRequest === "open");
+  await Bun.sleep(2500);
+  expect(asked(w)).toBe(1);
+});
+
 test("GitHub is asked again after 5 minutes, and after a merge only for its time", async () => {
   const w = world();
   await w.feature();

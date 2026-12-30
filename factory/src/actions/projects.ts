@@ -109,7 +109,7 @@ export async function projects(): Promise<ProjectDetails[]> {
       try {
         const config = configOf(folder);
         const [problem, map] = await Promise.all([
-          cannotPublish(folder),
+          cannotPublish(folder, true),
           mapSize(folder, config).catch((failed: unknown) => ({ failed })),
         ]);
         return { ...project, config, problem, map };

@@ -50,7 +50,7 @@ async function writePullRequest(s: State, target: string) {
   if (!s.from && existsSync(file)) return file;
   const spec = checkSpec(s.spec ?? "", s.request);
   const sections = "sections" in spec ? spec.sections : {};
-  const log = ["log", "--reverse", "--no-merges", "--format=- %s", `${s.baseSha}..HEAD`];
+  const log = ["log", "--reverse", "--no-merges", "--format=- %s", `${s.baseSha}..HEAD`, "--"];
   const commitList = (await git(worktreeDir(s.name), log)).trim();
   // Findings from before a change of direction say nothing about the work as it is now.
   const current = s.reviews.length > (s.roundsFrom ?? 0);

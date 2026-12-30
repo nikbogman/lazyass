@@ -45,4 +45,6 @@ Run it in the background, show the reply word for word, then `lazyass status <na
 
 **Cancel**: `lazyass cancel <name>`.
 
+**Page**: `lazyass app` opens a page in the browser with all of this, where a feature is called a thread. It runs until it is stopped, so start it in the background, and only if the user asks for it.
+
 **Clean up**: `lazyass clean` removes the worktrees of all features whose pull request is merged. Don't cancel a finished feature to clean up.

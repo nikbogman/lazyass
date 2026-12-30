@@ -8,3 +8,9 @@ setup = ["bun install --cwd factory --frozen-lockfile", "bun install --cwd app -
 
 # The checks on GitHub are the last guard before a merge.
 offLimits = [".github/**"]
+
+# How lazyass tries changes in the running app.
+[verify]
+map = "docs/features"
+start = "bun app/scripts/verify.ts"
+hosts = []

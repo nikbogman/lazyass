@@ -90,6 +90,7 @@ async function review(s: State, o: Reviewing) {
     "--no-color",
     s.baseSha,
     `refs/heads/${branchOf(s.name)}`,
+    "--",
   ]);
   const patch = stateFile(s, "diff.patch");
   mkdirSync(dirname(patch), { recursive: true });

@@ -55,7 +55,7 @@ async function refusal(s: State): Promise<Why | { source: string }> {
   }
   const source = baseName({ from: s.from, base: main.base });
   await git(wt, ["fetch", "--quiet", "origin", `refs/heads/${branch}`]);
-  if ((await git(wt, ["rev-list", "--count", "HEAD..FETCH_HEAD"])).trim() !== "0")
+  if ((await git(wt, ["rev-list", "--count", "HEAD..FETCH_HEAD", "--"])).trim() !== "0")
     return plain(`${branch} on GitHub has commits that the local branch lacks.`);
   // With another base the pull request has to follow, even if nothing has to be merged.
   if (s.from && (main.base !== s.base || main.must)) return { source };

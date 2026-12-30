@@ -126,3 +126,17 @@ test("a project tells which screens can be checked, and how many of them changed
   rmSync(join(w.project, "docs"), { recursive: true });
   expect(await screens()).toBeUndefined();
 });
+
+test("a GitHub login that works is not asked about again in the next minute, and a repaired one shows at once", async () => {
+  const w = world();
+  const get = await serve(w);
+  const problem = async () => (JSON.parse(await get("/v1/projects")) as Projects).projects[0]!.problem;
+  write(w.scenario, { "gh-auth": "The token is invalid." });
+  expect(await problem()).toContain("gh can't use GitHub.");
+  rmSync(join(w.scenario, "gh-auth"));
+  expect(await problem()).toBeUndefined();
+  write(w.scenario, { "gh-auth": "The token is invalid." });
+  expect(await problem()).toBeUndefined();
+  // A start always asks.
+  expect((await w.cli(["start", "add the feature"])).err).toContain("gh can't use GitHub");
+});

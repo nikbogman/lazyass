@@ -8,6 +8,17 @@ setDefaultTimeout(120_000);
 afterAll(cleanup);
 
 describe.concurrent("quick", () => {
+  test("a file named like a commit doesn't confuse git", async () => {
+    const w = world({
+      scenario: { build: [{ write: { "feature.txt": "done", HEAD: "x", "HEAD..FETCH_HEAD": "x" }, commit: true }] },
+    });
+    expect(await w.feature()).toStartWith("[feat] done: https://github.example/pr/1");
+    expect(w.files(w.origin, "lazyass/feat")).toContain("HEAD");
+    const headRefOid = sh(w.origin, "git", "rev-parse", "lazyass/feat");
+    write(w.scenario, { "pr.json": JSON.stringify({ state: "OPEN", headRefOid }) });
+    expect((await w.cli(["update", "feat"])).out).toContain("has not moved");
+  });
+
   test("request to pull request, main checkout untouched", async () => {
     const w = world({
       config: { ...CONFIG, setup: ["bun setup.ts"], copy: [".env", "local", "players.json"] },

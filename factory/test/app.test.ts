@@ -10,7 +10,9 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -53,18 +55,20 @@ function copyOf(w: World, o: { packages: boolean }): string {
   return realpathSync.native(clone); // as the command prints it: the temp folder can be a short name or a link
 }
 
-/** What `BROWSER` is set to: it writes down the link it is given. */
+/** What `BROWSER` is set to: it writes down the link it is given, or the one in the file it is given. */
 function linkCatcher(w: World) {
   const file = join(w.root, "link");
   const windows = process.platform === "win32";
   const path = join(w.root, windows ? "open.cmd" : "open.sh");
   write(
     w.root,
-    windows ? { "open.cmd": `@echo %*> "${file}"\r\n` } : { "open.sh": `#!/bin/sh\necho "$1" > "${file}"\n` },
+    windows
+      ? { "open.cmd": `@echo %*> "${file}"\r\n` }
+      : { "open.sh": `#!/bin/sh\necho "$1" > "${file}.arg"; cat "$1" > "${file}"\n` },
   );
   chmodSync(path, 0o755);
   const link = () =>
-    existsSync(file) ? /http:[^\s"]*key=[0-9a-f]{64}/.exec(readFileSync(file, "utf8"))?.[0] : undefined;
+    existsSync(file) ? /http:[^\s"]*ticket=[0-9a-f]{64}/.exec(readFileSync(file, "utf8"))?.[0] : undefined;
   return { path, link, forget: () => rmSync(file, { force: true }) };
 }
 
@@ -85,8 +89,18 @@ async function app(w: World, clone: string, port = 0) {
     await p.exited;
   };
   running.push({ stop });
-  const link = new URL(await until(catcher.link));
-  return { link, port: Number(link.port), out: () => readFileSync(join(w.root, "app.out"), "utf8"), stop, catcher };
+  const opened = await until(catcher.link);
+  // The link works once. A test with several browsers lets each of them in with the key.
+  const link = new URL(`/?key=${readFileSync(join(w.home, "key"), "utf8")}`, opened);
+  return {
+    link,
+    opened,
+    port: Number(link.port),
+    pid: p.pid,
+    out: () => readFileSync(join(w.root, "app.out"), "utf8"),
+    stop,
+    catcher,
+  };
 }
 
 /** The Verifier's browser on the page. It reaches nothing but 127.0.0.1, and tells of every request that failed. */
@@ -248,7 +262,7 @@ async function tabs(w: World, port: number) {
       text,
       wait,
       go: async (path: string) => {
-        await send("Page.navigate", { url: `http://127.0.0.1:${port}${path}` });
+        await send("Page.navigate", { url: new URL(path, `http://127.0.0.1:${port}`).href });
         await until(() => run(`document.readyState === "complete" && location.href !== "about:blank"`));
         await loaded();
       },
@@ -427,8 +441,9 @@ describe.skipIf(!installed)("the page", () => {
     expect(await page.wait("Not sent")).toContain("No, keep them");
     await page.type(/textbox "Type your answer"/, "And one more thing");
 
-    await app(w, clone, first.port);
-    await page.wait("No connection.", "phone", { gone: true });
+    const second = await app(w, clone, first.port);
+    await page.wait("this browser is not logged in anymore");
+    await page.open(pathOf(second.link));
     // A reload loses neither the message nor what is still in the field.
     const reloaded = await page.open("/threads/feat");
     expect(reloaded).toContain("And one more thing");
@@ -442,6 +457,29 @@ describe.skipIf(!installed)("the page", () => {
     expect((await page.open("/threads/feat")).split("No, keep them")).toHaveLength(2);
     await page.wait("Building");
     expect(w.state().messages.map((m: any) => m.words)).toEqual(["No, keep them"]);
+  });
+
+  test("an open tab goes on, with what was typed, once the browser is let in again after a new start", async () => {
+    const w = world({ scenario: { dispatch: ["question"] } });
+    await w.feature();
+    const clone = copyOf(w, { packages: true });
+    const first = await app(w, clone);
+    const open = await tabs(w, first.port);
+    const tab = await open(pathOf(first.link));
+    await tab.go("/threads/feat");
+    await tab.type(ANSWER, "No, keep them");
+    await first.stop();
+    await tab.wait("No connection.");
+    const second = await app(w, clone, first.port);
+    await tab.wait("Run lazyass app in a terminal");
+    // What the system's browser is really given.
+    const other = await open(
+      process.platform === "win32" ? second.opened : `file://${readFileSync(join(w.root, "link.arg"), "utf8")}`,
+    );
+    expect(await other.run("location.search")).toBe("");
+    await tab.wait("Has a question"); // in front again, where it has live updates
+    await until(async () => !(await tab.text()).includes("lazyass app"), 30_000);
+    expect(await tab.value(ANSWER)).toBe("No, keep them");
   });
 
   test("starts one thread when the first answer was lost, and says why one can't be started", async () => {
@@ -886,7 +924,7 @@ describe.skipIf(!installed)("the page", () => {
     expect(await page.press("Escape")).toMatch(/link "Project: project.*focused/);
     await page.click(/link "Project: project/);
     expect(await page.click(/link "pantry/)).toMatch(/path: \/projects\/[0-9a-f]{16}\n/);
-    expect(await page.wait("No threads yet")).toContain("1 need you in other projects");
+    expect(await page.wait("No threads yet")).toContain("1 needs you in other projects");
     expect(await page.problems()).toBe("None.");
   });
 
@@ -908,7 +946,7 @@ describe.skipIf(!installed)("the page", () => {
     expect(await page.wait('link "feat')).not.toContain("in other projects");
 
     save("shopping-list", { project: other });
-    const list = await page.wait("1 need you in other projects");
+    const list = await page.wait("1 needs you in other projects");
     expect(list).toContain('link "Project: project"');
     expect(list).toContain('link "feat');
 
@@ -918,7 +956,7 @@ describe.skipIf(!installed)("the page", () => {
     await page.open("/threads/gone", desktop);
     expect(await page.wait("No such thread", "desktop")).toContain('link "shopping-list');
     save("feat", { status: "cancelled" });
-    expect(await page.wait("need you in other projects", "desktop", { gone: true })).toContain('link "shopping-list');
+    expect(await page.wait("needs you in other projects", "desktop", { gone: true })).toContain('link "shopping-list');
   });
 
   test("shows what agents and users wrote as text, with links for https only", async () => {
@@ -1144,7 +1182,7 @@ describe.skipIf(!installed)("the page", () => {
     await page.click(/link "Project: project/);
     await page.click(/link "Connect a project"/);
     const how = await page.wait("connect this project to the factory");
-    expect(how).toContain("if its folder is next to the folder of the factory");
+    expect(how).toContain("if its folder is next to the folder that the factory was cloned into");
     expect(how).toContain("give the factory your first request. Then it is in your list too.");
     const other = join(w.root, "pantry");
     write(other, { "lazyass.toml": 'check = ["true"]\n' });
@@ -1168,7 +1206,9 @@ describe.skipIf(!installed)("the page", () => {
 
     await first.stop();
     expect(await page.wait("No connection.")).toContain('button "Try again"');
-    await app(w, clone, first.port);
+    const second = await app(w, clone, first.port);
+    await page.wait("this browser is not logged in anymore");
+    await page.open(pathOf(second.link));
     await page.wait("No connection.", "phone", { gone: true });
     expect(await page.open("/nowhere")).toContain('heading "Nothing here"');
   });
@@ -1190,6 +1230,60 @@ test("without its packages the page says how to install them, and every other co
     expect([args, (await w.cli(args, { clone })).code]).toEqual([args, 0]);
 });
 
+test("the link that opens the page works once, and a used or old one says how to get another", async () => {
+  const w = world();
+  const { link, opened, port, out } = await app(w, copyOf(w, { packages: true }));
+  const key = link.searchParams.get("key")!;
+  // Other users of the computer can read the arguments that the browser was opened with.
+  expect(opened + out()).not.toContain(key);
+  const ticket = new URL(opened).searchParams.get("ticket")!;
+  const files = () => readdirSync(join(w.home, "tickets")).sort();
+  const hash = new Bun.CryptoHasher("sha256").update(ticket).digest("hex");
+  const kept = `${port}-${hash}`;
+  // The browser gets a file that only this user can read, and the terminal another link.
+  let printed: string | undefined;
+  if (process.platform !== "win32") {
+    const page = join(w.home, "tickets", `${kept}.html`);
+    expect(readFileSync(join(w.root, "link.arg"), "utf8").trim()).toBe(page);
+    expect([page, join(w.home, "tickets")].map((f) => statSync(f).mode & 0o777)).toEqual([0o600, 0o700]);
+    printed = await until(() => /http:\S+ticket=[0-9a-f]{64}/.exec(out())?.[0]);
+    expect(printed).not.toBe(opened);
+    expect(files()).toHaveLength(3);
+    expect(files().join()).not.toContain(ticket);
+  }
+
+  // Only the first address takes it, and only one of two at the same time.
+  expect((await fetch(`http://127.0.0.1:${port}/v1/info?ticket=${ticket}`)).status).toBe(401);
+  const both = await Promise.all([1, 2].map(() => fetch(opened, { redirect: "manual" })));
+  expect(both.map((r) => r.status).sort()).toEqual([200, 401]);
+  const first = both.find((r) => r.status === 200)!;
+  expect(first.headers.get("refresh")).toBe("0; url=/");
+  const cookie = first.headers.get("set-cookie")!.split(";")[0]!;
+  expect((await fetch(new URL("/v1/info", opened), { headers: { cookie } })).status).toBe(200);
+  if (printed) expect((await fetch(printed)).status).toBe(200);
+  expect(files()).toEqual([]);
+  expect(await (await fetch(opened)).text()).toContain("Open the page with: lazyass app");
+
+  // One that nobody used is of no use later.
+  const file = join(w.home, "tickets", kept);
+  writeFileSync(file, "");
+  const old = new Date(Date.now() - 11 * 60_000);
+  utimesSync(file, old, old);
+  expect((await fetch(opened, { redirect: "manual" })).status).toBe(401);
+  expect(existsSync(file)).toBe(false);
+  for (const wrong of ["", "x", "../key", "0".repeat(64)])
+    expect((await fetch(new URL(`/?ticket=${wrong}`, opened), { redirect: "manual" })).status).toBe(401);
+});
+
+test.skipIf(process.platform === "win32")("a stopped page leaves nothing that lets a browser in", async () => {
+  const w = world();
+  const { pid } = await app(w, copyOf(w, { packages: true }));
+  const left = () => readdirSync(join(w.home, "tickets")).length;
+  await until(() => left() === 3);
+  process.kill(pid, "SIGINT");
+  await until(() => left() === 0);
+});
+
 test("a second start opens the page that is there, and never gives the key to another program", async () => {
   const w = world();
   const clone = copyOf(w, { packages: true });
@@ -1203,10 +1297,17 @@ test("a second start opens the page that is there, and never gives the key to an
   const start = (port: number, env: Record<string, string> = {}) =>
     w.cli(["app", "--port", String(port)], { clone, env: { BROWSER: first.catcher.path, ...env } });
   const again = await start(first.port);
-  expect(again).toEqual({ code: 0, out: `It already runs at http://127.0.0.1:${first.port}`, err: "" });
-  expect(first.catcher.link()).toBe(first.link.href);
+  expect(again).toMatchObject({ code: 0, err: "" });
+  const [said, ...printed] = again.out.split("\n");
+  expect(said).toBe(`It already runs at http://127.0.0.1:${first.port}`);
+  // Windows hides the arguments of a program from other users, so there the browser gets the link itself.
+  expect(printed.join()).toMatch(process.platform === "win32" ? /^$/ : /open this link yourself.*\?ticket=/);
+  const second = first.catcher.link()!;
+  expect(second).not.toBe(first.opened);
+  for (const link of [first.opened, second]) expect((await fetch(link)).status).toBe(200);
   const noBrowser = await start(first.port, { BROWSER: join(w.root, "none") });
-  expect(noBrowser.out).toEndWith(`No browser could be opened. Open this link yourself:\n${first.link.href}`);
+  const how = "No browser could be opened. Open this link yourself. It works once, within 10 minutes:\n";
+  expect(noBrowser.out).toContain(`${how}http://127.0.0.1:${first.port}/?ticket=`);
 
   await first.stop();
   first.catcher.forget();

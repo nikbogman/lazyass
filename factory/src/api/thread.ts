@@ -9,7 +9,7 @@ import type { Details } from "../actions/status.ts";
 import { checkSpec } from "../agents/parse.ts";
 import { listFindings } from "../agents/prompt.ts";
 import { lastReview } from "../recipes/feature.ts";
-import { featureDir, hasCode, screenshotDir, type State, step, worktreeDir } from "../state.ts";
+import { featureDir, hasCode, load, screenshotDir, type State, step, worktreeDir } from "../state.ts";
 import { pullRequestOf } from "./pull-requests.ts";
 import { knownReason, reasonOf } from "./reason.ts";
 import type { Thread } from "./types.ts";
@@ -77,7 +77,9 @@ export function screenshotsOf(name: string): string[] {
   }
 }
 
-export function threadOf({ state: s, overlaps, pending, runs }: Details, project: Project): Thread {
+export function threadOf({ state, overlaps, pending, runs }: Details, project: Project): Thread {
+  // Its run may have ended well since this was read. What a run that is gone has saved is final.
+  const s = isStopped(state) ? (load(state.name) ?? state) : state;
   const stopped = isStopped(s);
   const limitUntil = s.status === "running" && !stopped ? s.limitUntil : undefined;
   const spec = s.spec ? checkSpec(s.spec, s.request) : undefined;

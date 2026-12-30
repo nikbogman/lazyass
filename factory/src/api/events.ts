@@ -32,6 +32,8 @@ export function liveUpdates(onLook: () => void) {
   let isLooping = false;
   let isAsking = false;
   let askedAt = -Infinity;
+  /** The addresses of pull requests. */
+  const askedAbout = new Set<string>();
   // Starting git is slow on Windows, so a look without a change starts none.
   let names: { found: Awaited<ReturnType<typeof projectNames>>; at: number } | undefined;
   let shared: { found: Awaited<ReturnType<typeof overlaps>>; at: number; states: State[] } | undefined;
@@ -88,21 +90,29 @@ export function liveUpdates(onLook: () => void) {
     damagedBefore = damaged;
   }
 
-  /** Asks about each pull request that can still change. The answers are saved, so the next look finds them. */
+  /**
+   * Asks about each pull request that can still change, and at once about one that is new. The answers are saved, so the
+   * next look finds them.
+   */
   async function ask() {
-    if (!known || isAsking || performance.now() - askedAt < ASK_MS) return;
+    if (!known || isAsking) return;
+    const isTime = performance.now() - askedAt >= ASK_MS;
+    const due = [...known.values()].filter(
+      ({ status, prUrl, mergedAt }) =>
+        (status === "done" || status === "stuck") && prUrl && !mergedAt && (isTime || !askedAbout.has(prUrl)),
+    );
+    if (isTime) askedAt = performance.now();
+    if (!due.length) return;
     isAsking = true;
-    askedAt = performance.now();
-    const due = [...known.values()]
-      .filter((t) => (t.status === "done" || t.status === "stuck") && t.prUrl && !t.mergedAt)
-      .values();
+    for (const { prUrl } of due) askedAbout.add(prUrl!);
+    const queue = due.values();
     const askInTurn = async () => {
-      for (const { name } of due) {
+      for (const { name } of queue) {
         if (!listeners.size) return;
         await askGitHub(name).catch((e: unknown) => tell(`[${name}] Its pull request`, e));
       }
     };
-    await Promise.all([askInTurn(), askInTurn(), askInTurn(), askInTurn()]); // each takes the next one from `due`
+    await Promise.all([askInTurn(), askInTurn(), askInTurn(), askInTurn()]); // each takes the next one from `queue`
     isAsking = false;
   }
 

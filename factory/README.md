@@ -85,6 +85,7 @@ lazyass update sort-by-rating                          # merge a moved main into
 lazyass clean                                          # remove the worktrees of merged features
 lazyass map                                            # how far the feature map is behind the code
 lazyass map check home.md                              # compare the map with the running app
+lazyass app                                            # the same in a page in your browser
 ```
 
 A message is read between two steps. If lazyass has a question, the status is `waiting for an answer` and `steer` answers it. At a Claude usage limit it waits and continues by itself.
@@ -114,6 +115,26 @@ Nothing watches `main` after a feature is finished. If its pull request is still
 A finished feature keeps its worktree until you run `lazyass clean`. It asks `gh` which pull requests are merged, and removes those features' worktrees and local branches. Their status and log stay. It leaves a feature alone, and says why, if it has commits or files that are not in the merged pull request, or a copied file (such as `.env`) that differs from the project's own. Other git-ignored files, such as `node_modules` or notes you put there, are removed without a warning.
 
 State lives in `~/.lazyass` (`LAZYASS_HOME`): worktrees, status and a log per feature.
+
+## The page
+
+`lazyass app` opens a page in your browser where you start, follow, answer, pause and cancel work. It calls a feature a **thread**. The command and the skills keep working beside it, on the same work.
+
+It needs packages of its own, once:
+
+```sh
+bun install --cwd path/to/lazyass/app
+lazyass app              # Ctrl+C stops the page. Threads go on without it
+lazyass app --port 8701  # if another program uses 8700
+```
+
+- It shows the projects that have a `lazyass.toml` and whose folder is next to that of lazyass, and those of features you started anywhere else.
+- Only this computer can open it, and only a browser that was let in. `lazyass app` does that with a link that works once, within 10 minutes. On Linux and macOS it also prints such a link, for when no page opens: some browsers can't read the file that leads to it, in `~/.lazyass/tickets`.
+- A browser is let in until the page stops. After a new start, or for another browser, run `lazyass app` again: a page that already runs is opened, not started twice. Tabs that are still open then go on, with what you typed in them.
+- Programs use the API with the key in `~/.lazyass/key`, which only you can read. To change the key, stop the page, delete that file and start it again.
+- After `git pull`, run the install command again and restart the page.
+
+A change to finished or stuck work is a new request, as with the command.
 
 ## Checking in the app
 

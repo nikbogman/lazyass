@@ -171,6 +171,12 @@ body {
   color: var(--ink);
 }
 
+@media (min-width: 901px) {
+  .stack > .top > .under {
+    margin-top: var(--space-1);
+  }
+}
+
 @media (max-width: 900px) {
   .wide-only {
     display: none;
