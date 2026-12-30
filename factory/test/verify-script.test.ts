@@ -61,6 +61,20 @@ test("without the packages it says how to install them, and makes nothing", asyn
   expect(readdirSync(app)).toEqual(["scripts"]);
 });
 
+test("after an incomplete install it says what is missing, and what to do", async () => {
+  const w = world();
+  const clone = join(w.root, "lazyass");
+  for (const part of ["factory", "app", ".github"])
+    cpSync(join(REPO, part), join(clone, part), { recursive: true, filter: (path) => !path.includes("node_modules") });
+  const react = join("app", "node_modules", "react");
+  cpSync(join(REPO, react), join(clone, react), { recursive: true });
+  const { code, out, err } = await script(clone, []);
+  expect([code, out]).toEqual([1, ""]);
+  expect(err).toContain('Could not resolve: "react-dom/client"');
+  expect(err).toEndWith(`Install its packages again: bun install --cwd "${join(realpathSync.native(clone), "app")}"`);
+  expect(err).not.toContain("Invalid URL");
+});
+
 test("its server never runs on the user's own threads or with a real agent", async () => {
   const w = world();
   const user = join(w.root, "user");
