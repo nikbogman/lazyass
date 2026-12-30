@@ -58,6 +58,31 @@ describe("the answers of a question", () => {
   });
 
   test.each([
+    ["**Turn them all into stars** (recommended)"],
+    ["**Turn them all into stars (recommended)**"],
+    ["**Turn them all into stars** **(recommended)**"],
+    ["*Turn them all into stars* *(Recommended)*"],
+  ])("lose the marks around them: %s", (first) => {
+    const bold = STARS.replace("Turn them all into stars (recommended)", first);
+    expect(parseQuestion(bold.replace("Only convert while sorting", "**Only convert while sorting**"))).toMatchObject({
+      options: OPTIONS,
+    });
+  });
+
+  test("may lead to something that starts with a number", () => {
+    const text = STARS.replace("Changes nothing saved.", "3.5 stars stay\n   so.");
+    expect(parseQuestion(text).options[1]?.effect).toBe("3.5 stars stay so.");
+  });
+
+  test.each([
+    ["an indented answer", STARS.replace("3. Leave", " 3. Leave")],
+    ["an indented answer in bold", STARS.replace("3. Leave", "   **3) Leave")],
+    ["a list in what an answer leads to", STARS.replace("Changes nothing saved.", "Either:\n   1. one\n   2. two")],
+    ["an indented recommendation after the answers", `${STARS}\n\n   Recommended: Leave old films out`],
+    ["the same in bold", `${STARS}\n   **Recommended:** the second`],
+    ["the second recommended with a full stop", STARS.replace("sorting", "sorting (recommended).")],
+    ["the second recommended with a dash", STARS.replace("sorting", "sorting - recommended")],
+    ["marks inside an answer", STARS.replace("Only convert", "**Only** convert")],
     ["an old one", "Delete the old scores too? Recommended: no"],
     ["empty", ""],
     ["no question", STARS.slice(STARS.indexOf("1. "))],
@@ -181,6 +206,16 @@ test("a change may bring a new title, and a bad one leaves the old", async () =>
     titles.push((await thread()).title);
   }
   expect(titles).toEqual(["Old", "New", "New"]);
+});
+
+test("a question can't steer the terminal", async () => {
+  const w = world({
+    scenario: { dispatch: ["question"], question: `\u001b[2J${STARS}\u0007\u009b1m\r\n   and\tmore` },
+  });
+  const shown = await w.feature();
+  expect(shown).toContain(`[2J${STARS} `);
+  expect(shown).toContain("\n   and more\n");
+  for (const out of [shown, await status(w)]) expect(out).not.toMatch(/[^\P{Cc}\n]/u);
 });
 
 test("the name stands in until there is a title, and for good without a usable one", async () => {

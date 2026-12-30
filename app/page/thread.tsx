@@ -412,7 +412,9 @@ function useWriting(thread: Thread) {
 
   /** One that was too long goes back into the field, to be made shorter, and so does one that was refused. */
   const takeBack = (message: Outgoing) => {
-    setDraft({ id: message.id, text: message.text });
+    const { id, text, choice, question } = message;
+    // An answer that was tapped is tapped again, with its note.
+    setDraft(choice === undefined ? { id, text } : { id, text: text.slice(choice.length + 1), choice, question });
     setProblem(message.progress.state === "failed" ? message.progress.why : undefined);
     remove([message]);
   };
@@ -464,7 +466,8 @@ function useWriting(thread: Thread) {
   };
   const sendNow = () => {
     setProblem(undefined);
-    send(thread.name, { id: draft.id, text: words });
+    const { id, choice, question } = draft;
+    send(thread.name, { id, text: words, choice, question });
     clear();
   };
   return {

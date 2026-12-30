@@ -52,7 +52,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 - The Planner can send the spec back once, if it doesn't match the user's words or the code.
 - The Reviewer also sees the user's words, so a tidy spec for the wrong thing is caught.
 - Work starts without approval, with its assumptions in the spec and the pull request. The Dispatcher asks first only when a wrong guess would be costly (deleting data, changing a schema, spending money, touching secrets, two really different meanings), or when the request needs a change to something off limits. Each question has a recommended answer.
-- **A question offers 2 to 4 answers,** the recommended one first, each with what it leads to and maybe an example. It is saved as plain text, which `status` prints as it is, and the API reads the answers from that text. If they can't be read, or the answer can't be picked, the question is only text. The user picks one, adds a note, or answers in their own words: the Dispatcher gets those words as any message.
+- **A question offers 2 to 4 answers,** the recommended one first, each with what it leads to and maybe an example. It is saved as plain text, which `status` prints without control characters, and the API reads the answers from that text. If they can't be read, or the answer can't be picked, the question is only text. The user picks one, adds a note, or answers in their own words: the Dispatcher gets those words as any message.
 - Waiting for an answer ends the run. The answer starts it again, or [queues](#commands) it, so nothing sits open.
 
 ## The loop

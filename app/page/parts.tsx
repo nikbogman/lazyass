@@ -66,7 +66,8 @@ function Row(props: { thread: Thread; label?: string; isOpen: boolean; inSidebar
       </span>
       <span className="txt">
         <span className="name" title={inSidebar ? label : undefined}>
-          {label}
+          {thread.title}
+          {label === thread.title ? null : <span className="own"> ({thread.name})</span>}
         </span>
         <span className="state">
           <Icon name={ICONS[kind]} size={16} />

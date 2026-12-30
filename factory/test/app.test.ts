@@ -1020,6 +1020,32 @@ describe.skipIf(!installed)("the page", () => {
     expect(wordsOf(w, "feat")).toEqual(["how many?", "Turn them all into stars"]);
   });
 
+  test("takes back an answer with a note that was refused, as both", async () => {
+    const w = world({ scenario: { ...asking, reply: ["change"] } });
+    await w.feature();
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    let isLong = true;
+    const refusing = between(port, (pass, body) => pass(isLong ? { body: body + " ".repeat(1_100_000) } : {}));
+    const page = browse(w, refusing);
+    await page.open(pathOf(link));
+    await page.open("/threads/feat");
+    await page.click(/button "Turn them all into stars/);
+    await page.type(/textbox "Add a note, if you like"/, "but keep the halves");
+    await page.click(/button "Send answer"/);
+    await page.wait("Not sent: it is too long.");
+    const both =
+      /button "Turn them all into stars.*pressed=true[^]*textbox "Add a note, if you like".*value="but keep the halves"/;
+    expect(await page.click(/button "Bring it back"/)).toMatch(both);
+    // By itself too, when the screen opens again.
+    await page.click(/button "Send answer"/);
+    await page.wait('button "Bring it back"');
+    expect(await page.open("/threads/feat")).toMatch(both);
+    isLong = false;
+    await page.click(/button "Send answer"/);
+    await page.wait("Will do: the new way");
+    expect(wordsOf(w, "feat")).toEqual(["Turn them all into stars\nbut keep the halves"]);
+  });
+
   test("shows a question whose answers can't be read as text, and takes a typed answer", async () => {
     const w = world({ scenario: { ...asking, question: STARS.replace(" (recommended)", "") } });
     await w.feature();

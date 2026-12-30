@@ -9,7 +9,7 @@ Shows every thread of a project, and first those that need the user.
 ## What it does
 - The threads are in groups: "Your turn", "In progress", "On hold" and "Finished", each with its number of threads. A group without threads isn't there.
 - Each thread shows its title and its state in words, with an icon and the agent that has it now or had it last.
-- A thread shows its name until the Dispatcher has given it a title, and also if it never gets a usable one. If two threads of the project have the same title, both have their name behind it, such as "Shopping list (shopping-list-2)".
+- A thread shows its name until the Dispatcher has given it a title, and also if it never gets a usable one. If two threads of the project have the same title, both have their name behind it, such as "Shopping list (shopping-list-2)". In the sidebar the name is on a line of its own, and only a long title is cut.
 - "Your turn" has threads with a question, stuck or stopped ones, and those that are ready to merge, in that order. Only these have a colour: violet, red and green.
 - "In progress" has running threads. One at a usage limit says when it goes on, such as "Goes on at 15:40", with the date if that is another day.
 - "On hold" has threads that are paused or wait their turn.

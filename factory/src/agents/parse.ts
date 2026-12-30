@@ -110,14 +110,23 @@ export function parseReply(reply: string, request: string, forced?: Recipe): Inv
 
 type Choice = { label: string; effect: string; example?: string };
 
+const withoutStars = (text: string) => text.replace(/^(\*{1,3})([^*]+)\1$/, "$2").trim();
+
+/** A line that is no part of what an answer leads to: the next answer, a list, or what is recommended after all. */
+const STARTS_ANEW = /^[\s*_(]*(\d+[.)](?!\d)|recommend\w*[\s*_]*:)/i;
+
 /** One answer of a question: "2. <answer>", then indented lines with what it leads to and maybe an example. */
 function parseChoice(item: string, i: number): Choice | undefined {
   const [head = "", ...rest] = item.split("\n").filter((line) => line.trim());
   if (head.length > 200) return; // the pattern takes very long on a line of a million spaces
-  const [, number, label = "", mark] = /^(\d+)[.)]\s+(.*?)(\s+\(recommended\))?\s*$/i.exec(head) ?? [];
+  const [, number, words = ""] = /^(\d+)[.)]\s+(.*)$/.exec(head) ?? [];
+  const [, marked, mark] = /^(.*\S)\s+(\*{0,3}\(recommended\)\*{0,3})$/i.exec(withoutStars(words.trim())) ?? [];
+  const label = withoutStars(marked ?? words.trim());
   // The first is the recommended one, and says so: else the page could recommend another one than the text does.
   if (Number(number) !== i + 1 || !!mark !== (i === 0) || !isLine(label, 100)) return;
-  if (rest.some((line) => !/^\s/.test(line))) return;
+  // The answer is sent as it is. One that is called recommended in another way may contradict the first.
+  if (/\*|recommended/i.test(label)) return;
+  if (rest.some((line) => !/^\s/.test(line) || STARTS_ANEW.test(line))) return;
   const [effect = "", example, ...more] = rest
     .map((line) => line.trim())
     .join(" ")

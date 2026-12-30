@@ -65,6 +65,12 @@ body {
   background: var(--message);
 }
 
+/* which of two threads with the same title it is: only the title is cut */
+.side .row .own {
+  display: block;
+  white-space: normal;
+}
+
 /* all projects: a menu under the name on a wide screen, a sheet from below on a narrow one */
 .la .sheet {
   position: fixed;
@@ -158,14 +164,11 @@ body {
 .la .picker {
   position: relative;
 }
+.picker > .strong {
+  flex: none;
+}
 .picker .val {
   min-width: 0;
-}
-.picker .val .name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .la .picker select {
   position: absolute;
