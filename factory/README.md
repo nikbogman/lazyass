@@ -148,7 +148,7 @@ Agents get an allowlist, and nothing is pushed if a commit touches off-limits, g
 
 Copied files are never committed. In `copy` and `offLimits`, a pattern without `/` matches at any depth.
 
-The request, your later messages, chat context and feature state stay on your machine. Only code commits are pushed. The pull request text quotes the spec's goal and assumptions, the task titles, the cause of a bug or what a cleanup listed, the review findings, the Builders' notes and what the Verifier tried. With `--from`, it also names the feature it builds on.
+The request, your later messages, chat context and feature state stay on your machine. Only code commits are pushed. The pull request has the title of the work, and its text quotes the spec's goal and assumptions, the task titles, the cause of a bug or what a cleanup listed, the review findings, the Builders' notes and what the Verifier tried. With `--from`, it also names the feature it builds on.
 
 ## Working on the code
 

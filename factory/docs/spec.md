@@ -47,7 +47,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 ## The spec of a feature
 
 - Sections: the user's exact words, recipe, title, goal, out of scope, assumptions, and "done when" points that can be checked.
-- **The title** is a short line in the language of the request, for people. The [page](../README.md#the-page) shows it; the command, the branch and the API's addresses use the name. A change of direction may change it. If it is missing, longer than 80 characters or not one plain line, the last good one stays, or else the name stands in. That is never a reason to refuse the spec. It stays on the machine.
+- **The title** is a short line in the language of the request, for people. The [page](../README.md#the-page) shows it, and it is the title of the pull request; the command, the branch and the API's addresses use the name. A change of direction may change it. If it is missing, longer than 80 characters or not one plain line, the last good one stays, or else the name stands in. That is never a reason to refuse the spec. Without one, a pull request gets its goal as the title.
 - An agent's file that is incomplete or in the wrong form is sent back once. The second time the feature is stuck. The Verifier is the exception: the change then counts as not checked.
 - The Planner can send the spec back once, if it doesn't match the user's words or the code.
 - The Reviewer also sees the user's words, so a tidy spec for the wrong thing is caught.
