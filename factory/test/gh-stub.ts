@@ -36,8 +36,8 @@ if (noDrafts && (args.includes("--draft") || args.includes("--undo"))) {
   process.exit(1);
 }
 // Asking about a pull request, not making one.
-const query = ["isDraft", "state,headRefOid", "state,body", "baseRefName,mergeCommit", "mergedAt"].some((fields) =>
-  args.includes(fields),
+const query = ["isDraft", "state,headRefOid", "state,body,headRefOid", "baseRefName,mergeCommit", "mergedAt"].some(
+  (fields) => args.includes(fields),
 );
 // No pull request can be made, and the branch has none. Asking about another one still works.
 const making = (args[1] === "create" || args[1] === "view") && !query;
@@ -79,15 +79,15 @@ if (args.includes("isDraft")) {
   console.log(JSON.stringify({ isDraft: !noDrafts }));
   process.exit(0);
 }
-if (args.includes("state,body") && existsSync(join(dir, "gh-no-json"))) {
+if (args.includes("state,body,headRefOid") && existsSync(join(dir, "gh-no-json"))) {
   console.log("hello");
   process.exit(0);
 }
-if (args.includes("state,body")) {
+if (args.includes("state,body,headRefOid")) {
   const calls = readFileSync(join(dir, "gh.jsonl"), "utf8").trim().split("\n");
   const { body } = calls.map((l) => JSON.parse(l)).findLast((c) => c.body !== undefined);
-  const { state } = existsSync(pr) ? JSON.parse(readFileSync(pr, "utf8")) : { state: "OPEN" };
-  console.log(JSON.stringify({ state, body }));
+  const { state, headRefOid } = existsSync(pr) ? JSON.parse(readFileSync(pr, "utf8")) : { state: "OPEN" };
+  console.log(JSON.stringify({ state, body, headRefOid }));
   process.exit(0);
 }
 // One that was made here is open, unless the test says more.

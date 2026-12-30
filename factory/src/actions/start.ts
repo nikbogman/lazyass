@@ -12,7 +12,7 @@ import { places, takePlace } from "../run/queue.ts";
 import type { Recipe, State } from "../state.ts";
 import { configOf } from "./config.ts";
 import { githubLogin } from "./connections.ts";
-import { ActionError, checkName, launch, refuse, relaunch, revive, SENT_OTHER, startedWith } from "./shared.ts";
+import { ActionError, checkName, isName, launch, refuse, relaunch, revive, SENT_OTHER, startedWith } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";
 
 /** The project a folder belongs to. */
@@ -36,8 +36,10 @@ function nameFor(request: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .slice(0, 40)
     .replace(/^-+|-+$/g, "");
-  // Without Latin letters or digits: the local date and time, which Swedish writes as 2026-01-31 15:42:10.
-  return words || `request-${new Date().toLocaleString("sv").replace(/[-:]/g, "").replace(" ", "-")}`;
+  if (/[a-z]/.test(words) && isName(words)) return words;
+  // Without Latin letters, or a name that Windows keeps for itself: the local date and time, which Swedish writes as
+  // 2026-01-31 15:42:10.
+  return `request-${new Date().toLocaleString("sv").replace(/[-:]/g, "").replace(" ", "-")}`;
 }
 
 type GithubLogin = Awaited<ReturnType<typeof githubLogin>>;

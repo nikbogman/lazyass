@@ -918,6 +918,178 @@ describe.skipIf(!installed)("the page", () => {
     expect(await page.look()).toMatch(/And make it blue[^]*Will do: the new way/);
   });
 
+  const STARS = [
+    "Can I turn your old ratings into stars?",
+    "143 films are rated **1 to 10**.",
+    "",
+    "1. Turn them all into stars (recommended)",
+    "   Changes 143 saved films.",
+    "   Example: Night Ferry, 7 of 10, gets 3.5 stars.",
+    "2. Only convert <b>while</b> [sorting](javascript:document.title='HACKED')",
+    "   Changes nothing saved.",
+    "3. Leave old films out",
+    "   143 films go to the end.",
+  ].join("\n");
+  const asking = { dispatch: ["question"], question: STARS, build: [{ gate: "g" }] };
+  const wordsOf = (w: World, name: string) => (w.state(name).messages ?? []).map((m: any) => m.words);
+
+  test("answers a question with a tap, with a tap and a note, and with own words", async () => {
+    const w = world();
+    const names = ["tap", "note", "own"];
+    await Promise.all(names.map((name) => w.own(name, { ...asking, title: "Sort films" }).start()));
+    for (const name of names) await w.cli(["status", name, "--wait"]);
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+
+    await page.open("/threads/tap");
+    const asked = await page.wait('heading "Can I turn your old ratings into stars?"');
+    expect(asked).toContain('group "Answers"');
+    expect(asked).toMatch(
+      /button "Turn them all into stars \(recommended\) Changes 143 saved films\. For example: Night Ferry, 7 of 10, gets 3\.5 stars\."/,
+    );
+    expect(asked).toContain('button "Only convert <b>while</b> [sorting](javascript:');
+    expect(asked).not.toContain("**");
+    expect(asked).toContain('textbox "Or type your own answer"');
+    const picked = await page.click(/button "Turn them all into stars/);
+    expect(picked).toMatch(/button "Turn them all into stars.*pressed/);
+    expect(picked).toContain('textbox "Add a note, if you like"');
+    await page.click(/button "Send answer"/);
+    // The question with all of its answers stays above the one that was chosen.
+    const sent = /Can I turn your old[^]*Leave old films out[^]*Turn them all into stars[^]*Will do: the new way/;
+    expect(await page.wait("Will do: the new way")).toMatch(sent);
+    expect(await page.open("/threads/tap")).toMatch(sent);
+    expect(wordsOf(w, "tap")).toEqual(["Turn them all into stars"]);
+
+    await page.open("/threads/note");
+    await page.type(/textbox "Or type your own answer"/, "but keep the halves");
+    await page.click(/button "Turn them all into stars/);
+    // Another one takes its place, and the note stays, also after a reload.
+    await page.click(/button "Leave old films out/);
+    const noted = await page.open("/threads/note");
+    expect(noted).toMatch(/button "Leave old films out.*pressed/);
+    expect(noted).not.toMatch(/button "Turn them all into stars.*pressed=true/);
+    expect(noted).toContain("but keep the halves");
+    await page.click(/button "Send answer"/);
+    await page.wait("Will do: the new way");
+    expect(wordsOf(w, "note")).toEqual(["Leave old films out\nbut keep the halves"]);
+
+    const on = "desktop";
+    await page.open(pathOf(link), { screen: on, width: 1440, height: 900 });
+    await page.open("/threads/own", { screen: on, width: 1440, height: 900 });
+    await page.tabTo(/button "Leave old films out/, on);
+    await page.press("Space", on);
+    expect(await page.look(on)).toMatch(/button "Leave old films out.*pressed=true.*focused|focused.*pressed=true/);
+    await page.press("Space", on); // once more takes it back
+    await page.tabTo(/textbox "Or type your own answer"/, on);
+    await page.type(/textbox "Or type your own answer"/, "Ask me next year", on, true);
+    await page.wait("Will do: the new way", on);
+    expect(wordsOf(w, "own")).toEqual(["Ask me next year"]);
+    expect(await page.look(on)).not.toContain("title: HACKED");
+    expect(await page.problems()).toBe("None.");
+  });
+
+  test("an answer that was tapped is not sent to another question, and can be taken out", async () => {
+    const w = world({
+      scenario: { ...asking, reply: [`question: ${STARS.replace("143 saved", "150 saved")}`, "change"] },
+    });
+    await w.feature();
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.open("/threads/feat");
+    await page.click(/button "Turn them all into stars/);
+    await w.cli(["steer", "feat", "how many?"]);
+    // The same words, but they lead to something else now.
+    const other = await page.wait("There is another question now.");
+    expect(other).toContain("Changes 150 saved films.");
+    expect(other).not.toMatch(/button "Turn them.*pressed=true/);
+    expect(await page.click(/button "Remove"/)).toMatch(/textbox "Or type your own answer".*focused/);
+    await page.wait("There is another question now.", "phone", { gone: true });
+    await page.click(/button "Turn them all into stars/);
+    await page.press("Enter"); // the same button again: it is taken back
+    expect(await page.look()).toContain('textbox "Or type your own answer"');
+    await page.click(/button "Turn them all into stars/);
+    await page.click(/button "Send answer"/);
+    await page.wait("Will do: the new way");
+    expect(wordsOf(w, "feat")).toEqual(["how many?", "Turn them all into stars"]);
+  });
+
+  test("shows a question whose answers can't be read as text, and takes a typed answer", async () => {
+    const w = world({ scenario: { ...asking, question: STARS.replace(" (recommended)", "") } });
+    await w.feature();
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.open("/threads/feat");
+    const shown = await page.wait('heading "Can I turn your old ratings into stars?"');
+    expect(shown).toContain("Leave old films out");
+    expect(shown).not.toMatch(/button "Leave|group "Answers"|purple/);
+    await page.type(/textbox "Type your answer"/, "Leave them", "phone", true);
+    await page.wait("Will do: the new way");
+    expect(wordsOf(w, "feat")).toEqual(["Leave them"]);
+  });
+
+  test("calls a thread by its title, and says which one when two have the same", async () => {
+    const w = world();
+    const bad = `<img src=x onerror="document.title='HACKED'"> [x](javascript:1)`;
+    const build = [{ write: { "feature.txt": "no" }, commit: true, gate: "g" }];
+    const all = { one: "Sort films", two: "sort films", odd: bad, long: "word ".repeat(100), tight: "W".repeat(80) };
+    for (const [name, title] of Object.entries(all)) {
+      const own = w.own(
+        name,
+        name.length === 3 && title !== bad ? { title, build } : { title, dispatch: ["question"] },
+      );
+      await own.start();
+      if (name === "one" || name === "two") await own.atGate();
+      else await own.run("status", name, "--wait");
+    }
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    const list = await page.wait('link "Sort films (one)');
+    expect(list).toContain('link "sort films (two)');
+    expect(list).toContain('link "<img src=x onerror=');
+    expect(list).toContain('link "long Has a question'); // too long, so its name
+
+    await page.open("/threads/one");
+    const one = await page.wait('heading "Sort films"');
+    expect(one).toMatch(/link "sort films \(two\)"[^]*"changes"[^]*"some of the same files/);
+    expect(await page.click(/link "sort films \(two\)"/)).toContain("path: /threads/two\n");
+    await page.click(/"More"/);
+    expect(await page.click(/button "Cancel thread"/)).toContain('dialog "Cancel sort films?"');
+    await page.click(/button "Keep it"/);
+
+    await page.open("/threads/odd");
+    const odd = await page.wait('heading "<img src=x onerror=');
+    expect(odd).not.toContain("title: HACKED");
+    expect(await page.problems()).toBe("None.");
+
+    const tab = await (await tabs(w, port))(pathOf(link));
+    await tab.go("/threads/tight");
+    await tab.wait("W".repeat(80));
+    expect(await tab.run<string>("document.title")).toBe(`${"W".repeat(80)} · project`);
+    expect(await tab.run<boolean>("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
+    await tab.click(".side a.act");
+    await tab.wait("Builds on");
+    const choices = await tab.run<string[]>("[...document.querySelectorAll('select option')].map((o) => o.text)");
+    expect(choices).toContain("Sort films (one)");
+    expect(choices).toContain("sort films (two)");
+  });
+
+  test("starts a request in Cyrillic, and calls it what the Dispatcher does", async () => {
+    const w = world({ scenario: { title: "Филми по оценка", build: [{ gate: "g" }] } });
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.click(/link "New request"/);
+    await page.type(/textbox "What do you want\?"/, "Подреди филмите по оценка");
+    await page.click(/button "Start"/);
+    const shown = await page.wait('heading "Филми по оценка"');
+    expect(shown).toMatch(/path: \/threads\/request-\d{8}-\d{6}\n/);
+    expect(shown).toContain("Подреди филмите по оценка");
+  });
+
   test("shows both of two questions in the same words, and keeps the open one of a cancelled thread", async () => {
     const question = "Delete the old scores too?";
     const w = world({
@@ -1148,6 +1320,7 @@ describe.skipIf(!installed)("the page", () => {
     const spec = [
       "# Spec\n\n## Request\n> add the feature\n>\n> ## Goal\n> mine",
       "## Recipe\nfeature: more than one screen",
+      "## Title\nReadable dates",
       "## Goal\nDates are written out.",
       "## Out of scope\nThe export.",
       "## Assumptions\n- The year only shows when it isn't this year.",
@@ -1277,6 +1450,7 @@ describe.skipIf(!installed)("the page", () => {
     const spec = await page.click(/link "What will be built"/);
     expect(spec).toMatch(/path: \/threads\/feat\/documents\/spec\n/);
     const read = await page.wait('heading "Decided for you"');
+    expect(read).not.toMatch(/heading "Title"|Readable dates/);
     expect(read).toContain("The list shows 3 November");
     expect(read).not.toMatch(/mine|Recipe|\[ \]/);
     expect(read).toContain("Done:");

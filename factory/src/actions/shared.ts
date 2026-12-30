@@ -24,8 +24,10 @@ export const refuse =
 
 const NAME = /^(?!(con|prn|aux|nul|com\d|lpt\d)$)[a-z0-9][a-z0-9-]{0,49}$/;
 
+export const isName = (name: string) => NAME.test(name);
+
 export function checkName(name: string | undefined): string {
-  if (!name || !NAME.test(name))
+  if (!name || !isName(name))
     throw new ActionError(
       "invalid",
       `Invalid feature name "${name ?? ""}": use a-z, 0-9 and "-", up to 50 characters.`,

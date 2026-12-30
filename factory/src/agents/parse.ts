@@ -11,7 +11,16 @@ import {
 } from "../state.ts";
 
 export type Invalid = { error: string };
-type Spec = { stop: string } | { spec: string; sections: Record<string, string>; recipe: Recipe; why: string };
+type Spec = { title?: string } & (
+  { stop: string } | { spec: string; sections: Record<string, string>; recipe: Recipe; why: string }
+);
+
+/**
+ * Whether a text can stand on a button or in a list: one line, not too long, and nothing in it that hides or reorders text.
+ * The two characters that are let through join letters in some scripts, and emoji.
+ */
+const isLine = (text: string, max: number) =>
+  text.length <= max && /[\p{L}\p{N}]/u.test(text) && !/[\p{Cc}\p{Zl}\p{Zp}]|(?![\u200c\u200d])\p{Cf}/u.test(text);
 
 export function checkSpec(spec: string, request: string, forced?: Recipe): Invalid | Spec {
   const text = spec.replace(/\r\n/g, "\n");
@@ -33,8 +42,10 @@ export function checkSpec(spec: string, request: string, forced?: Recipe): Inval
     const [title, ...body] = part.split("\n");
     sections[title!.trim()] = body.join("\n").trim();
   }
+  // Only for people to read, so a bad one is no reason to refuse the spec.
+  const title = isLine(sections["Title"] ?? "", 80) ? sections["Title"] : undefined;
   const verdict = sections["Recipe"] ?? "";
-  if (/^(question|too big):\s*\S/i.test(verdict)) return { stop: verdict };
+  if (/^(question|too big):\s*\S/i.test(verdict)) return { stop: verdict, title };
   const why = verdict.split("\n")[0]!.trim();
   const recipe = RECIPES.find((r) => new RegExp(`^${r}(?![\\w-])`, "i").test(why));
   if (!recipe)
@@ -46,7 +57,7 @@ export function checkSpec(spec: string, request: string, forced?: Recipe): Inval
     if (!sections[name]) return { error: `Section ## ${name} is missing or empty.` };
   if (!/^\s*- \[[ x]\] \S/m.test(sections["Done when"]!))
     return { error: '## Done when must be a checklist ("- [ ] ...").' };
-  return { spec, sections, recipe, why };
+  return { spec, sections, recipe, why, title };
 }
 
 /** What a feature's spec says, by heading. Without a usable one there is nothing. */
@@ -76,7 +87,7 @@ type Reply =
   | { answer: string }
   | { question: string }
   | { ack: string; spec: string; stop: string }
-  | { ack: string; spec: string; recipe: Recipe; why: string };
+  | { ack: string; spec: string; recipe: Recipe; why: string; title?: string };
 
 /** The Dispatcher's answer to a message: `.lazyass/reply.md`. */
 export function parseReply(reply: string, request: string, forced?: Recipe): Invalid | Reply {
@@ -94,7 +105,45 @@ export function parseReply(reply: string, request: string, forced?: Recipe): Inv
     if (/^question:/i.test(checked.stop)) return { error: "To ask the user, write ## Question instead of a spec." };
     return { ack: ack!.trim(), spec, stop: checked.stop };
   }
-  return { ack: ack!.trim(), spec, recipe: checked.recipe, why: checked.why };
+  return { ack: ack!.trim(), spec, recipe: checked.recipe, why: checked.why, title: checked.title };
+}
+
+type Choice = { label: string; effect: string; example?: string };
+
+/** One answer of a question: "2. <answer>", then indented lines with what it leads to and maybe an example. */
+function parseChoice(item: string, i: number): Choice | undefined {
+  const [head = "", ...rest] = item.split("\n").filter((line) => line.trim());
+  if (head.length > 200) return; // the pattern takes very long on a line of a million spaces
+  const [, number, label = "", mark] = /^(\d+)[.)]\s+(.*?)(\s+\(recommended\))?\s*$/i.exec(head) ?? [];
+  // The first is the recommended one, and says so: else the page could recommend another one than the text does.
+  if (Number(number) !== i + 1 || !!mark !== (i === 0) || !isLine(label, 100)) return;
+  if (rest.some((line) => !/^\s/.test(line))) return;
+  const [effect = "", example, ...more] = rest
+    .map((line) => line.trim())
+    .join(" ")
+    .split(/(?:^|\s)Example:\s*/);
+  if (more.length || !isLine(effect, 300) || (example !== undefined && !isLine(example, 300))) return;
+  return { label, effect, example };
+}
+
+/**
+ * The answers that a question of the Dispatcher offers, read from its text each time: 2 to 4 of them, at its end. A
+ * question without any, or with something that can't be read as such, is only text.
+ */
+export function parseQuestion(question: string): { text: string; why?: string; options: Choice[] } {
+  const asText = { text: question, options: [] };
+  const lines = question.replace(/\r\n?/g, "\n").split("\n");
+  const start = lines.findLastIndex((line) => /^1[.)]\s/.test(line));
+  const [text = "", ...why] = lines.slice(0, Math.max(start, 0)).join("\n").trim().split("\n");
+  if (!text) return asText;
+  const items = lines
+    .slice(start)
+    .join("\n")
+    .split(/^(?=\d+[.)]\s)/m);
+  const options = items.flatMap((item, i) => parseChoice(item, i) ?? []);
+  const isGood = options.length === items.length && options.length >= 2 && options.length <= 4;
+  const areDifferent = new Set(options.map((o) => o.label.toLowerCase())).size === options.length;
+  return isGood && areDifferent ? { text, why: why.join("\n").trim() || undefined, options } : asText;
 }
 
 /** Per line, whether it is in a code block. Nothing when a block is not closed. */

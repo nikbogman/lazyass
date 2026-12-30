@@ -2,7 +2,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { branchOf } from "../branch.ts";
+import { branchOf, hasChanges } from "../branch.ts";
 import { ActionError, messageOf } from "../errors.ts";
 import { isTable, isText } from "../guards.ts";
 import { featureDir, worktreeDir } from "../paths.ts";
@@ -50,9 +50,15 @@ export async function makeDraft(cwd: string, url: string): Promise<string | unde
   }
 }
 
-/** The reason when it was merged or closed before the last change was in it. `LEFT_OUT` knows it by its start. */
-export const leftOut = (s: State, state: string) =>
-  `Its pull request was ${state === "MERGED" ? "merged" : "closed"} without the last change. What was done for it is on the branch ${branchOf(s.name)}.`;
+/**
+ * The reason when the pull request was merged or closed before the last change was in it. `LEFT_OUT` knows it by its start.
+ * `head`: the last commit of the pull request. The branch may have nothing that this lacks.
+ */
+export async function leftOut(s: State, state: string, head: string | undefined): Promise<string> {
+  const said = `Its pull request was ${state === "MERGED" ? "merged" : "closed"} without the last change.`;
+  if (head && !(await hasChanges(s, head))) return said;
+  return `${said} What was done for it is on the branch ${branchOf(s.name)}.`;
+}
 
 /**
  * A change to it got stuck, and nothing of that was pushed: its text says so above what it said before. Only words from
@@ -60,8 +66,8 @@ export const leftOut = (s: State, state: string) =>
  */
 export async function markStuck(s: State, url: string, reason: string): Promise<string> {
   const wt = worktreeDir(s.name);
-  const { state, body } = await view(wt, url, "state,body");
-  if (isText(state) && state !== "OPEN") return leftOut(s, state);
+  const { state, body, headRefOid: head } = await view(wt, url, "state,body,headRefOid");
+  if (isText(state) && state !== "OPEN") return leftOut(s, state, isCommit(head) ? head : undefined);
   const line = await makeDraft(wt, url);
   const all = line ? `${reason}\n${line}` : reason;
   if (!isText(body)) return all; // GitHub gave no text to add to, and the one it has must not be lost

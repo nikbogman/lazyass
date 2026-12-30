@@ -4,7 +4,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { produce } from "../agents/agents.ts";
 import { stateFile } from "../agents/files.ts";
 import { sectionsOf, withRecipe } from "../agents/parse.ts";
-import { blocks, contextPart, requestPart } from "../agents/prompt.ts";
+import { blocks, contextPart, requestPart, titlePart } from "../agents/prompt.ts";
 import { AGENTS, changedRecipe } from "../agents/roles.ts";
 import { hasChanges, headOf } from "../branch.ts";
 import {
@@ -38,6 +38,7 @@ async function handle(s: State, id: string) {
     "## A message from the user\nHandle it as your instructions for messages say, and write `.lazyass/reply.md`.",
     requestPart(s),
     contextPart(s),
+    titlePart(s),
     standing(s),
     s.messages?.length &&
       `## Earlier messages and your replies\n${s.messages.map((m, i) => `### Message ${i + 1}\n${m.words}\n### Reply ${i + 1}\n${m.reply}`).join("\n\n")}`,
@@ -100,6 +101,7 @@ async function handle(s: State, id: string) {
     ended: undefined,
     changedFrom: wasDone ? await headOf(s) : s.changedFrom,
     spec,
+    title: out.title ?? s.title,
     why,
     recipe,
     replan: !!s.plan,

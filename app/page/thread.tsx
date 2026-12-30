@@ -1,9 +1,9 @@
 // An opened thread: what the user asked, what was said since, and how it stands now.
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { Thread, ThreadAction } from "../../factory/src/api/types.ts";
+import type { Question, Thread, ThreadAction } from "../../factory/src/api/types.ts";
 import { isText, maybe, shape } from "../../factory/src/guards.ts";
-import { newPath, projectPath } from "./address.ts";
+import { newPath, projectPath, threadPath } from "./address.ts";
 import { Icon, type IconName, More } from "./icon.tsx";
 import { useLive } from "./live.ts";
 import { isWebAddress, Led, Markdown } from "./markdown.tsx";
@@ -13,7 +13,7 @@ import { Listed, Papers, Results, Tried, Viewer } from "./results.tsx";
 import { canTryAgain, type Failure, post, wordsFor } from "./send.ts";
 import { BLANK, draftKey, isDraft as isRequest } from "./starts.ts";
 import { store, stored, useStored } from "./storage.ts";
-import { type Agent, agentOf, isOver, isReading, stateOf, taskNow, timeOf } from "./view.ts";
+import { type Agent, agentOf, isOver, isReading, labelsOf, stateOf, taskNow, timeOf } from "./view.ts";
 
 const Lead = ({ children }: { children: ReactNode }) => <h2 className="heading">{children}</h2>;
 
@@ -111,14 +111,49 @@ function Done({ thread }: { thread: Thread }) {
   );
 }
 
+/** The answers to tap. The one that was tapped stands in the text field, and is sent from there. */
+function Choices({ options, writing }: { options: Question["options"]; writing: Writing }) {
+  if (!options.length || writing.hasAnswered) return null;
+  return (
+    <div className="stack-s" role="group" aria-label="Answers">
+      <p className="note hint">
+        What I recommend is first, in <b>purple</b>.
+      </p>
+      {options.map(({ label, effect, example }, i) => {
+        const isOn = !writing.isLate && writing.choice === label;
+        return (
+          <button
+            key={label}
+            type="button"
+            className={`option${i ? "" : " is-recommended"}${isOn ? " is-selected" : ""}`}
+            aria-pressed={isOn}
+            onClick={() => writing.choose(isOn ? undefined : label)}
+          >
+            <span className="txt">
+              <span className="name">
+                {label}
+                {i ? null : <span className="sr"> (recommended)</span>}
+              </span>{" "}
+              <span className="sub">{effect}</span>
+              {example === undefined ? null : <span className="sub"> For example: {example}</span>}
+            </span>
+            {isOn ? <Icon name="check" /> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** What the agent that has it says about how it stands. */
-function Now({ thread, running }: { thread: Thread; running: number }) {
+function Now({ thread, running, writing }: { thread: Thread; running: number; writing: Writing }) {
   switch (thread.status) {
     case "waiting":
       return (
         <>
           <Led>{thread.question?.text ?? "I have a question"}</Led>
           {thread.question?.why ? <Markdown>{thread.question.why}</Markdown> : null}
+          <Choices options={thread.question?.options ?? []} writing={writing} />
         </>
       );
     case "running":
@@ -166,12 +201,23 @@ function Now({ thread, running }: { thread: Thread; running: number }) {
 }
 
 function Overlaps({ thread }: { thread: Thread }) {
+  const { threads } = useLive();
   if (!thread.overlaps.length) return null;
-  const others = new Intl.ListFormat("en-GB").format(thread.overlaps.map((o) => o.thread));
+  const labels = labelsOf([...(threads?.values() ?? [])].filter((t) => t.projectId === thread.projectId));
+  const others = new Intl.ListFormat("en-GB").formatToParts(thread.overlaps.map((o) => o.thread));
   const isOne = thread.overlaps.length === 1;
   return (
     <p>
-      {others} {isOne ? "changes" : "change"} some of the same files.
+      {others.map(({ type, value }, i) =>
+        type === "element" ? (
+          <a key={i} href={threadPath(value)}>
+            {labels.get(value) ?? value}
+          </a>
+        ) : (
+          value
+        ),
+      )}{" "}
+      {isOne ? "changes" : "change"} some of the same files.
       {thread.status === "paused" ? ` It is best to wait until ${isOne ? "that is" : "those are"} merged.` : ""}
     </p>
   );
@@ -308,7 +354,8 @@ function AskBeforeCancel(props: { thread: Thread; onCancel: () => void; onClose:
   );
 }
 
-function fieldLabel(thread: Thread): string {
+function fieldLabel(thread: Thread, hasChoice: boolean): string {
+  if (hasChoice) return "Add a note, if you like";
   if (thread.status === "waiting")
     return thread.question?.options.length ? "Or type your own answer" : "Type your answer";
   if (thread.status === "paused") return "Add something for later";
@@ -335,10 +382,10 @@ function notTaken(thread: Thread): string {
 
 /**
  * `id`: a new one with each change, and the one it is sent with. `question`: the one that was open when the user began to
- * type, so this is meant to answer it.
+ * type or tapped an answer, so this is meant to answer it. `choice`: the answer that was tapped. `text` is a note to it then.
  */
-type Draft = { id: string; text: string; question?: string };
-const isDraft = shape<Draft>({ id: isText, text: isText, question: maybe(isText) });
+type Draft = { id: string; text: string; question?: string; choice?: string };
+const isDraft = shape<Draft>({ id: isText, text: isText, question: maybe(isText), choice: maybe(isText) });
 const NOTHING: Draft = { id: "", text: "" };
 
 const isTooLongNow = ({ progress: p }: Outgoing) => p.state === "failed" && p.why?.code === "too_long";
@@ -350,6 +397,9 @@ const isRefused = (thread: Thread, { progress: p }: Outgoing) =>
   p.state === "failed" &&
   p.why?.code === "not_allowed";
 
+/** Another question may ask the same, with other answers. */
+const keyOf = ({ text, why, options }: Question) => (options.length ? JSON.stringify([text, why, options]) : text);
+
 /** What the user is writing to the thread, and what became of it while they did. */
 function useWriting(thread: Thread) {
   const [draft, setDraft] = useStored(`draft:${thread.name}`, isDraft, NOTHING);
@@ -357,7 +407,8 @@ function useWriting(thread: Thread) {
   const outbox = useOutbox(thread);
   const [problem, setProblem] = useState<Failure>();
   const canSend = thread.actions.includes("message");
-  const isBlank = !draft.text.trim();
+  const words = [draft.choice, draft.text.trim()].filter(Boolean).join("\n");
+  const isBlank = !words;
 
   /** One that was too long goes back into the field, to be made shorter, and so does one that was refused. */
   const takeBack = (message: Outgoing) => {
@@ -389,27 +440,38 @@ function useWriting(thread: Thread) {
     if (!goesAlong) return;
     const takeAlong = ({ destination }: NavigateEvent) => {
       if (new URL(destination.url).pathname !== newPath(thread.projectId)) return;
-      if (store(draftKey(thread.projectId), { ...request, id: draft.id, request: draft.text })) setDraft(NOTHING);
+      if (store(draftKey(thread.projectId), { ...request, id: draft.id, request: words })) setDraft(NOTHING);
     };
     window.navigation?.addEventListener("navigate", takeAlong);
     return () => window.navigation?.removeEventListener("navigate", takeAlong);
   });
 
-  const asked = thread.status === "waiting" ? thread.question?.text : undefined;
+  const asked = thread.status === "waiting" && thread.question ? keyOf(thread.question) : undefined;
   // Then the user has answered, and what comes next is something else.
   const hasAnswered = outbox.length > 0 || thread.messages.some((m) => m.reply === undefined);
   const type = (text: string) => {
     setProblem(undefined);
-    const question = draft.text ? draft.question : hasAnswered ? undefined : asked;
-    setDraft(text ? { id: crypto.randomUUID(), text, question } : NOTHING);
+    const { choice } = draft;
+    const question = draft.text || choice ? draft.question : hasAnswered ? undefined : asked;
+    setDraft(text || choice ? { id: crypto.randomUUID(), text, question, choice } : NOTHING);
+  };
+  /** Without an answer it takes back the one that was tapped. What was typed stays. */
+  const choose = (choice?: string) => {
+    setProblem(undefined);
+    const { text } = draft;
+    const question = choice ? asked : draft.question;
+    setDraft(text || choice ? { id: crypto.randomUUID(), text, question, choice } : NOTHING);
   };
   const sendNow = () => {
     setProblem(undefined);
-    send(thread.name, { id: draft.id, text: draft.text.trim() });
+    send(thread.name, { id: draft.id, text: words });
     clear();
   };
   return {
     text: draft.text,
+    choice: draft.choice,
+    words,
+    hasAnswered,
     outbox,
     canSend,
     isLeftOver,
@@ -419,14 +481,21 @@ function useWriting(thread: Thread) {
     takeBack: canSend && isBlank ? takeBack : undefined,
     clear,
     type,
+    choose,
     send: sendNow,
   };
 }
 type Writing = ReturnType<typeof useWriting>;
 
+const focusField = () => document.querySelector<HTMLElement>(".composer input")?.focus();
+
 function Foot({ thread, controls, writing }: { thread: Thread; controls: Controls; writing: Writing }) {
   const { failed, note, doing, run } = controls;
   const anyway = useRef<HTMLButtonElement>(null);
+  const dropChoice = () => {
+    writing.choose();
+    focusField();
+  };
   return (
     <div className="foot stack-s">
       {doing ? (
@@ -446,15 +515,19 @@ function Foot({ thread, controls, writing }: { thread: Thread; controls: Control
         <>
           {writing.problem ? <Notice>{wordsFor("message", writing.problem)}</Notice> : null}
           {writing.isLate ? (
-            <Notice again={{ label: "Send anyway", onClick: writing.send, ref: anyway }}>
+            <Notice
+              again={{ label: "Send anyway", onClick: writing.send, ref: anyway }}
+              onRemove={writing.choice === undefined ? undefined : dropChoice}
+            >
               {thread.status === "waiting"
                 ? "There is another question now."
                 : "The question was answered already. This would ask for a change."}
             </Notice>
           ) : null}
           <Composer
-            label={fieldLabel(thread)}
+            label={fieldLabel(thread, writing.choice !== undefined)}
             text={writing.text}
+            choice={writing.choice}
             onType={writing.type}
             onSend={() => (writing.isLate ? anyway.current?.focus() : writing.send())}
           />
@@ -488,7 +561,7 @@ function NotSent(props: { thread: Thread; message: Outgoing; why?: Failure; take
   const isFinal = reason && reason.code !== "offline";
   const bringBack = () => {
     takeBack?.(message);
-    document.querySelector<HTMLElement>(".composer input")?.focus();
+    focusField();
   };
   const again =
     !reason || canTryAgain(reason) || (canSend && reason.code === "not_allowed")
@@ -600,7 +673,7 @@ export function ThreadScreen(props: {
       agent: agentOf(thread),
       what: (
         <>
-          <Now thread={thread} running={running} />
+          <Now thread={thread} running={running} writing={writing} />
           <Overlaps thread={thread} />
           {isPausing ? <p>It pauses as soon as this step is done.</p> : null}
           {thread.actions.includes("resume") && !resumesInMenu(thread) ? (
@@ -662,7 +735,7 @@ export function ThreadScreen(props: {
           ))}
           {isLeftOver ? (
             <>
-              <Unsent text={writing.text} />
+              <Unsent text={writing.words} />
               <Notice onRemove={writing.clear}>
                 {notTaken(thread) + (writing.goesAlong ? " New request takes it along." : "")}
               </Notice>

@@ -25,6 +25,7 @@ import {
   type Group,
   grouped,
   ICONS,
+  labelsOf,
   type ProjectView,
   ROLES,
   type State,
@@ -51,7 +52,8 @@ export const Chip = ({ kind, text }: State) => (
   </span>
 );
 
-function Row({ thread, isOpen, inSidebar }: { thread: Thread; isOpen: boolean; inSidebar: boolean }) {
+function Row(props: { thread: Thread; label?: string; isOpen: boolean; inSidebar: boolean }) {
+  const { thread, label = thread.title, isOpen, inSidebar } = props;
   const { kind, text, inList = text } = stateOf(thread);
   return (
     <a
@@ -63,8 +65,8 @@ function Row({ thread, isOpen, inSidebar }: { thread: Thread; isOpen: boolean; i
         <Face agent={agentOf(thread)} isWorking={kind === "work" && thread.agent !== undefined} />
       </span>
       <span className="txt">
-        <span className="name" title={inSidebar ? thread.title : undefined}>
-          {thread.title}
+        <span className="name" title={inSidebar ? label : undefined}>
+          {label}
         </span>
         <span className="state">
           <Icon name={ICONS[kind]} size={16} />
@@ -76,9 +78,10 @@ function Row({ thread, isOpen, inSidebar }: { thread: Thread; isOpen: boolean; i
   );
 }
 
-type InList = { threads: Thread[]; open?: string; inSidebar: boolean };
+/** `labels`: see `labelsOf`. */
+type InList = { threads: Thread[]; labels: Map<string, string>; open?: string; inSidebar: boolean };
 /** Closed or open as the user left it, for as long as the tab is there. `id`: where that is kept. */
-function GroupOf({ id, group, threads, open, inSidebar }: InList & { id: string; group: Group }) {
+function GroupOf({ id, group, threads, labels, open, inSidebar }: InList & { id: string; group: Group }) {
   const [chosen, choose] = useStored<boolean | undefined>(id, maybe(isFlag), undefined);
   const isOpenAtFirst = group !== "Finished" && !(inSidebar && group === "On hold");
   const isOpen = chosen ?? (isOpenAtFirst || threads.some((t) => t.name === open));
@@ -99,7 +102,7 @@ function GroupOf({ id, group, threads, open, inSidebar }: InList & { id: string;
       </summary>
       <div className="rows">
         {threads.map((t) => (
-          <Row key={t.name} thread={t} isOpen={t.name === open} inSidebar={inSidebar} />
+          <Row key={t.name} thread={t} label={labels.get(t.name)} isOpen={t.name === open} inSidebar={inSidebar} />
         ))}
       </div>
     </details>
@@ -107,11 +110,13 @@ function GroupOf({ id, group, threads, open, inSidebar }: InList & { id: string;
 }
 
 /** A project's threads by whose turn it is. In the sidebar, what is on hold or finished is closed at first. */
-export const Groups = ({ project, threads, ...rest }: InList & { project: string }) =>
-  grouped(threads).map(({ group, threads: own }) => {
+export function Groups({ project, threads, ...rest }: Omit<InList, "labels"> & { project: string }) {
+  const labels = labelsOf(threads);
+  return grouped(threads).map(({ group, threads: own }) => {
     const id = `group:${rest.inSidebar ? "sidebar" : "list"}:${project}:${group}`;
-    return <GroupOf key={id} id={id} group={group} threads={own} {...rest} />;
+    return <GroupOf key={id} id={id} group={group} threads={own} labels={labels} {...rest} />;
   });
+}
 
 export const Mine = ({ children }: { children: string }) => (
   <p className="mine">
@@ -250,17 +255,32 @@ export const Screen = (props: {
   </main>
 );
 
-/** The one way to send. */
-export function Composer(props: { label: string; text: string; onType: (text: string) => void; onSend: () => void }) {
-  const { label, text, onType, onSend } = props;
+/** The one way to send. `choice`: an answer that was tapped, and goes along with what is typed. */
+export function Composer(props: {
+  label: string;
+  text: string;
+  choice?: string;
+  onType: (text: string) => void;
+  onSend: () => void;
+}) {
+  const { label, text, choice, onType, onSend } = props;
   return (
     <form
-      className="composer"
+      className={`composer${choice === undefined ? "" : " has-answer"}`}
       onSubmit={(e) => {
         e.preventDefault();
-        if (text.trim()) onSend();
+        if (text.trim() || choice !== undefined) onSend();
       }}
     >
+      {choice === undefined ? null : (
+        <p className="chosen note">
+          <Icon name="check" size={16} />
+          <span>
+            <span className="sr">Your answer: </span>
+            {choice}
+          </span>
+        </p>
+      )}
       <input
         type="text"
         aria-label={label}
@@ -270,7 +290,7 @@ export function Composer(props: { label: string; text: string; onType: (text: st
         value={text}
         onChange={(e) => onType(e.target.value)}
       />
-      <button type="submit" className="icon-btn send" aria-label="Send">
+      <button type="submit" className="icon-btn send" aria-label={choice === undefined ? "Send" : "Send answer"}>
         <Icon name="send" />
       </button>
     </form>

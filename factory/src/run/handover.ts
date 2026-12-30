@@ -127,7 +127,7 @@ async function isOver(s: State, url: string, sha: string): Promise<boolean> {
   const { state, head } = await pullRequest(s.project, url);
   if (state === "OPEN") return false;
   if (head === sha && !s.blocked) return true;
-  return block(s, leftOut(s, state));
+  return block(s, await leftOut(s, state, head));
 }
 
 async function publish(s: State): Promise<Published> {

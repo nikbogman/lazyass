@@ -35,7 +35,7 @@ const KNOWN: [RegExp, string][] = [
   [/^Handover failed:/, "The pull request could not be made or brought up to date."],
   [/^The update from \S+ failed, and so did undoing it:/, "The update failed, and so did undoing it."],
   [/^The update from \S+ failed\./, "The update failed."],
-  [new RegExp(`${LEFT_OUT.source} What was done for it is on the branch lazyass/[a-z0-9-]+\\.`), "$&"],
+  [new RegExp(`${LEFT_OUT.source}(?: What was done for it is on the branch lazyass/[a-z0-9-]+\\.)?`), "$&"],
   [/^Its worktree is incomplete: a cancel did not finish\./, "A cancel did not finish. Cancel it again."],
 ];
 

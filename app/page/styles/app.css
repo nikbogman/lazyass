@@ -148,6 +148,10 @@ body {
   outline: 3px solid var(--action);
   outline-offset: 2px;
 }
+/* a long name stays clear of the tick */
+.option .name {
+  padding-right: 32px;
+}
 .la .option {
   cursor: pointer;
 }
@@ -390,6 +394,10 @@ body {
   margin: 0;
   padding-left: 24px;
 }
+/* the answers of an earlier question: each says on a line of its own what it leads to */
+.msgs .md li {
+  white-space: pre-line;
+}
 .la .md .check {
   display: flex;
   align-items: flex-start;
@@ -415,6 +423,7 @@ body {
   font-weight: 600;
 }
 .la .md a,
+.la .msgs p a,
 .la .heading a {
   color: var(--action);
   text-decoration: underline;

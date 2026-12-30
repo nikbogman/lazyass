@@ -36,3 +36,5 @@ If the spec does not match what the user asked for, or the code contradicts it, 
 ```
 spec problem: <what is wrong, and what the spec should say>
 ```
+
+If only the user can settle it, name the possible answers and what each leads to, with an example from the code or the data.

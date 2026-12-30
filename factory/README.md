@@ -88,7 +88,7 @@ lazyass map check home.md                              # compare the map with th
 lazyass app                                            # the same in a page in your browser
 ```
 
-A message is read between two steps. Finished or stuck work takes one too, until its pull request is merged or closed: a question is answered, and a change is built in the same branch and pull request. [More about changing it](docs/spec.md#changing-finished-or-stuck-work). If lazyass has a question, the status is `waiting for an answer` and `steer` answers it. At a Claude usage limit it waits and continues by itself.
+A message is read between two steps. Finished or stuck work takes one too, until its pull request is merged or closed: a question is answered, and a change is built in the same branch and pull request. [More about changing it](docs/spec.md#changing-finished-or-stuck-work). If lazyass has a question, the status is `waiting for an answer`, and `lazyass status <name>` shows it with the answers to pick from. Answer with `steer`, in your own words or with those of an answer. At a Claude usage limit it waits and continues by itself.
 
 At most 3 features run at a time, across all projects, unless you set another number in `config.toml` in `~/.lazyass` (`LAZYASS_HOME`); the file is optional:
 
@@ -99,6 +99,8 @@ features = 5 # a whole number of 1 or more
 The 3 is a guess, not measured against usage limits. A change counts the next time a place is given out, also for features already queued; lowering it stops no running feature. With a wrong value, an unknown key or invalid TOML, `start`, `resume`, an answer and a message to finished or stuck work are refused with the reason, and queued features wait until the file is right.
 
 Another one is `queued`: it starts by itself, first come, first served, when a running one is done, stuck, paused, cancelled, waiting for an answer or killed. `resume`, an answer and a message to finished or stuck work join the queue too, at the end. After a reboot, `lazyass status` gets the queued features waiting again. [More about the queue](docs/spec.md#commands).
+
+Without `--name` the name is made from the first words of the request, or from the date and time if it has no Latin letters. The request can be in any language.
 
 `--project` is a path or the name of a folder next to lazyass. `-` as the request reads it from stdin.
 
@@ -118,7 +120,7 @@ State lives in `~/.lazyass` (`LAZYASS_HOME`): worktrees, status and a log per fe
 
 ## The page
 
-`lazyass app` opens a page in your browser where you start, follow, answer, pause and cancel work. It calls a feature a **thread**. The command and the skills keep working beside it, on the same work.
+`lazyass app` opens a page in your browser where you start, follow, answer, pause and cancel work. It calls a feature a **thread**, and shows it by a title that the Dispatcher writes, in the language of your request. A question comes with answers to tap. The command and the skills keep working beside it, on the same work.
 
 It needs packages of its own, once:
 

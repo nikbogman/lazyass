@@ -140,6 +140,36 @@ The same button.
 `;
 const DARK_PLAN = PLAN.replace("Save the choice", "Choose the colours").replace("the list", "the covers");
 
+const SORTING = `Can I turn your old ratings into stars?
+
+143 old films are rated 1 to 10, the other 69 have 1 to 5 stars. Sorted together, an old 6 would beat a new 5 stars.
+
+1. Turn them all into stars (recommended)
+   Changes 143 saved films. I add a way to undo it.
+   Example: Night Ferry, now 7 of 10, gets 3.5 stars.
+2. Only convert while sorting
+   Changes nothing saved. The list keeps both kinds.
+3. Leave old films out of the sort
+   Changes nothing saved. 143 films go to the end.`;
+
+const TITLES: Record<string, string> = {
+  "sort-by-rating": "Sort films by rating",
+  "csv-import": "Import from the old CSV format",
+  "yearly-overview": "Films seen each year",
+  "readable-dates": "Readable dates",
+  "star-filter": "Show only films with 4 stars or more",
+  "offline-mode": "Work without a connection",
+  "dark-covers": "Darker covers at night",
+  "faster-search": "Faster search",
+  "watch-later": "A list of films to watch later",
+  "film-posters": "Film posters",
+  "export-to-pdf": "Export the list to PDF",
+  "shopping-list": "Shopping list",
+  "shopping-list-2": "Shopping list",
+  // Too long, so the page shows the name.
+  "bigger-letters": "Make the letters bigger ".repeat(5).trim(),
+};
+
 async function main() {
   const app = join(REPO, "app");
   // Before anything is made in node_modules: `lazyass app` takes that folder for an install.
@@ -192,9 +222,9 @@ async function main() {
 
   let number = 0;
   let starting: Promise<unknown> = Promise.resolve();
-  /** Starts a thread with agents of its own. */
+  /** Starts a thread with agents of its own. Its title is in `TITLES`. */
   async function start(name: string, request: string, agents: object, cwd = films) {
-    const thread = w.own(name, agents);
+    const thread = w.own(name, { ...agents, title: TITLES[name] });
     const scenario = join(w.root, `scenario-${name}`);
     write(scenario, { "gh-number": String(++number) });
     // One after the other: git can fail when two worktrees of a project are made at the same moment.
@@ -311,8 +341,8 @@ async function main() {
       await killTree(load("yearly-overview")!.pid!);
     })(),
     (async () => {
-      const question = "Can I turn your old ratings into stars? Recommended: yes, all of them";
-      await start("sort-by-rating", "Let me sort films by rating.", { dispatch: ["question"], question });
+      const agents = { dispatch: ["question"], question: SORTING };
+      await start("sort-by-rating", "Let me sort films by rating.", agents);
       await is("sort-by-rating", "waiting");
     })(),
     (async () => {
@@ -320,6 +350,12 @@ async function main() {
       const agents = { dispatch: ["question"], question };
       await start("shopping-list", "Put what runs out on a shopping list.", agents, pantry);
       await is("shopping-list", "waiting");
+    })(),
+    (async () => {
+      const goal = "The shopping list can be sorted by shop";
+      await start("shopping-list-2", "Sort the shopping list by shop.", { goal }, pantry);
+      await is("shopping-list-2", "done");
+      onGitHub("shopping-list-2", "OPEN");
     })(),
     // These three hold the three places.
     (async () => {

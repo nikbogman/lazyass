@@ -19,32 +19,32 @@ Both show the same in light and in dark, which follows the device unless Setting
 
 ## Sample data
 
-The project `films` opens first. Its threads:
+The page shows the title of a thread, and its address has the name. The project `films` opens first. Its threads:
 
-| Thread | State |
-|---|---|
-| `sort-by-rating` | Has a question |
-| `csv-import` | Stuck, with a draft pull request |
-| `bigger-letters` | Stuck because the factory itself failed |
-| `yearly-overview` | Stopped unexpectedly |
-| `readable-dates` | Ready to merge, with two screenshots and three documents |
-| `star-filter` | Building task 2 of 3 |
-| `person-page` | Getting started |
-| `offline-mode` | Waits for a usage limit |
-| `dark-covers` | Paused by the user, and changes the same files as `star-filter` |
-| `share-a-list` | Waits its turn |
-| `faster-search` | Merged |
-| `watch-later` | Merged while a change to it was built |
-| `film-posters` | Its pull request was closed without merging |
-| `export-to-pdf` | Cancelled |
+| Name | Title | State |
+|---|---|---|
+| `sort-by-rating` | Sort films by rating | Has a question with three answers to tap |
+| `csv-import` | Import from the old CSV format | Stuck, with a draft pull request |
+| `bigger-letters` | None that can be shown, so its name | Stuck because the factory itself failed |
+| `yearly-overview` | Films seen each year | Stopped unexpectedly |
+| `readable-dates` | Readable dates | Ready to merge, with two screenshots and three documents |
+| `star-filter` | Show only films with 4 stars or more | Building task 2 of 3 |
+| `person-page` | None yet, so its name | Getting started |
+| `offline-mode` | Work without a connection | Waits for a usage limit |
+| `dark-covers` | Darker covers at night | Paused by the user, and changes the same files as `star-filter` |
+| `share-a-list` | None yet, so its name | Waits its turn |
+| `faster-search` | Faster search | Merged |
+| `watch-later` | A list of films to watch later | Merged while a change to it was built |
+| `film-posters` | Film posters | Its pull request was closed without merging |
+| `export-to-pdf` | Export the list to PDF | Cancelled |
 
-The project `pantry` has one thread, `shopping-list`, with a question. The project `walks` has none, and nothing can start there because it has no "origin" remote.
+The project `pantry` has two threads that are both called "Shopping list": `shopping-list` has a question without answers to tap, and `shopping-list-2` is ready to merge. The project `walks` has none, and nothing can start there because it has no "origin" remote.
 
 ## Before you start, answer, change or resume a thread
 
 Three threads run at once, and three do already, so another one waits its turn. Set "Threads at once" in Settings to 6 first. Then `share-a-list` starts too.
 
-- A thread that you start is done in about 15 seconds. The scripted agents do the same whatever you ask, and a change you ask for is always answered with "Will do: the new way". That goes for finished and stuck threads too.
+- A thread that you start is done in about 15 seconds. Its title is what you asked for, or its name if that is over 80 characters. The scripted agents do the same whatever you ask, and a change you ask for is always answered with "Will do: the new way". That goes for finished and stuck threads too.
 - `star-filter` and `person-page` stand still until you send them a message or pause them. They go on about 5 seconds later.
 - With "Fix" or "Clean up" as the kind of work a thread gets stuck: the scripted agents can't do these. That is no error of the page.
 

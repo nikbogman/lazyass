@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import type { Overlap } from "../actions/overlap.ts";
 import { existing, revive } from "../actions/shared.ts";
 import { type Details, statusOf, statusOfAll } from "../actions/status.ts";
+import { parseQuestion } from "../agents/parse.ts";
 import { branchOf } from "../branch.ts";
 import { alive } from "../lock.ts";
 import { hasScreenshots, logPath, screenshotDir, worktreeDir } from "../paths.ts";
@@ -18,7 +19,8 @@ export function summary(s: State): string {
   if (s.status === "done") return `[${s.name}] done: ${s.prUrl}`;
   if (s.status === "stuck") return `[${s.name}] stuck: ${s.reason.split("\n")[0]}`;
   if (s.status === "cancelled") return `[${s.name}] cancelled`;
-  if (s.status === "waiting") return `[${s.name}] waiting for an answer: ${s.question.replace(/\s+/g, " ")}`;
+  if (s.status === "waiting")
+    return `[${s.name}] waiting for an answer: ${parseQuestion(s.question).text.replace(/\s+/g, " ")}`;
   if (s.status === "paused") return `[${s.name}] paused by you, at: ${step(s)}`;
   if (s.status === "queued") return `[${s.name}] queued: ${queuedText()}`;
   if (!alive(s)) return `[${s.name}] dead: the run stopped unexpectedly. Continue with: lazyass resume ${s.name}`;
@@ -39,7 +41,10 @@ function warning(s: State, { other, files }: Overlap): string {
 
 const details = ({ state: s, overlaps: others, pending, runs }: Details) =>
   [
-    summary(s),
+    // Its answers are lines of their own.
+    s.status === "waiting" && s.question.includes("\n")
+      ? `[${s.name}] waiting for an answer: ${s.question}\n`
+      : summary(s),
     ...others.map((o) => warning(s, o)),
     s.status === "stuck" && s.reason,
     ...pending.map((m) => `Message not handled yet: ${m.words}`),

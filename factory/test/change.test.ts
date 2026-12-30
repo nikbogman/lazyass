@@ -418,7 +418,7 @@ describe.concurrent("a pull request that is over", () => {
     onGitHub(w, how);
     w.go("g");
     const said = `Its pull request was ${how.toLowerCase()} without the last change.`;
-    expect(await wait(w)).toStartWith(`[feat] stuck: ${said}`);
+    expect(await wait(w)).toStartWith(`[feat] stuck: ${said} What was done for it is on the branch lazyass/feat.`);
     expect(remote(w)).toBe(old);
     expect(did(w)).toEqual(["create"]);
     expect(w.files(w.project, "lazyass/feat")).toContain("stars.txt");
@@ -436,7 +436,8 @@ describe.concurrent("a pull request that is over", () => {
     await w.atGate("g");
     onGitHub(w, "MERGED");
     w.go("g");
-    expect(await wait(w)).toStartWith("[feat] stuck: Its pull request was merged without the last change.");
+    // Nothing was built, so it names no branch.
+    expect(await wait(w)).toStartWith("[feat] stuck: Its pull request was merged without the last change.\n");
     expect(did(w)).toEqual(["create"]);
   });
 

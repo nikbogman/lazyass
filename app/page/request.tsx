@@ -8,7 +8,7 @@ import { Notice, Offline } from "./parts.tsx";
 import { wordsFor } from "./send.ts";
 import { BLANK, type Draft, draftKey, drop, isDraft, isSame, type Start, start, useStarts } from "./starts.ts";
 import { useStored } from "./storage.ts";
-import { type ProjectView, stateOf } from "./view.ts";
+import { labelsOf, type ProjectView, stateOf } from "./view.ts";
 
 const KINDS = new Map([
   ["quick", ["Quick", "Small change, no review"]],
@@ -91,7 +91,8 @@ export function RequestScreen({ project, running }: { project: ProjectView; runn
   }, []);
 
   const under = project.threads.filter((t) => stateOf(t).group !== "Finished");
-  const from = project.threads.find((t) => t.name === shown.from)?.title ?? shown.from;
+  const labels = labelsOf(project.threads);
+  const from = shown.from && (labels.get(shown.from) ?? shown.from);
   // Chosen before it ended. Left out without a word, the request would be another one, and could start twice.
   const hasEnded = shown.from !== undefined && !under.some((t) => t.name === shown.from);
   // The weakest is what an agent has without a level.
@@ -224,7 +225,7 @@ export function RequestScreen({ project, running }: { project: ProjectView; runn
                   {hasEnded ? <option value={shown.from}>{from}</option> : null}
                   {under.map((t) => (
                     <option key={t.name} value={t.name}>
-                      {t.title}
+                      {labels.get(t.name)}
                     </option>
                   ))}
                 </Picker>
