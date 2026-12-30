@@ -21,6 +21,7 @@ const isThread = shape<Thread>({
       text: isText,
       why: maybe(isText),
       options: listOf(shape({ label: isText, effect: isText, example: maybe(isText) })),
+      message: maybe(isText),
     }),
   ),
   reason: maybe(isText),

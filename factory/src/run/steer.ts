@@ -38,12 +38,12 @@ async function handle(s: State, id: string) {
   const reply = "answer" in out ? out.answer : "question" in out ? out.question : out.ack;
   // A change, or the end: an update from main goes first, before the message counts as handled.
   if ("ack" in out) await undoUpdate(s);
-  // An answer leaves the question open, and so does the same question again.
-  const isOver = "ack" in out || ("question" in out && out.question !== s.question);
-  const question = isOver ? askedApart(s) : undefined;
+  const question = "answer" in out ? undefined : askedApart(s); // an answer leaves the question open
   (s.messages ??= []).push({ id, words, reply, question });
-  if ("question" in out) s.question = out.question;
+  if ("question" in out) Object.assign(s, { question: out.question, askedBy: id });
   if ("answer" in out || "question" in out) return save(s);
+  s.question = undefined;
+  s.askedBy = undefined;
   s.updateFailed = undefined;
   s.onlyUpdate = undefined;
   if ("stop" in out) block(s, `${out.stop}\nTo go on, start a new feature.`);
@@ -57,7 +57,6 @@ async function handle(s: State, id: string) {
     recipe,
     replan: !!s.plan,
     phase: recipe === "feature" ? "plan" : "setup",
-    question: undefined,
     specProblem: undefined,
     blocked: undefined,
     ...fresh,

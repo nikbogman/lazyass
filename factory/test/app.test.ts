@@ -911,6 +911,73 @@ describe.skipIf(!installed)("the page", () => {
     expect(await page.look()).toMatch(/And make it blue[^]*Will do: the new way/);
   });
 
+  test("shows both of two questions in the same words, and keeps the open one of a cancelled thread", async () => {
+    const question = "Delete the old scores too?";
+    const w = world({
+      scenario: {
+        dispatch: ["feature", "question"],
+        plan: [{ gate: "p" }, "spec problem: the list has no ratings"],
+        reply: [`question: ${question} Recommended: no`, "change"],
+      },
+    });
+    const wait = () => w.cli(["status", "feat", "--wait"]);
+    await w.cli(["start", "--name", "feat", "--recipe", "feature", "add the feature"]);
+    await w.atGate("p");
+    await w.cli(["steer", "feat", "hm"]);
+    w.go("p");
+    await wait();
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.open("/threads/feat");
+    expect((await page.wait(question)).split(question)).toHaveLength(2);
+    await w.cli(["steer", "feat", "no"]);
+    await wait();
+    await page.wait("Will do: the new way");
+    const both = /"hm"[^]*Delete the old[^]*"no"[^]*Will do[^]*Delete the old/;
+    await until(async () => both.test(await page.look()));
+    await w.cli(["cancel", "feat"]);
+    const cancelled = await page.wait("Cancelled by you");
+    expect(cancelled).toMatch(both);
+    expect(cancelled.split(question)).toHaveLength(3);
+  });
+
+  test("keeps what was not sent to a thread that can be resumed, and sends it then", async () => {
+    const work = { gate: "g", write: { "feature.txt": "done" }, commit: true };
+    const w = world({ scenario: { build: [work] } });
+    write(w.scenario, { "gh-fails": "" });
+    await w.cli(["start", "--name", "feat", "add the feature"]);
+    await w.atGate("g");
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    // The message arrives when the thread is stuck already.
+    const slow = between(port, async (pass, body) => {
+      await until(() => w.state().status !== "running" || existsSync(join(w.scenario, "at-gh")));
+      return pass({ body });
+    });
+    const page = browse(w, slow);
+    await page.open(pathOf(link));
+    await page.open("/threads/feat");
+    await page.type(/textbox "Ask for a change"/, "Make it blue", "phone", true);
+    await page.type(/textbox "Ask for a change"/, "And bigger");
+    w.go("g");
+    const stuck = "Not sent: this thread is stuck. Resume it first.";
+    await until(async () => (await page.look()).split(stuck).length === 3); // the message and the text in the field
+    expect(await page.look()).not.toMatch(/has ended|takes it along|Send again/);
+
+    rmSync(join(w.scenario, "gh-fails"));
+    write(w.scenario, { "gh-gate": "" });
+    await page.click(/button "Resume"/);
+    await until(() => existsSync(join(w.scenario, "at-gh")));
+    const running = await page.wait("Not sent: this thread took no messages then.");
+    expect(running).toContain("And bigger");
+    expect(running).not.toMatch(/has ended|is stuck/);
+    await page.click(/button "Send again"/);
+    await page.wait("This is read after the current step.");
+    rmSync(join(w.scenario, "gh-gate"));
+    await until(() => w.state().status === "done");
+    expect(w.state().messages).toMatchObject([{ words: "Make it blue", reply: "Will do: the new way" }]);
+  });
+
   test("resumes a thread that failed inside lazyass, and says at which step that was", async () => {
     const w = world({ scenario: { build: [{ delete: ["missing.txt"] }] } });
     expect(await w.feature()).toContain("missing.txt");

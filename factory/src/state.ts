@@ -145,6 +145,11 @@ type Common = {
   messages?: { id: string; words: string; reply: string; question?: string }[];
   /** The Dispatcher's open question. It stays while the run handles the answer. */
   question?: string;
+  /**
+   * Where the open question was asked: the id of the message whose reply it is, or "dispatch" if it is no reply. Missing
+   * in states of older versions.
+   */
+  askedBy?: string;
   /** The direction changed: the Planner has to revise the plan. */
   replan?: boolean;
   /** The reviews before the last change don't count against the limits. */
@@ -250,6 +255,7 @@ const isCommon = shape<Common>({
   mapDrift: maybe(isNumber),
   messages: maybe(listOf(shape({ id: isText, words: isText, reply: isText, question: maybe(isText) }))),
   question: maybe(isText),
+  askedBy: maybe(isText),
   replan: maybe(isFlag),
 });
 
@@ -318,9 +324,12 @@ export const undoable = ({ base, baseSha, reviews, fixed, roundsFrom, app, test,
   addedTests,
 });
 
+/** The id of the message whose reply is the open question, if one is. Older versions didn't save that: there, words tell. */
+export const askedInReplyTo = (s: State): string | undefined =>
+  s.messages?.findLast((m) => (s.askedBy === undefined ? m.reply === s.question : m.id === s.askedBy))?.id;
+
 /** The open question, unless a reply holds it: then the conversation has it already. */
-export const askedApart = (s: State): string | undefined =>
-  s.messages?.some((m) => m.reply === s.question) ? undefined : s.question;
+export const askedApart = (s: State): string | undefined => (askedInReplyTo(s) ? undefined : s.question);
 
 /** How the reason starts when an error nobody expected ended the run. */
 export const FAILED_INSIDE = "lazyass failed:";

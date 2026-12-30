@@ -40,6 +40,7 @@ async function dispatch(s: State) {
   const out = await produce(s, AGENTS.dispatcher, prompt);
   if ("stop" in out && /^question:/i.test(out.stop)) {
     rmSync(stateFile(s, "spec.md"), { force: true }); // or the next Dispatcher step would keep it
+    s.askedBy = "dispatch";
     return ask(s, out.stop.replace(/^question:\s*/i, ""));
   }
   if ("stop" in out) block(s, `${out.stop}\nTo go on, start a new feature with your answer in --context.`);

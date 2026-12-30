@@ -74,7 +74,7 @@ const NOT_ALLOWED: Record<Exclude<Asked, "update">, string> = {
   start: "the thread it builds on can't be used.",
   clean: "nothing can be removed now.",
   settings: "it can't be changed now.",
-  message: "this thread has ended.",
+  message: "this thread took no messages then.",
   pause: "nothing is running.",
   resume: "there is nothing to resume.",
   cancel: "this thread is finished already.",

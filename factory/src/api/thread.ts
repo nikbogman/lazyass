@@ -10,11 +10,11 @@ import { checkSpec } from "../agents/parse.ts";
 import { listFindings } from "../agents/prompt.ts";
 import { hasCode } from "../errors.ts";
 import { featureDir, screenshotDir, worktreeDir } from "../paths.ts";
-import { askedApart, lastReview, load, type State } from "../state.ts";
+import { askedApart, askedInReplyTo, lastReview, load, type State } from "../state.ts";
 import { step } from "../step.ts";
 import { pullRequestOf } from "./pull-requests.ts";
 import { knownReason, reasonOf } from "./reason.ts";
-import type { Thread } from "./types.ts";
+import type { Question, Thread } from "./types.ts";
 
 /** The agent of each phase that has one. */
 const AGENT_OF: Partial<Record<State["phase"], string>> = {
@@ -48,6 +48,13 @@ function stuckness(s: State, lastStep: string | undefined): { reason?: string; n
   const isReview = current && /^(Still blocking after|The same finding was blocking)/.test(s.reason);
   const more = isReview ? "review" : isBoth ? "notes" : undefined;
   return { reason: reasonOf(s, { lastStep, more }), notes };
+}
+
+/** An older version may have left one that was answered, so of those a cancelled thread shows none. */
+function questionOf(s: State, isBeingAnswered: boolean): Question | undefined {
+  if (s.status === "waiting") return { text: s.question, options: [], message: askedInReplyTo(s) };
+  const left = s.status === "cancelled" && s.askedBy !== undefined && !isBeingAnswered ? askedApart(s) : undefined;
+  return left === undefined ? undefined : { text: left, options: [] };
 }
 
 /** A Builder that found a quick too big says why in its own words, and it has seen what the checks print. */
@@ -97,7 +104,7 @@ export function threadOf({ state, overlaps, pending, runs }: Details, project: P
     step: step(s),
     agent: s.status === "running" && !stopped && !limitUntil ? AGENT_OF[s.phase] : undefined,
     actions: allowed(s),
-    question: s.status === "waiting" ? { text: s.question, options: [] } : undefined,
+    question: questionOf(s, pending.length > 0),
     ...stuckness(s, runs.at(-1)?.step),
     goal: sections["Goal"],
     tried: s.app && "report" in s.app ? items(s.app.report.tried) : [],

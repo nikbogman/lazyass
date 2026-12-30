@@ -12,7 +12,7 @@ A conversation: what the user asked, what was said since, and how it stands now.
 - A thread that is being built says which task it is at, such as "Building task 2 of 3", with a list of all tasks.
 - If another unfinished thread changes some of the same files, it says so.
 - A question from an agent is shown large. The text field under it says "Type your answer".
-- After the answer the question stays in the conversation, above the answer and as said by the Dispatcher. The reply is below the answer.
+- After the answer the question stays in the conversation, above the answer and as said by the Dispatcher. The reply is below the answer. A question that was still open when the thread was cancelled stays too.
 - The text field sends with Enter or with its arrow. The message shows at once. The reply comes when the agents have read it, between two steps. Until then "This is read after the current step." is under it, or "This is read once you resume." if the thread is paused, pausing or stopped.
 - While a thread runs or waits its turn, "More" at the top has "Pause" and "Cancel thread". One that waits for something else, is paused, stuck or not merged yet can be cancelled there too.
 - "Pause" waits for the step that is going on, and says "It pauses as soon as this step is done." A paused thread says "Paused by you" and has a button "Resume".
@@ -21,6 +21,7 @@ A conversation: what the user asked, what was said since, and how it stands now.
 - A thread that waits its turn says how many are running.
 - "Cancel thread" asks first. "Keep it" and Escape change nothing. "Cancelling" is above the text field until it is done.
 - A thread that is stuck, finished or cancelled takes no messages. In place of the text field it has "New request" and says why.
+- What was not sent to a thread that is stuck and has "Resume" stays there, and can be sent once it goes on.
 - "Update from main" in "More" of a finished thread brings in what is new on main, or says the one reason why it did not, such as "Not updated: main has not moved."
 - What was typed and not sent is still there after a reload.
 
