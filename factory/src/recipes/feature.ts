@@ -16,7 +16,8 @@ import {
   visibleAsk,
 } from "../agents/prompt.ts";
 import { appHelp, verify } from "../app-checks/verify.ts";
-import { branchOf, changedFiles, git, hasChanges } from "../git.ts";
+import { branchOf, changedFiles, hasChanges } from "../branch.ts";
+import { git } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";

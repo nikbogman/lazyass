@@ -1,6 +1,8 @@
 // Which unfinished features touch the same files. Only a warning for `status`: nothing waits or stops for it.
 import { planPaths } from "../agents/parse.ts";
-import { branchOf, covers, gitTry, zlist } from "../git.ts";
+import { branchOf } from "../branch.ts";
+import { gitTry, zlist } from "../git.ts";
+import { covers } from "../patterns.ts";
 import type { State } from "../state.ts";
 
 export type Overlap = { other: State; files: string[] };

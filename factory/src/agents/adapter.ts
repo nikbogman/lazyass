@@ -1,7 +1,7 @@
 // The only part that knows how to start a vendor's coding agent.
+import type { Level } from "../config.ts";
 import { isFlag, isNumber, isTable, isText } from "../guards.ts";
 import { exec } from "../process.ts";
-import type { Level } from "../state.ts";
 
 export type Permissions = { tools: string[]; allow: string[]; deny: string[] };
 /** An MCP server over stdio for this agent, and the tools of it that the agent may use. */

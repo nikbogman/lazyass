@@ -6,11 +6,12 @@ import type { Permissions } from "../agents/adapter.ts";
 import { callAgent, NEVER, secretRules, tail } from "../agents/agents.ts";
 import { parseMapReport } from "../agents/parse.ts";
 import { blocks } from "../agents/prompt.ts";
-import { git, loadConfig, zlist } from "../git.ts";
+import { type Config, loadConfig } from "../config.ts";
+import { git, zlist } from "../git.ts";
 import { lockFile } from "../lock.ts";
 import { home, worktreeDir } from "../paths.ts";
 import { killChildren } from "../process.ts";
-import { type Config, logTo, type State } from "../state.ts";
+import { logTo, type State } from "../state.ts";
 import { findBrowser } from "./browser.ts";
 import { browserMcp, removeProfile, startApp } from "./verify.ts";
 

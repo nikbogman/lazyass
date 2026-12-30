@@ -1,5 +1,5 @@
 // The parts of a prompt that more than one agent is shown.
-import { offLimits } from "../git.ts";
+import { offLimits } from "../patterns.ts";
 import type { Finding, State } from "../state.ts";
 
 /** Joins the parts that apply. */

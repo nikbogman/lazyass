@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import type { Overlap } from "../actions/overlap.ts";
 import { existing, revive } from "../actions/shared.ts";
 import { type Details, statusOf, statusOfAll } from "../actions/status.ts";
-import { branchOf } from "../git.ts";
+import { branchOf } from "../branch.ts";
 import { alive } from "../lock.ts";
 import { hasScreenshots, logPath, screenshotDir, worktreeDir } from "../paths.ts";
 import { pauseFile } from "../run/mail.ts";

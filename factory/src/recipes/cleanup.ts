@@ -1,7 +1,7 @@
 // The cleanup recipe: an Explorer lists what to remove, a Builder adds missing tests, another removes, then review.
 import { AGENTS, markdown, produce } from "../agents/agents.ts";
 import { blocks, checksPart, contextPart, offLimitsPart, requestPart, said, specPart } from "../agents/prompt.ts";
-import { changesSince, filesBetween, hasChanges, headOf } from "../git.ts";
+import { changesSince, filesBetween, hasChanges, headOf } from "../branch.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
 import { type State, update } from "../state.ts";

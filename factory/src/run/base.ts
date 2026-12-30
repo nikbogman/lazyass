@@ -1,6 +1,7 @@
 // The base of a feature that builds on another one, named with `--from`.
+import { branchOf } from "../branch.ts";
 import { ActionError } from "../errors.ts";
-import { baseOf, branchOf, git, gitTry, isAncestor } from "../git.ts";
+import { baseOf, git, gitTry, isAncestor } from "../git.ts";
 import { load, type State } from "../state.ts";
 import { mergedInto, pullRequest } from "./pull-request.ts";
 

@@ -4,7 +4,7 @@ import { chmodSync, cpSync, renameSync, rmSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 import type { Projects } from "../src/api/types.ts";
-import { loadConfig } from "../src/git.ts";
+import { loadConfig } from "../src/config.ts";
 import { killTree } from "../src/process.ts";
 import { cleanup, CONFIG, REPO, sh, world, write } from "./helpers.ts";
 

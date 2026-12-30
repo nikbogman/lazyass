@@ -2,16 +2,13 @@
 import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { type Config, isLevel } from "./config.ts";
 import { ActionError, hasCode, messageOf } from "./errors.ts";
 import { type Check, isFlag, isNumber, isTable, isText, listOf, maybe, oneOf, shape } from "./guards.ts";
 import { featureDir, logPath } from "./paths.ts";
 
 export const RECIPES = ["quick", "bugfix", "cleanup", "feature"] as const;
 export type Recipe = (typeof RECIPES)[number];
-/** How capable a model an agent needs. Ordered from weak to strong: `callAgent` relies on it. */
-export const LEVELS = ["standard", "strong", "max"] as const;
-export type Level = (typeof LEVELS)[number];
-export const isLevel = oneOf(LEVELS);
 const PHASES = [
   "dispatch",
   "plan",
@@ -28,21 +25,6 @@ const PHASES = [
   "blocked",
 ] as const;
 
-/** `lazyass.toml`. */
-export type Config = {
-  setup: string[];
-  copy: string[];
-  check: string[];
-  /** A fast command that the Builder may run with file paths added. lazyass never runs it. */
-  quickCheck?: string;
-  preview?: string;
-  deploy?: string;
-  offLimits: string[];
-  /** The lowest level any agent runs at. `start --level` wins over `lazyass.toml`. */
-  level?: Level;
-  /** How the Verifier checks a change in the app. */
-  verify?: { map: string; start: string; hosts: string[] };
-};
 export type Finding = { id: string; blocking: boolean; title: string; body: string };
 /** Whether the change can be seen in the app: what to look at, or why not. */
 export type Visible = { yes: boolean; why: string };

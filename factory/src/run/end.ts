@@ -2,7 +2,8 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { discardNoise, git, hasChanges } from "../git.ts";
+import { discardNoise, hasChanges } from "../branch.ts";
+import { git } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import { type State, update } from "../state.ts";
 import { mailLock, pauseFile } from "./mail.ts";

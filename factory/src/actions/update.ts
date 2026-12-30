@@ -1,6 +1,7 @@
 // Bringing a finished feature with an open pull request up to date with main, or one with `--from` with its base.
+import { branchOf, uncommitted } from "../branch.ts";
 import { messageOf } from "../errors.ts";
-import { branchOf, git, gitTry, uncommitted } from "../git.ts";
+import { git, gitTry } from "../git.ts";
 import { lock } from "../lock.ts";
 import { worktreeDir } from "../paths.ts";
 import { type Base, baseFor } from "../run/base.ts";

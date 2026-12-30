@@ -2,8 +2,9 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { branchOf, uncommitted } from "../branch.ts";
 import { messageOf } from "../errors.ts";
-import { branchOf, git, gitTry, uncommitted } from "../git.ts";
+import { git, gitTry } from "../git.ts";
 import { lock } from "../lock.ts";
 import { home, isWhole, worktreeDir } from "../paths.ts";
 import { pullRequest } from "../run/pull-request.ts";

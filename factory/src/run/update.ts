@@ -6,22 +6,11 @@ import { join } from "node:path";
 import { describe, markdown, read } from "../agents/agents.ts";
 import { planPaths } from "../agents/parse.ts";
 import { blocks } from "../agents/prompt.ts";
+import { branchOf, changesSince, discardNoise, filesBetween, forbidden, hasChanges, headOf } from "../branch.ts";
 import { messageOf } from "../errors.ts";
-import {
-  branchOf,
-  changesSince,
-  covers,
-  discardNoise,
-  filesBetween,
-  forbidden,
-  git,
-  hasChanges,
-  headOf,
-  isAncestor,
-  mergeTree,
-  zlist,
-} from "../git.ts";
+import { git, isAncestor, mergeTree, zlist } from "../git.ts";
 import { featureDir, worktreeDir } from "../paths.ts";
+import { covers } from "../patterns.ts";
 import { bugfixReviewing } from "../recipes/bugfix.ts";
 import { buildUntilGreen, runChecks } from "../recipes/build.ts";
 import { cleanupReviewing } from "../recipes/cleanup.ts";

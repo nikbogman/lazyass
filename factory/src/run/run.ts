@@ -3,8 +3,8 @@ import { rmSync } from "node:fs";
 
 import { AGENTS, chosenRecipe, markdown, produce, stateFile } from "../agents/agents.ts";
 import { blocks, contextPart, offLimitsPart, requestPart, said } from "../agents/prompt.ts";
+import { clearIndexLock, commitAll, discardNoise } from "../branch.ts";
 import { messageOf } from "../errors.ts";
-import { clearIndexLock, commitAll, discardNoise } from "../git.ts";
 import { lock } from "../lock.ts";
 import { isWhole, worktreeDir } from "../paths.ts";
 import { bugfix } from "../recipes/bugfix.ts";

@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { claudeArgs } from "../src/agents/adapter.ts";
 import { parseCause, parsePlan, parseVerified } from "../src/agents/parse.ts";
-import { loadConfig } from "../src/git.ts";
+import { loadConfig } from "../src/config.ts";
 import { killTree } from "../src/process.ts";
 import { CAUSE, PLAN, REPORT } from "./fake.ts";
 import { cleanup, CONFIG, running, sh, toml, until, world, write } from "./helpers.ts";

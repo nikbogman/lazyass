@@ -10,7 +10,7 @@ import {
   specPart,
   visibleAsk,
 } from "../agents/prompt.ts";
-import { changesSince, filesBetween, hasChanges, headOf } from "../git.ts";
+import { changesSince, filesBetween, hasChanges, headOf } from "../branch.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
 import { type Cause, type FailingTest, save, type State, update } from "../state.ts";

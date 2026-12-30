@@ -4,7 +4,7 @@ import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node
 import { stateFile } from "../agents/agents.ts";
 import { parseBigger, withRecipe } from "../agents/parse.ts";
 import { blocks } from "../agents/prompt.ts";
-import { changedFiles } from "../git.ts";
+import { changedFiles } from "../branch.ts";
 import { Redirect, stuck } from "../run/end.ts";
 import { type State, update } from "../state.ts";
 
