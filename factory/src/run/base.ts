@@ -1,5 +1,5 @@
 // The base of a feature that builds on another one, named with `--from`.
-import { branchOf } from "../branch.ts";
+import { branchOf, featureOf, refOf } from "../branch.ts";
 import { ActionError } from "../errors.ts";
 import { baseOf, git, gitTry, isAncestor } from "../git.ts";
 import { load, type State } from "../state.ts";
@@ -22,7 +22,7 @@ export async function startingPoint(other: string, project: string): Promise<str
   // No lock: a run holds it. An update saves the state before the branch moves and clears it after, so reading
   // the state on both sides of the branch sees one. Then the branch may hold conflict markers.
   const first = load(other);
-  const head = await gitTry(project, ["rev-parse", "--verify", "-q", `refs/heads/${branchOf(other)}^{commit}`]);
+  const head = await gitTry(project, ["rev-parse", "--verify", "-q", `${refOf(other)}^{commit}`]);
   if (head.code !== 0)
     throw new ActionError("not_allowed", `"${other}" has no branch ${branchOf(other)} to start from.`);
   return first?.updating?.before ?? load(other)?.updating?.before ?? head.out.trim();
@@ -30,8 +30,7 @@ export async function startingPoint(other: string, project: string): Promise<str
 
 /** The feature whose branch is the base, if it is one: otherwise the base is the default branch already. */
 export function parentOf(s: Pick<State, "from" | "base">): string | undefined {
-  const prefix = branchOf("");
-  if (s.from && s.base.startsWith(prefix)) return s.base.slice(prefix.length);
+  return s.from && featureOf(s.base);
 }
 
 export type Base = {
@@ -125,7 +124,7 @@ export async function baseFor(s: State): Promise<Base> {
       const { into, commit } = await mergedInto(s.project, parent.prUrl);
       links.push({ name, into, commit, head });
       visited.add(name);
-      const next = into.startsWith(branchOf("")) ? into.slice(branchOf("").length) : undefined;
+      const next = featureOf(into);
       name = next && !visited.has(next) && load(next)?.project === s.project ? next : undefined;
     }
   }

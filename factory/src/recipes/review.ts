@@ -4,10 +4,10 @@ import { dirname } from "node:path";
 
 import { produce } from "../agents/agents.ts";
 import { stateFile } from "../agents/files.ts";
-import { blocks, listFindings, mapNote, requestPart, said, specPart } from "../agents/prompt.ts";
+import { blocks, earlier, listFindings, mapNote, requestPart, said, specPart } from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
 import { appHelp, verify } from "../app-checks/verify.ts";
-import { branchOf, hasChanges } from "../branch.ts";
+import { hasChanges, refOf } from "../branch.ts";
 import { git } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import { block, stuck } from "../run/end.ts";
@@ -29,29 +29,14 @@ export const lastReview = (s: State) => s.reviews.at(-1) ?? [];
 
 async function review(s: State, o: Reviewing) {
   update(s, { phase: "review" });
-  const diff = await git(worktreeDir(s.name), [
-    "diff",
-    "--no-ext-diff",
-    "--no-textconv",
-    "--no-color",
-    s.baseSha,
-    `refs/heads/${branchOf(s.name)}`,
-    "--",
-  ]);
+  const plain = ["--no-ext-diff", "--no-textconv", "--no-color"];
+  const diff = await git(worktreeDir(s.name), ["diff", ...plain, s.baseSha, refOf(s.name), "--"]);
   const patch = stateFile(s, "diff.patch");
   mkdirSync(dirname(patch), { recursive: true });
   rmSync(patch, { recursive: true, force: true }); // never write through a link
   writeFileSync(patch, diff);
-  // Every blocking finding so far, so a fixed one that returns gets its old id.
   // The Verifier's (V) are its own to repeat.
-  const blocking = [
-    ...new Map(
-      s.reviews
-        .flat()
-        .filter((f) => f.blocking && !f.id.startsWith("V"))
-        .map((f) => [f.id, f]),
-    ).values(),
-  ];
+  const blocking = earlier(s, (f) => f.blocking && !f.id.startsWith("V"));
   const notes = lastReview(s).filter((f) => !f.blocking);
   const prompt = blocks(
     requestPart(s),

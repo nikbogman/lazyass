@@ -1,10 +1,11 @@
 // The bugfix recipe: an Explorer finds the cause, a Builder writes a failing test and then the fix, then review.
 import { produce } from "../agents/agents.ts";
-import { markdown } from "../agents/files.ts";
+import { limitsOf } from "../agents/files.ts";
 import {
   blocks,
   checksPart,
   contextPart,
+  listFiles,
   offLimitsPart,
   requestPart,
   said,
@@ -15,7 +16,7 @@ import { AGENTS } from "../agents/roles.ts";
 import { changesSince, filesBetween, hasChanges, headOf } from "../branch.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
-import { type Cause, type FailingTest, save, type State, update } from "../state.ts";
+import { type Cause, save, type State, update } from "../state.ts";
 import { buildUntilGreen, checkUntouched, runBuilder, runChecks } from "./build.ts";
 import { type Reviewing, reviewLoop } from "./review.ts";
 
@@ -62,34 +63,27 @@ async function failingTest(s: State, attempts: number, cause: string) {
   await stuck(s, `The checks still don't fail after ${attempts} attempts at a test, so nothing shows the bug.`);
 }
 
-/** The files of the failing test that were changed or deleted since it was seen failing. */
-const testChanges = async (s: State) => (s.test ? changesSince(s, s.test.sha, s.test.files) : "");
-
-const testFiles = (test: FailingTest) => test.files.map((f) => `\`${f}\``).join(", ");
-
 /** The cause, and what is known about its test, as the agents are told. */
 function known(s: State) {
   const cause = `## Cause\n${s.cause?.text ?? ""}`;
   // The check output stays between local agents: it may print secrets.
   const test = s.test
-    ? `A test that shows the bug is committed, in ${testFiles(s.test)}. Don't weaken or delete it. When it was written the checks failed like this (don't copy this into your notes):\n${s.test.output}`
+    ? `A test that shows the bug is committed, in ${listFiles(s.test.files)}. Don't weaken or delete it. When it was written the checks failed like this (don't copy this into your notes):\n${s.test.output}`
     : `There is no automated test: ${s.cause?.noTest}`;
   return { cause, test };
 }
 
 export function bugfixReviewing(s: State): Reviewing {
-  const { meta } = markdown("recipes/bugfix.md");
   const { cause, test } = known(s);
   return {
-    attempts: Number(meta.attempts),
-    rounds: Number(meta.rounds),
+    ...limitsOf("bugfix"),
     checklist: "behaviour",
     forReviewer: async () => {
       if (!s.test) return `${cause}\n\n## Test\n${test}`;
-      const changed = await testChanges(s);
+      const changed = await changesSince(s, s.test);
       return blocks(
         cause,
-        `## The failing test\nWritten before the fix, in ${testFiles(s.test)}. The checks then failed with the output below. Did they fail for the right reason? Don't quote the output in your findings.\n${s.test.output}`,
+        `## The failing test\nWritten before the fix, in ${listFiles(s.test.files)}. The checks then failed with the output below. Did they fail for the right reason? Don't quote the output in your findings.\n${s.test.output}`,
         changed && `## The test was changed after that\nJudge whether it was weakened.\n${changed}`,
       );
     },
@@ -98,7 +92,7 @@ export function bugfixReviewing(s: State): Reviewing {
 }
 
 export async function bugfix(s: State) {
-  const attempts = Number(markdown("recipes/bugfix.md").meta.attempts);
+  const { attempts } = limitsOf("bugfix");
   const { noTest } = s.cause ?? (await findCause(s));
   if (!noTest && !s.test) await failingTest(s, attempts, known(s).cause);
   if (!s.task) {
@@ -113,12 +107,12 @@ export async function bugfix(s: State) {
 /** For the pull request. Never the check output. */
 export async function bugSections(s: State): Promise<string[]> {
   if (!s.cause) return [];
-  const changed = await testChanges(s);
+  const changed = await changesSince(s, s.test);
   const test = s.cause.noTest
     ? `No automated test: ${s.cause.noTest}`
     : !s.test
       ? "No failing test was written."
-      : `A test was added and failed before the fix: ${testFiles(s.test)}.` +
+      : `A test was added and failed before the fix: ${listFiles(s.test.files)}.` +
         (changed ? `\nIt was changed or deleted after that:\n${changed.replace(/^/gm, "- ")}` : "");
   return [`## Cause\n${s.cause.summary}`, `## Test\n${test}`];
 }

@@ -1,7 +1,16 @@
 // The cleanup recipe: an Explorer lists what to remove, a Builder adds missing tests, another removes, then review.
 import { produce } from "../agents/agents.ts";
-import { markdown } from "../agents/files.ts";
-import { blocks, checksPart, contextPart, offLimitsPart, requestPart, said, specPart } from "../agents/prompt.ts";
+import { limitsOf } from "../agents/files.ts";
+import {
+  blocks,
+  checksPart,
+  contextPart,
+  listFiles,
+  offLimitsPart,
+  requestPart,
+  said,
+  specPart,
+} from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
 import { changesSince, filesBetween, hasChanges, headOf } from "../branch.ts";
 import { block, stuck } from "../run/end.ts";
@@ -21,16 +30,11 @@ async function listRemovals(s: State) {
   return removals;
 }
 
-/** The tests added first that were changed or deleted since. */
-const testChanges = async (s: State) => (s.addedTests ? changesSince(s, s.addedTests.sha, s.addedTests.files) : "");
-
-const names = (files: string[]) => files.map((f) => `\`${f}\``).join(", ");
-
 /** The list and the rules for removing it, as the agents are told. */
 function listed(s: State) {
   const list = `## What the Explorer listed\n${s.removals?.text ?? ""}`;
   const keep = s.addedTests
-    ? `The tests added first, in ${names(s.addedTests.files)}, hold the behaviour in place: don't weaken or delete them.`
+    ? `The tests added first, in ${listFiles(s.addedTests.files)}, hold the behaviour in place: don't weaken or delete them.`
     : undefined;
   const rules = blocks(
     "Behaviour must not change. What is under ## Unsure stays. A listed item that turns out to be used stays too: say so in a line of your progress notes.\nTests that cover only removed code may go with it.",
@@ -40,18 +44,16 @@ function listed(s: State) {
 }
 
 export function cleanupReviewing(s: State): Reviewing {
-  const { meta } = markdown("recipes/cleanup.md");
   const { list, rules } = listed(s);
   return {
-    attempts: Number(meta.attempts),
-    rounds: Number(meta.rounds),
+    ...limitsOf("cleanup"),
     checklist: "cleanup",
     forReviewer: async () => {
-      const changed = await testChanges(s);
+      const changed = await changesSince(s, s.addedTests);
       return blocks(
         list,
         s.addedTests
-          ? `## Tests added first\nBefore anything was removed, commits changed these files: ${names(s.addedTests.files)}.`
+          ? `## Tests added first\nBefore anything was removed, commits changed these files: ${listFiles(s.addedTests.files)}.`
           : `## Tests added first\nNone: ${s.removals?.noTests}`,
         changed && `## The tests were changed after that\nJudge whether they were weakened.\n${changed}`,
       );
@@ -61,7 +63,7 @@ export function cleanupReviewing(s: State): Reviewing {
 }
 
 export async function cleanup(s: State) {
-  const attempts = Number(markdown("recipes/cleanup.md").meta.attempts);
+  const { attempts } = limitsOf("cleanup");
   // Before the Explorer, so that no agent runs for nothing.
   await checkUntouched(s, "so unchanged behaviour couldn't be shown");
   const removals = s.removals ?? (await listRemovals(s));
@@ -90,12 +92,12 @@ export async function cleanup(s: State) {
 /** For the pull request. Never the check output. */
 export async function cleanupSections(s: State): Promise<string[]> {
   if (!s.removals) return [];
-  const changed = await testChanges(s);
+  const changed = await changesSince(s, s.addedTests);
   const tests = s.removals.noTests
     ? `None were added: ${s.removals.noTests}`
     : !s.addedTests
       ? "The missing tests were not finished."
-      : `Added before anything was removed: ${names(s.addedTests.files)}.` +
+      : `Added before anything was removed: ${listFiles(s.addedTests.files)}.` +
         (changed ? `\nChanged or deleted after that:\n${changed.replace(/^/gm, "- ")}` : "\nNot changed after that.");
   return [
     `## Listed for removal\n${s.removals.remove}`,

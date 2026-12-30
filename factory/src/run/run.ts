@@ -2,7 +2,7 @@
 import { rmSync } from "node:fs";
 
 import { produce } from "../agents/agents.ts";
-import { markdown, stateFile } from "../agents/files.ts";
+import { limitsOf, markdown, stateFile } from "../agents/files.ts";
 import { blocks, contextPart, offLimitsPart, requestPart, said } from "../agents/prompt.ts";
 import { AGENTS, chosenRecipe } from "../agents/roles.ts";
 import { clearIndexLock, commitAll, discardNoise } from "../branch.ts";
@@ -47,7 +47,7 @@ async function dispatch(s: State) {
 }
 
 async function quick(s: State) {
-  const attempts = Number(markdown("recipes/quick.md").meta.attempts);
+  const { attempts } = limitsOf("quick");
   // A chosen quick stays one: the user asked for less.
   await buildUntilGreen(s, { attempts, mustChange: true, mayMoveUp: s.forced !== "quick" });
 }

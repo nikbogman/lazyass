@@ -3,7 +3,7 @@ import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { produce } from "../agents/agents.ts";
-import { blocks, requestPart, said, specPart } from "../agents/prompt.ts";
+import { blocks, earlier, requestPart, said, specPart } from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
 import { discardNoise, headOf } from "../branch.ts";
 import { messageOf } from "../errors.ts";
@@ -67,14 +67,7 @@ export async function verify(s: State, review: Finding[]) {
       s.app = { sha, passed: false, notChecked: "the app did not start" };
     } else {
       update(s, { phase: "verify" });
-      const earlier = [
-        ...new Map(
-          s.reviews
-            .flat()
-            .filter((f) => f.id.startsWith("V") && f.id !== NO_START)
-            .map((f) => [f.id, f]),
-        ).values(),
-      ];
+      const found = earlier(s, (f) => f.id.startsWith("V") && f.id !== NO_START);
       const prompt = blocks(
         requestPart(s),
         said(s),
@@ -82,8 +75,8 @@ export async function verify(s: State, review: Finding[]) {
         `## Feature map\n\`${config.map}/\`, starting at \`${config.map}/README.md\`.`,
         `## What to look at\n${visible.why}`,
         "## The change\n`.lazyass/diff.patch` is the whole diff, to know what this change touches.",
-        earlier.length &&
-          `## Findings of earlier checks\n${earlier.map((f) => `${f.id} ${f.title}\n${f.body}`).join("\n\n")}`,
+        found.length &&
+          `## Findings of earlier checks\n${found.map((f) => `${f.id} ${f.title}\n${f.body}`).join("\n\n")}`,
       );
       const mcp = browserMcp({ url: app.url, hosts: config.hosts, shots, profile });
       const out = await produce(s, AGENTS.verifier, prompt, { mcp });

@@ -2,7 +2,7 @@
 import { cpSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
-import { git, untracked, zlist } from "../git.ts";
+import { git, tracked, untracked } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import { commands } from "../recipes/build.ts";
 import { save, type State, update } from "../state.ts";
@@ -10,7 +10,7 @@ import { stuck } from "./end.ts";
 
 async function copyFiles(s: State) {
   const wt = worktreeDir(s.name);
-  const tracked = new Set(zlist(await git(wt, ["ls-files", "-z"])));
+  const committed = await tracked(wt);
   const root = realpathSync(s.project);
   const copied = new Set(s.copied);
   for (const pattern of s.config.copy) {
@@ -22,7 +22,7 @@ async function copyFiles(s: State) {
         : [match];
       for (const file of files) {
         const path = file.split(sep).join("/");
-        if (tracked.has(path)) continue; // the worktree has the committed version already
+        if (committed.has(path)) continue; // the worktree has the committed version already
         const real = realpathSync(join(s.project, file));
         if (relative(root, real).startsWith("..")) throw new Error(`copy: ${path} points outside the project.`);
         mkdirSync(dirname(join(wt, file)), { recursive: true });

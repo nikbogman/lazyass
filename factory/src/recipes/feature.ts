@@ -2,11 +2,12 @@
 import { rmSync } from "node:fs";
 
 import { produce } from "../agents/agents.ts";
-import { markdown, stateFile } from "../agents/files.ts";
+import { limitsOf, stateFile } from "../agents/files.ts";
 import {
   blocks,
   checksPart,
   contextPart,
+  listFiles,
   offLimitsPart,
   requestPart,
   said,
@@ -32,7 +33,7 @@ const revision = (s: State, plan: Plan) =>
 /** A cleanup whose direction changed after the list was made. The Planner has no shell to see what was done. */
 async function cleanupSoFar(s: State) {
   if (!s.removals) return;
-  const tests = s.addedTests?.files.map((f) => `\`${f}\``).join(", ");
+  const tests = s.addedTests && listFiles(s.addedTests.files);
   return blocks(
     "## Work done before the change of direction\nThis started as a cleanup. Any commits so far are on the branch, and the checks may fail now.",
     `### What the Explorer listed\n${s.removals.text}`,
@@ -69,11 +70,9 @@ export async function plan(s: State) {
 }
 
 export function featureReviewing({ plan }: State): Reviewing {
-  const { meta } = markdown("recipes/feature.md");
   const text = plan?.text ?? "";
   return {
-    attempts: Number(meta.attempts),
-    rounds: Number(meta.rounds),
+    ...limitsOf("feature"),
     checklist: "spec",
     forReviewer: () => `## Plan\n${text}`,
     forBuilder: `## Plan\n${text}\n\n## Your job: fix these review findings\nAll tasks are done. A reviewer found these; fix all of them.`,

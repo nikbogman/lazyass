@@ -7,7 +7,11 @@ import { worktreeDir } from "./paths.ts";
 import { matches } from "./patterns.ts";
 import type { State } from "./state.ts";
 
-export const branchOf = (name: string) => `lazyass/${name}`;
+const PREFIX = "lazyass/";
+export const branchOf = (name: string) => PREFIX + name;
+export const refOf = (name: string) => `refs/heads/${branchOf(name)}`;
+/** The feature that a branch is of, if it is one's. */
+export const featureOf = (branch: string) => (branch.startsWith(PREFIX) ? branch.slice(PREFIX.length) : undefined);
 
 async function ignored(cwd: string, paths: string[]): Promise<string[]> {
   if (!paths.length) return [];
@@ -22,7 +26,7 @@ async function ignored(cwd: string, paths: string[]): Promise<string[]> {
  * what the merge changed, or set back to an older version, is. Any other merge counts against every parent.
  */
 async function touched(s: State, wt: string, unpushed: boolean): Promise<string[]> {
-  const branch = `refs/heads/${branchOf(s.name)}`;
+  const branch = refOf(s.name);
   // Without a "--" after them, git looks for files with these names, and fails if there is one or the path is too long.
   const range = [...(unpushed ? [branch, "--not", "--remotes=origin"] : [`${s.baseSha}..${branch}`]), "--"];
   const names = ["-z", "--name-only", "--no-renames"];
@@ -117,44 +121,26 @@ export async function clearIndexLock(wt: string) {
 }
 
 /** The last commit of the feature's branch. */
-export const headOf = async (s: State) =>
-  (await git(worktreeDir(s.name), ["rev-parse", `refs/heads/${branchOf(s.name)}`])).trim();
+export const headOf = async (s: State) => (await git(worktreeDir(s.name), ["rev-parse", refOf(s.name)])).trim();
 
 /** Whether the branch differs from a commit, by default the one it started from. */
 export const hasChanges = async (s: State, since = s.baseSha) =>
-  (await gitTry(worktreeDir(s.name), ["diff", "--quiet", since, `refs/heads/${branchOf(s.name)}`, "--"])).code !== 0;
+  (await gitTry(worktreeDir(s.name), ["diff", "--quiet", since, refOf(s.name), "--"])).code !== 0;
 
 export const filesBetween = async (s: State, from: string, to: string) =>
   zlist(await git(worktreeDir(s.name), ["diff", "-z", "--name-only", "--no-renames", from, to, "--"]));
 
-/** Every file the branch changed since it started, as `git diff --name-status` has it. */
-export const changedFiles = async (s: State) =>
-  (
-    await git(worktreeDir(s.name), [
-      "diff",
-      "--name-status",
-      "--no-renames",
-      s.baseSha,
-      `refs/heads/${branchOf(s.name)}`,
-      "--",
-    ])
-  ).trim();
-
-/** Which of these files were changed or deleted on the branch after a commit, as `git diff --name-status` has it. */
-export async function changesSince(s: State, sha: string, files: string[]): Promise<string> {
-  if (!files.length) return ""; // without paths, git would list every file
-  const args = [
-    "--literal-pathspecs",
-    "diff",
-    "--name-status",
-    "--no-renames",
-    sha,
-    `refs/heads/${branchOf(s.name)}`,
-    "--",
-    ...files,
-  ];
+const nameStatus = async (s: State, since: string, files: string[] = []) => {
+  const args = ["--literal-pathspecs", "diff", "--name-status", "--no-renames", since, refOf(s.name), "--", ...files];
   return (await git(worktreeDir(s.name), args)).trim();
-}
+};
+
+/** Every file the branch changed since it started, as `git diff --name-status` has it. */
+export const changedFiles = (s: State) => nameStatus(s, s.baseSha);
+
+/** Which of the files of these tests were changed or deleted on the branch after them, in the same form. */
+export const changesSince = async (s: State, tests: { sha: string; files: string[] } | undefined) =>
+  tests?.files.length ? nameStatus(s, tests.sha, tests.files) : ""; // without paths, git would list every file
 
 export const describe = (bad: Map<string, string>) =>
   [...bad]

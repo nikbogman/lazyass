@@ -27,6 +27,7 @@ export const gitTry = (cwd: string, args: string[], input?: string) =>
   });
 
 export const zlist = (out: string) => out.split("\0").filter(Boolean);
+export const tracked = async (wt: string) => new Set(zlist(await git(wt, ["ls-files", "-z"])));
 export const untracked = async (wt: string) => zlist(await git(wt, ["ls-files", "-z", "-o", "--exclude-standard"]));
 
 /** The freshly fetched default branch of origin. */

@@ -3,7 +3,7 @@
 import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { markdown, read } from "../agents/files.ts";
+import { limitsOf, read } from "../agents/files.ts";
 import { planPaths } from "../agents/parse.ts";
 import { blocks } from "../agents/prompt.ts";
 import {
@@ -15,9 +15,10 @@ import {
   forbidden,
   hasChanges,
   headOf,
+  refOf,
 } from "../branch.ts";
 import { messageOf } from "../errors.ts";
-import { git, isAncestor, mergeTree, zlist } from "../git.ts";
+import { git, isAncestor, mergeTree, tracked } from "../git.ts";
 import { featureDir, worktreeDir } from "../paths.ts";
 import { covers } from "../patterns.ts";
 import { bugfixReviewing } from "../recipes/bugfix.ts";
@@ -119,7 +120,7 @@ async function merge(s: State, lookedUp: (name: string) => void) {
   const commit = await mergeCommit(s, tree, before, main.baseSha, main.base);
   // Main's own edits of a test are no weakening of it: what was unchanged counts from the merge on.
   const moved = async <T extends { sha: string; files: string[] }>(tests: T | undefined) => {
-    if (!tests || conflicted.length || (await changesSince(s, tests.sha, tests.files))) return tests;
+    if (!tests || conflicted.length || (await changesSince(s, tests))) return tests;
     return { ...tests, sha: commit };
   };
   const updating: Updating = {
@@ -156,7 +157,7 @@ async function mergeCommit(s: State, tree: string, before: string, main: string,
  */
 async function moveBranch(s: State, u: Updating) {
   const wt = worktreeDir(s.name);
-  if (!(await isAncestor(wt, u.merge, `refs/heads/${branchOf(s.name)}`))) {
+  if (!(await isAncestor(wt, u.merge, refOf(s.name)))) {
     // Conflicts that a Builder resolved are in the merge commit itself, and that code passed the checks.
     const tree = (await git(wt, ["rev-parse", `${u.merge}^{tree}`])).trim();
     const resolved = u.conflicted.length > 0 && tree !== (await mergeTree(wt, u.before, u.main)).tree;
@@ -174,9 +175,9 @@ async function moveBranch(s: State, u: Updating) {
     await git(wt, ["reset", "--quiet", "--hard", u.merge]);
   }
   // What main now tracks is no longer a file of ours, or later commits would leave it out.
-  const tracked = new Set(zlist(await git(wt, ["ls-files", "-z"])));
-  s.copied = s.copied.filter((p) => !tracked.has(p));
-  s.setupFiles = s.setupFiles.filter((p) => !tracked.has(p));
+  const inMain = await tracked(wt);
+  s.copied = s.copied.filter((p) => !inMain.has(p));
+  s.setupFiles = s.setupFiles.filter((p) => !inMain.has(p));
   save(s);
 }
 
@@ -206,7 +207,7 @@ async function repair(s: State, u: Updating) {
     update(s, { lastFailure: failure, green: !failure });
     if (!failure) return;
   }
-  const attempts = Number(markdown(`recipes/${recipeOf(s)}.md`).meta.attempts);
+  const { attempts } = limitsOf(recipeOf(s));
   const plan = s.plan && `## Plan\n${s.plan.text}`;
   const job = u.conflicted.length
     ? blocks(
