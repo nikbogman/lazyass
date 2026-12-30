@@ -2,7 +2,8 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { discardNoise, hasChanges } from "../branch.ts";
+import { branchOf, discardNoise, hasChanges } from "../branch.ts";
+import { messageOf } from "../errors.ts";
 import { git } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import { fresh, type State, undoable, update } from "../state.ts";
@@ -40,6 +41,10 @@ export async function stuck(s: State, reason: string): Promise<never> {
   update(s, { blocked: reason, phase: "handover" });
   throw new Redirect();
 }
+
+/** The reason when the pull request can't be made. */
+export const handoverFailure = (s: State, e: unknown) =>
+  `Handover failed: ${messageOf(e)}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass resume ${s.name}`;
 
 /**
  * Puts the branch and the state back to before an update that is going on, if there is one.

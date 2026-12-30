@@ -1,6 +1,6 @@
 // Updating a finished piece of work from main: one look, a merge if it matters, and what that takes to make good.
 // `State.updating` is set from the merge until it is finished or undone.
-import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { limitsOf, read } from "../agents/files.ts";
@@ -19,7 +19,7 @@ import {
 } from "../branch.ts";
 import { messageOf } from "../errors.ts";
 import { git, isAncestor, mergeTree, tracked } from "../git.ts";
-import { featureDir, worktreeDir } from "../paths.ts";
+import { worktreeDir } from "../paths.ts";
 import { covers } from "../patterns.ts";
 import { bugfixReviewing } from "../recipes/bugfix.ts";
 import { buildUntilGreen, runChecks } from "../recipes/build.ts";
@@ -28,10 +28,10 @@ import { featureReviewing } from "../recipes/feature.ts";
 import { type Reviewing, reviewLoop } from "../recipes/review.ts";
 import { baseName, fresh, log, recipeOf, save, type State, undoable, update } from "../state.ts";
 import { baseFor } from "./base.ts";
-import { Halt, Redirect, undoUpdate } from "./end.ts";
-import { pullRequest } from "./pull-request.ts";
+import { Halt, handoverFailure, Redirect, undoUpdate } from "./end.ts";
+import { dropText, pullRequest } from "./pull-request.ts";
 import { prepare } from "./setup.ts";
-import { between, finish } from "./steer.ts";
+import { between, finish, finishPublished } from "./steer.ts";
 
 type Updating = NonNullable<State["updating"]>;
 
@@ -65,8 +65,7 @@ async function fetchMain(s: State) {
       return await baseFor(s);
     } catch (e) {
       if (tries === 3) {
-        const reason = `Handover failed: ${messageOf(e)}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass resume ${s.name}`;
-        update(s, { status: "stuck", reason });
+        update(s, { status: "stuck", reason: handoverFailure(s, e) });
         throw new Halt();
       }
       await Bun.sleep(1000 * tries);
@@ -86,14 +85,13 @@ async function stillOpen(s: State) {
 
 /** `lazyass update` has nothing to do after all: the feature ends as it was, and nothing is published. */
 async function endAsBefore(s: State): Promise<never> {
-  const prUrl = s.prUrl!;
-  await finish(s, () => (s.blocked ? { status: "stuck", reason: s.blocked } : { status: "done", prUrl }));
+  await finishPublished(s, s.prUrl!);
   throw new Halt();
 }
 
 /** The base is another branch now, and nothing has to be merged: only the pull request has to follow. */
 function retarget(s: State, base: string, baseSha: string) {
-  for (const file of ["pr.md", "pr.md.title"]) rmSync(join(featureDir(s.name), file), { force: true });
+  dropText(s.name);
   const failed = s.updateFailed ? { updateFailed: undefined, blocked: undefined } : {};
   update(s, { base, baseSha, ...failed });
 }
@@ -270,7 +268,7 @@ async function complete(s: State) {
   }
   // What a Builder changed, compared with what git merged by itself.
   const builder = await hasChanges(s, (await mergeTree(worktreeDir(s.name), u.before, u.main)).tree);
-  for (const file of ["pr.md", "pr.md.title"]) rmSync(join(featureDir(s.name), file), { force: true });
+  dropText(s.name);
   // The report of the app check stays with the merged code, if that is the code it was made of plus main.
   const movedApp = !builder && s.app?.sha === u.before ? await headOf(s) : undefined;
   update(s, {

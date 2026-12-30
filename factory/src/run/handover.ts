@@ -1,24 +1,22 @@
 // The last step: the pull request.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 
 import { read } from "../agents/files.ts";
 import { checkSpec } from "../agents/parse.ts";
 import { blocks, listFindings } from "../agents/prompt.ts";
 import { screensBehind } from "../app-checks/map.ts";
 import { appSection } from "../app-checks/verify.ts";
-import { branchOf, describe, forbidden, headOf } from "../branch.ts";
-import { messageOf } from "../errors.ts";
+import { branchOf, describe, forbidden, headOf, refOf } from "../branch.ts";
 import { git } from "../git.ts";
-import { featureDir, worktreeDir } from "../paths.ts";
-import { exec } from "../process.ts";
+import { worktreeDir } from "../paths.ts";
 import { bugSections } from "../recipes/bugfix.ts";
 import { cleanupSections } from "../recipes/cleanup.ts";
 import { lastReview } from "../recipes/review.ts";
 import { load, recipeOf, type State, update } from "../state.ts";
 import { baseFor, parentOf } from "./base.ts";
-import { block, Redirect } from "./end.ts";
-import { between, finish } from "./steer.ts";
+import { block, handoverFailure, Redirect } from "./end.ts";
+import { gh, textFile } from "./pull-request.ts";
+import { between, finishPublished } from "./steer.ts";
 
 async function updateSection(s: State) {
   if (!s.updated) return;
@@ -48,7 +46,7 @@ function buildsOn(s: State, target: string) {
 }
 
 async function writePullRequest(s: State, target: string) {
-  const file = join(featureDir(s.name), "pr.md");
+  const file = textFile(s.name);
   // With `--from` the base may have changed since it was written.
   if (!s.from && existsSync(file)) return file;
   const spec = checkSpec(s.spec ?? "", s.request);
@@ -96,9 +94,25 @@ async function targetOf(s: State) {
   throw new Redirect();
 }
 
-async function publish(s: State): Promise<string> {
-  const wt = worktreeDir(s.name);
+/** Makes the pull request of the pushed branch, or brings the one it has up to date. */
+async function openPullRequest(s: State, target: string, bodyFile: string): Promise<string> {
   const branch = branchOf(s.name);
+  const run = (...args: string[]) => gh(worktreeDir(s.name), ["pr", ...args]);
+  const urlIn = (r: { code: number; out: string }) => (r.code === 0 ? /https?:\/\/\S+/.exec(r.out)?.[0] : undefined);
+  const text = ["--title", readFileSync(`${bodyFile}.title`, "utf8"), "--body-file", bodyFile];
+  const made = await run("create", "--head", branch, "--base", target, ...text, ...(s.blocked ? ["--draft"] : []));
+  const url = urlIn(made.code === 0 ? made : await run("view", branch, "--json", "url", "--jq", ".url"));
+  if (!url) throw new Error(`gh pr create failed: ${made.err.trim() || made.out.trim()}`);
+  if (made.code === 0) return url;
+  // Published before: bring the text up to date, and out of draft once nothing is stuck.
+  const edit = await run("edit", url, ...text, ...(s.from ? ["--base", target] : []));
+  // Only this moves an open pull request to a new base. The state has that base already, so no later look would.
+  if (s.from && edit.code !== 0) throw new Error(`gh pr edit failed: ${edit.err.trim() || edit.out.trim()}`);
+  if (!s.blocked) await run("ready", url);
+  return url;
+}
+
+async function publish(s: State): Promise<string> {
   const target = await targetOf(s);
   const bodyFile = await writePullRequest(s, target);
   const bad = await forbidden(s);
@@ -107,39 +121,8 @@ async function publish(s: State): Promise<string> {
   if (bad.size) throw new Forbidden(describe(bad));
   // Push the exact commit that was just scanned.
   const sha = await headOf(s);
-  await git(wt, ["push", "--quiet", "origin", `${sha}:refs/heads/${branch}`]);
-  const gh = Bun.which("gh");
-  if (!gh) throw new Error("gh is not on PATH");
-  const run = (args: string[]) => exec([gh, ...args], { cwd: wt, timeoutMs: 180_000 });
-  const r = await run([
-    "pr",
-    "create",
-    "--head",
-    branch,
-    "--base",
-    target,
-    "--title",
-    readFileSync(bodyFile + ".title", "utf8"),
-    "--body-file",
-    bodyFile,
-    ...(s.blocked ? ["--draft"] : []),
-  ]);
-  let url = /https?:\/\/\S+/.exec(r.out)?.[0];
-  if (r.code !== 0) {
-    const existing = await run(["pr", "view", branch, "--json", "url", "--jq", ".url"]);
-    url = existing.code === 0 ? /https?:\/\/\S+/.exec(existing.out)?.[0] : undefined;
-  }
-  if (!url) throw new Error(`gh pr create failed: ${r.err.trim() || r.out.trim()}`);
-  if (r.code !== 0) {
-    // Published before: bring the text up to date, and out of draft once nothing is stuck.
-    const title = readFileSync(bodyFile + ".title", "utf8");
-    const base = s.from ? ["--base", target] : [];
-    const edit = await run(["pr", "edit", url, "--title", title, "--body-file", bodyFile, ...base]);
-    // Only this moves an open pull request to a new base. The state has that base already, so no later look would.
-    if (s.from && edit.code !== 0) throw new Error(`gh pr edit failed: ${edit.err.trim() || edit.out.trim()}`);
-    if (!s.blocked) await run(["pr", "ready", url]);
-  }
-  return url;
+  await git(worktreeDir(s.name), ["push", "--quiet", "origin", `${sha}:${refOf(s.name)}`]);
+  return openPullRequest(s, target, bodyFile);
 }
 
 class Forbidden extends Error {}
@@ -154,9 +137,9 @@ export async function handover(s: State) {
   } catch (e) {
     if (e instanceof Redirect) throw e;
     if (e instanceof Forbidden) block(s, `Forbidden files on the branch: ${e.message}. Nothing was pushed.`);
-    const failure = `Handover failed: ${messageOf(e)}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass resume ${s.name}`;
+    const failure = handoverFailure(s, e);
     return update(s, { status: "stuck", reason: s.blocked ? `${s.blocked}\n${failure}` : failure });
   }
   // A message sent while this was going on is handled before the feature counts as finished.
-  await finish(s, () => (s.blocked ? { status: "stuck", reason: s.blocked } : { status: "done", prUrl }));
+  await finishPublished(s, prUrl);
 }
