@@ -1,11 +1,15 @@
 // Bringing a finished feature with an open pull request up to date with main, or one with `--from` with its base.
-import { branchOf, git, gitTry, uncommitted } from "../git.ts";
+import { branchOf, uncommitted } from "../branch.ts";
+import { messageOf } from "../errors.ts";
+import { git, gitTry } from "../git.ts";
+import { lock } from "../lock.ts";
+import { worktreeDir } from "../paths.ts";
 import { type Base, baseFor } from "../run/base.ts";
 import { undoUpdate } from "../run/end.ts";
 import { pullRequest } from "../run/pull-request.ts";
 import { places, takePlace } from "../run/queue.ts";
 import { reasonsToUpdate } from "../run/update.ts";
-import { baseName, lock, messageOf, type State, update, worktreeDir } from "../state.ts";
+import { baseName, type State, update } from "../state.ts";
 import { notFinished, updatable } from "./allowed.ts";
 import { ActionError, existing, launch, refuse, revive, textOf } from "./shared.ts";
 

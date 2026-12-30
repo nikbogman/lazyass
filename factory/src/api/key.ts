@@ -13,7 +13,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import { hasCode, home } from "../state.ts";
+import { hasCode } from "../errors.ts";
+import { home } from "../paths.ts";
 
 /** Leaves a file, or a folder and what gets into it, to the current user alone. Windows ignores file modes, and a folder elsewhere may let others in. */
 export function makePrivate(file: string) {

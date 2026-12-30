@@ -1,26 +1,14 @@
-// Machine state under LAZYASS_HOME, the per-feature lock, and running processes.
-import { Database } from "bun:sqlite";
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+// What is saved of a feature: its state and its log.
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
+import { type Config, isLevel } from "./config.ts";
+import { ActionError, hasCode, messageOf } from "./errors.ts";
 import { type Check, isFlag, isNumber, isTable, isText, listOf, maybe, oneOf, shape } from "./guards.ts";
+import { featureDir, logPath } from "./paths.ts";
 
 export const RECIPES = ["quick", "bugfix", "cleanup", "feature"] as const;
 export type Recipe = (typeof RECIPES)[number];
-/** How capable a model an agent needs. Ordered from weak to strong: `callAgent` relies on it. */
-export const LEVELS = ["standard", "strong", "max"] as const;
-export type Level = (typeof LEVELS)[number];
-export const isLevel = oneOf(LEVELS);
 const PHASES = [
   "dispatch",
   "plan",
@@ -37,21 +25,6 @@ const PHASES = [
   "blocked",
 ] as const;
 
-/** `lazyass.toml`. */
-export type Config = {
-  setup: string[];
-  copy: string[];
-  check: string[];
-  /** A fast command that the Builder may run with file paths added. lazyass never runs it. */
-  quickCheck?: string;
-  preview?: string;
-  deploy?: string;
-  offLimits: string[];
-  /** The lowest level any agent runs at. `start --level` wins over `lazyass.toml`. */
-  level?: Level;
-  /** How the Verifier checks a change in the app. */
-  verify?: { map: string; start: string; hosts: string[] };
-};
 export type Finding = { id: string; blocking: boolean; title: string; body: string };
 /** Whether the change can be seen in the app: what to look at, or why not. */
 export type Visible = { yes: boolean; why: string };
@@ -59,15 +32,19 @@ export type Plan = { text: string; tasks: string[]; visible?: Visible };
 export type Cause = { text: string; summary: string; noTest?: string; visible?: Visible };
 /** What a cleanup may remove. `noTests`: why no test has to be written first. */
 export type Removals = { text: string; remove: string; unsure: string; noTests?: string };
+/** Tests that were committed, with the last commit. */
+export type Tests = { sha: string; files: string[] };
 /** The test that was seen failing before the fix. */
-export type FailingTest = { sha: string; files: string[]; output: string };
+type FailingTest = Tests & { output: string };
 /** The last check in the app, of commit `sha`. `passed`: that code needs no new one. */
 type AppCheck = { sha: string; passed: boolean } & (
   { notChecked: string } | { report: { tried: string; broken: string; untested: string } }
 );
 
+/** What an update from main changes of the state, and an undo restores. */
+type Undoable = Pick<Common, "base" | "baseSha" | "reviews" | "fixed" | "roundsFrom" | "app" | "test" | "addedTests">;
 /** An update from main that is going on. See run/update.ts. */
-type Updating = {
+export type Updating = {
   /** The branch's commit before it. */
   before: string;
   /** The commit of main that is merged, and the merge commit. */
@@ -76,17 +53,9 @@ type Updating = {
   conflicted: string[];
   /** The review stage has begun. */
   reviewing: boolean;
-  /** `.lazyass/progress.md` and the rest, as an undo restores them. */
+  /** `.lazyass/progress.md`, as an undo restores it. */
   progress: string;
-  base: string;
-  baseSha: string;
-  reviews: Finding[][];
-  fixed: number;
-  roundsFrom?: number;
-  app?: AppCheck;
-  test?: FailingTest;
-  addedTests?: { sha: string; files: string[] };
-};
+} & Undoable;
 /** The last finished update. `movedApp`: the commit the app check was moved to. */
 type Updated = { main: string; base?: string; builder: boolean; movedApp?: string };
 
@@ -138,7 +107,7 @@ type Common = {
   test?: FailingTest;
   // cleanup: what the Explorer listed, with the commit the branch was at then, and the tests added before removing.
   removals?: Removals & { sha: string };
-  addedTests?: { sha: string; files: string[] };
+  addedTests?: Tests;
   /** Tasks done, and reviews whose findings are fixed. */
   task: number;
   fixed: number;
@@ -190,10 +159,17 @@ const isReport = shape<{ report: { tried: string; broken: string; untested: stri
 });
 const isAppBase = shape<{ sha: string; passed: boolean }>({ sha: isText, passed: isFlag });
 
-const isReviews = listOf(listOf(shape<Finding>({ id: isText, blocking: isFlag, title: isText, body: isText })));
 const isApp = maybe((v): v is AppCheck => isAppBase(v) && (isNotChecked(v) || isReport(v)));
-const isTest = maybe(shape<FailingTest>({ sha: isText, files: isTexts, output: isText }));
-const isAddedTests = maybe(shape({ sha: isText, files: isTexts }));
+const areUndoable = {
+  base: isText,
+  baseSha: isText,
+  reviews: listOf(listOf(shape<Finding>({ id: isText, blocking: isFlag, title: isText, body: isText }))),
+  fixed: isNumber,
+  roundsFrom: maybe(isNumber),
+  app: isApp,
+  test: maybe(shape<FailingTest>({ sha: isText, files: isTexts, output: isText })),
+  addedTests: maybe(shape<Tests>({ sha: isText, files: isTexts })),
+};
 const isUpdating = shape<Updating>({
   before: isText,
   main: isText,
@@ -201,14 +177,7 @@ const isUpdating = shape<Updating>({
   conflicted: isTexts,
   reviewing: isFlag,
   progress: isText,
-  base: isText,
-  baseSha: isText,
-  reviews: isReviews,
-  fixed: isNumber,
-  roundsFrom: maybe(isNumber),
-  app: isApp,
-  test: isTest,
-  addedTests: isAddedTests,
+  ...areUndoable,
 });
 
 const isStatus: { [K in Status["status"]]: Check<Extract<Status, { status: K }>> } = {
@@ -238,8 +207,7 @@ const isCommon = shape<Common>({
   }),
   request: isText,
   context: isText,
-  base: isText,
-  baseSha: isText,
+  ...areUndoable,
   from: maybe(isText),
   phase: oneOf(PHASES),
   forced: maybe(isRecipe),
@@ -248,12 +216,9 @@ const isCommon = shape<Common>({
   movedUp: maybe(isText),
   spec: maybe(isText),
   plan: maybe(shape<Plan>({ text: isText, tasks: isTexts, visible: isVisible })),
-  reviews: isReviews,
-  app: isApp,
   appFailure: maybe(isText),
   cause: maybe(shape<Cause>({ text: isText, summary: isText, noTest: maybe(isText), visible: isVisible })),
   checkedBase: maybe(isFlag),
-  test: isTest,
   removals: maybe(
     shape<Removals & { sha: string }>({
       sha: isText,
@@ -263,9 +228,7 @@ const isCommon = shape<Common>({
       noTests: maybe(isText),
     }),
   ),
-  addedTests: isAddedTests,
   task: isNumber,
-  fixed: isNumber,
   rejected: maybe(isText),
   specProblem: maybe(isText),
   green: maybe(isFlag),
@@ -285,7 +248,6 @@ const isCommon = shape<Common>({
   messages: maybe(listOf(shape({ id: isText, words: isText, reply: isText }))),
   question: maybe(isText),
   replan: maybe(isFlag),
-  roundsFrom: maybe(isNumber),
 });
 
 const isState = (v: unknown): v is State => isCommon(v) && Object.values(isStatus).some((is) => is(v));
@@ -297,42 +259,6 @@ function parseState(text: string): State {
   if (!isState(s)) throw new Error("it is not the state of a feature");
   return s;
 }
-
-// The real path: agents' "./**" rules don't match through a symlink or a Windows 8.3 short name.
-export function home(): string {
-  const dir = resolve(process.env.LAZYASS_HOME || join(homedir(), ".lazyass"));
-  mkdirSync(dir, { recursive: true });
-  return realpathSync.native(dir);
-}
-export const featureDir = (name: string) => join(home(), "features", name);
-export const worktreeDir = (name: string) => join(home(), "worktrees", name);
-/** False once a removal has begun: what is left was saved or checked before, and is no longer a checkout. */
-export const isWhole = (name: string) => existsSync(join(worktreeDir(name), ".git"));
-export const logPath = (name: string) => join(featureDir(name), "log.jsonl");
-export const screenshotDir = (name: string) => join(featureDir(name), "screenshots");
-export const hasScreenshots = (name: string) =>
-  existsSync(screenshotDir(name)) && readdirSync(screenshotDir(name)).length > 0;
-
-export type ActionCode = "invalid" | "not_found" | "name_taken" | "not_allowed" | "project_problem" | "failed";
-
-/**
- * A refusal: what was asked can't be done, and why. Any other error is unexpected.
- * `text` goes to whoever asked over HTTP, so it holds only words of lazyass itself: no output of a program, no path of
- * this machine and no address. With any of those there is a `full` message too, which the command prints instead.
- */
-export class ActionError extends Error {
-  constructor(
-    readonly code: ActionCode,
-    readonly text: string,
-    options: ErrorOptions & { full?: string } = {},
-  ) {
-    super(options.full ?? text, options);
-    this.name = "ActionError";
-  }
-}
-
-export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
-export const hasCode = (e: unknown, code: string) => e instanceof Error && "code" in e && e.code === code;
 
 export function load(name: string): State | undefined {
   const file = join(featureDir(name), "state.json");
@@ -378,8 +304,31 @@ export function update(s: State, patch: Partial<Common> | (Status & Partial<Comm
   save(s);
 }
 
+export const undoable = ({ base, baseSha, reviews, fixed, roundsFrom, app, test, addedTests }: Undoable): Undoable => ({
+  base,
+  baseSha,
+  reviews: [...reviews],
+  fixed,
+  roundsFrom,
+  app,
+  test,
+  addedTests,
+});
+
+/** A Builder's next job starts from here: no attempt was made. */
+export const fresh = { attempts: 0, lastFailure: undefined, rejected: undefined };
+
 /** The first version had only `quick` and saved no recipe. */
 export const recipeOf = (s: State): Recipe => s.recipe ?? "quick";
+
+/** What the last review said. Each review repeats the earlier notes that still hold. */
+export const lastReview = (s: State) => s.reviews.at(-1) ?? [];
+
+/** The last version of each earlier finding: one that was fixed and returns keeps its id. */
+export function earlier(s: State, which: (f: Finding) => boolean): Finding[] {
+  const found = s.reviews.flat().filter(which);
+  return [...new Map(found.map((f) => [f.id, f])).values()];
+}
 
 /** In these phases the project's own commands ran. What they left uncommitted is no work, so it is dropped. */
 export const leftNoise = (s: State) => ["setup", "check", "app", "verify"].includes(s.phase);
@@ -387,78 +336,6 @@ export const leftNoise = (s: State) => ["setup", "check", "app", "verify"].inclu
 /** What texts about an update call `base`. Without `--from` it is "main", whatever the default branch is called. */
 export const baseName = (s: Pick<State, "from" | "base">) => (s.from ? s.base : "main");
 
-/** What a running feature is doing. */
-export function step(s: State): string {
-  // The phases of building and reviewing are used as usual while main is merged in.
-  if (s.updating || s.phase === "update") {
-    const inApp = s.phase === "app" || s.phase === "verify";
-    const what = s.phase === "review" ? ", review" : inApp ? ", checking in the app" : "";
-    return `updating from ${baseName(s)}${what}` + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
-  }
-  if (s.phase === "plan") return "planning";
-  if (s.phase === "review") return `review, round ${s.reviews.length + 1}`;
-  if (s.phase === "cause") return "finding the cause";
-  if (s.phase === "app") return "starting the app";
-  if (s.phase === "verify") return "checking in the app";
-  // A cleanup paused after the list was made is still in the phase of the step before.
-  const listed = s.recipe === "cleanup" && s.phase === "removals";
-  if (s.phase === "removals" && !s.removals) return "listing what to remove";
-  if (s.phase !== "build" && s.phase !== "check" && !listed) return s.phase;
-  if (s.recipe === "cleanup") {
-    if (!s.removals) return s.checkedBase ? "listing what to remove" : "checking the untouched code";
-    const job = s.reviews.length
-      ? `fixing, round ${s.reviews.length}`
-      : s.addedTests || s.removals.noTests
-        ? "removing"
-        : "writing missing tests";
-    return job + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
-  }
-  if (s.recipe === "bugfix") {
-    const fix = s.reviews.length
-      ? `fixing, round ${s.reviews.length}`
-      : s.test || s.cause?.noTest
-        ? "fixing"
-        : "writing a failing test";
-    return fix + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
-  }
-  if (!s.plan) return `${s.phase}, attempt ${s.attempts + 1}`;
-  const tasks = s.plan.tasks.length;
-  const job = s.task < tasks ? `task ${s.task + 1}/${tasks}` : `fixing, round ${s.reviews.length}`;
-  return job + (s.attempts ? `, attempt ${s.attempts + 1}` : "");
-}
-
 export const logTo = (file: string, entry: object) =>
   appendFileSync(file, JSON.stringify({ time: new Date().toISOString(), ...entry }) + "\n");
 export const log = (name: string, entry: object) => logTo(logPath(name), entry);
-
-// The lock is a SQLite transaction: the OS drops it when the process dies, so it can't go stale.
-export const lock = (name: string, waitMs: number, file = "lock.db") => lockFile(join(featureDir(name), file), waitMs);
-
-export function lockFile(path: string, waitMs: number): Database | undefined {
-  const db = new Database(path);
-  try {
-    db.exec(`PRAGMA busy_timeout = ${waitMs}`);
-    db.exec("BEGIN EXCLUSIVE");
-    return db;
-  } catch {
-    db.close();
-  }
-}
-
-function isLocked(name: string, file: string): boolean {
-  const db = new Database(join(featureDir(name), file));
-  try {
-    db.query("SELECT count(*) FROM sqlite_master").get(); // a shared lock, so readers don't block each other
-    return false;
-  } catch {
-    return true;
-  } finally {
-    db.close();
-  }
-}
-
-/** Whether its process is up: the run, or for a queued one the process that waits for a place. */
-export const isUp = (s: State) => isLocked(s.name, s.status === "queued" ? "waiter.db" : "lock.db");
-
-/** Whether the feature has its process, or will in a moment. */
-export const alive = (s: State) => isUp(s) || (s.pid === undefined && Date.now() - s.spawnedAt < 30_000); // not locked yet: still starting

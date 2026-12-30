@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, realpathSync, symlinkSync } from "node:f
 import { dirname, join } from "node:path";
 
 import { claudeArgs } from "../src/agents/adapter.ts";
-import { denyRules, matches } from "../src/git.ts";
+import { denyRules, matches } from "../src/patterns.ts";
 import { cleanup, REPO, sh, toml, world, write } from "./helpers.ts";
 
 setDefaultTimeout(120_000);

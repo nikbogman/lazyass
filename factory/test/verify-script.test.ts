@@ -3,7 +3,7 @@ import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
-import { cleanup, REPO, world, write } from "./helpers.ts";
+import { cleanup, REPO, until, world, write } from "./helpers.ts";
 
 setDefaultTimeout(120_000);
 afterAll(cleanup);
@@ -33,6 +33,21 @@ test("removing a folder never ends a program that got the pid of a dead run", as
   }
 });
 
+test("a thread that still waits for a place doesn't bring a removed folder back", async () => {
+  const w = world();
+  const dir = join(w.root, "run-2");
+  w.env.LAZYASS_HOME = join(dir, "x", "home");
+  write(w.env.LAZYASS_HOME, { "config.toml": "features = 1\n" });
+  const [first, second] = [w.own("first", { build: [{ gate: "g" }] }), w.own("second")];
+  await first.start();
+  await first.atGate();
+  expect(await second.start()).toStartWith("[second] queued");
+  await until(() => existsSync(join(dir, "x", "home", "features", "second", "waiter.db"))); // its process is up
+  expect((await script(REPO, ["--remove", dir])).code).toBe(0);
+  await Bun.sleep(1500); // it looks twice a second
+  expect(existsSync(dir)).toBe(false);
+});
+
 test("without the packages it says how to install them, and makes nothing", async () => {
   const w = world();
   const clone = join(w.root, "lazyass");
@@ -45,6 +60,20 @@ test("without the packages it says how to install them, and makes nothing", asyn
     err: `The page needs its packages first. Install them with: bun install --cwd "${app}"`,
   });
   expect(readdirSync(app)).toEqual(["scripts"]);
+});
+
+test("after an incomplete install it says what is missing, and what to do", async () => {
+  const w = world();
+  const clone = join(w.root, "lazyass");
+  for (const part of ["factory", "app", ".github"])
+    cpSync(join(REPO, part), join(clone, part), { recursive: true, filter: (path) => !path.includes("node_modules") });
+  const react = join("app", "node_modules", "react");
+  cpSync(join(REPO, react), join(clone, react), { recursive: true });
+  const { code, out, err } = await script(clone, []);
+  expect([code, out]).toEqual([1, ""]);
+  expect(err).toContain('Could not resolve: "react-dom/client"');
+  expect(err).toEndWith(`Install its packages again: bun install --cwd "${join(realpathSync.native(clone), "app")}"`);
+  expect(err).not.toContain("Invalid URL");
 });
 
 test("its server never runs on the user's own threads or with a real agent", async () => {

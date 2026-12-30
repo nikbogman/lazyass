@@ -1,12 +1,23 @@
 // The step every recipe shares: a Builder, then the checks.
-import { builderPermissions, describe, read, runAgent, tail } from "../agents/agents.ts";
+import { runAgent } from "../agents/agents.ts";
+import { markdown, read } from "../agents/files.ts";
+import { builderPermissions } from "../agents/permissions.ts";
 import { blocks, checksPart, mapNote, offLimitsPart, quickCheckPart, specPart } from "../agents/prompt.ts";
-import { commitAll, discardNoise, forbidden, hasChanges } from "../git.ts";
-import { exec } from "../process.ts";
+import { commitAll, discardNoise, hasChanges } from "../branch.ts";
+import type { Level } from "../config.ts";
+import { worktreeDir } from "../paths.ts";
+import { exec, tail } from "../process.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
-import { type Level, log, save, type State, step, update, worktreeDir } from "../state.ts";
+import { log, type Recipe, save, type State, update } from "../state.ts";
+import { step } from "../step.ts";
 import { dropReport, moveUp, rejectedReport } from "./move-up.ts";
+
+/** How often a recipe tries: Builders for one job, and rounds of review. */
+export function limitsOf(recipe: Recipe) {
+  const { attempts, rounds } = markdown(`recipes/${recipe}.md`).meta;
+  return { attempts: Number(attempts), rounds: Number(rounds) };
+}
 
 const CHECK_TIMEOUT = 15 * 60_000;
 
@@ -35,6 +46,9 @@ export async function checkUntouched(s: State, otherwise: string) {
   s.checkedBase = true;
 }
 
+const ONLY_CHECKS = " (the only ones you may run besides git)";
+const AND_QUICK_CHECK = " (besides git and the quick check below, the only ones you may run)";
+
 type Building = { job?: string; level?: Level; mustChange?: boolean; mayMoveUp?: boolean };
 
 /** One fresh Builder, its work committed. */
@@ -44,12 +58,7 @@ export async function runBuilder(s: State, o: Building & { retry?: string }): Pr
     specPart(s),
     o.job,
     `## Progress so far\n${read(s, "progress.md") || "Nothing yet."}`,
-    checksPart(
-      s,
-      s.config.quickCheck
-        ? " (besides git and the quick check below, the only ones you may run)"
-        : " (the only ones you may run besides git)",
-    ),
+    checksPart(s, s.config.quickCheck ? AND_QUICK_CHECK : ONLY_CHECKS),
     quickCheckPart(s),
     offLimitsPart(s),
     mapNote(s),
@@ -59,8 +68,6 @@ export async function runBuilder(s: State, o: Building & { retry?: string }): Pr
   const level = s.attempts ? "strong" : o.level;
   const part = o.mayMoveUp ? "Job: quick" : undefined;
   const r = await runAgent(s, "builder", { level, prompt, part, permissions: builderPermissions(s) });
-  const bad = await forbidden(s);
-  if (bad.size) block(s, `The Builder touched forbidden files: ${describe(bad)}. Nothing was pushed.`);
   await commitAll(s, r.ok ? "Builder's leftover changes" : "Unfinished work of a failed Builder");
   if (!r.ok) await stuck(s, `The Builder failed: ${tail(r.text, 1000)}`);
   // Before the checks: a Builder that reports may leave them failing, or have changed nothing.

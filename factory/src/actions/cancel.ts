@@ -1,11 +1,12 @@
 // Stopping a feature for good. Its work stays on its branch.
 import { rmSync } from "node:fs";
 
-import { branchOf, clearIndexLock, commitAll, discardNoise } from "../git.ts";
+import { branchOf, clearIndexLock, commitAll, discardNoise } from "../branch.ts";
+import { isWhole, worktreeDir } from "../paths.ts";
 import { exec } from "../process.ts";
 import { undoUpdate } from "../run/end.ts";
 import { pauseFile } from "../run/mail.ts";
-import { isWhole, leftNoise, update, worktreeDir } from "../state.ts";
+import { leftNoise, update } from "../state.ts";
 import { isCleanedUp } from "./allowed.ts";
 import { existing, refuse, revive, takeLock } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";

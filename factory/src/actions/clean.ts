@@ -2,9 +2,13 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { branchOf, git, gitTry, uncommitted } from "../git.ts";
+import { branchOf, uncommitted } from "../branch.ts";
+import { messageOf } from "../errors.ts";
+import { git, gitTry } from "../git.ts";
+import { lock } from "../lock.ts";
+import { home, isWhole, worktreeDir } from "../paths.ts";
 import { pullRequest } from "../run/pull-request.ts";
-import { home, isWhole, load, lock, messageOf, type State, update, worktreeDir } from "../state.ts";
+import { load, type State, update } from "../state.ts";
 import { isLive } from "./allowed.ts";
 import { revive, textOf } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";

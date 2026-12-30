@@ -1,14 +1,19 @@
 // `lazyass run`: takes a feature from where it is to its end.
 import { rmSync } from "node:fs";
 
-import { AGENTS, chosenRecipe, markdown, produce, stateFile } from "../agents/agents.ts";
+import { produce } from "../agents/agents.ts";
+import { markdown, stateFile } from "../agents/files.ts";
 import { blocks, contextPart, offLimitsPart, requestPart, said } from "../agents/prompt.ts";
-import { clearIndexLock, commitAll, discardNoise } from "../git.ts";
+import { AGENTS, chosenRecipe } from "../agents/roles.ts";
+import { clearIndexLock, commitAll, discardNoise } from "../branch.ts";
+import { messageOf } from "../errors.ts";
+import { lock } from "../lock.ts";
+import { isWhole, worktreeDir } from "../paths.ts";
 import { bugfix } from "../recipes/bugfix.ts";
-import { buildUntilGreen } from "../recipes/build.ts";
+import { buildUntilGreen, limitsOf } from "../recipes/build.ts";
 import { cleanup } from "../recipes/cleanup.ts";
 import { feature, plan } from "../recipes/feature.ts";
-import { isWhole, leftNoise, load, lock, messageOf, RECIPES, type State, update, worktreeDir } from "../state.ts";
+import { leftNoise, load, RECIPES, type State, update } from "../state.ts";
 import { block, steered } from "./end.ts";
 import { handover } from "./handover.ts";
 import { pauseFile, pending } from "./mail.ts";
@@ -42,7 +47,7 @@ async function dispatch(s: State) {
 }
 
 async function quick(s: State) {
-  const attempts = Number(markdown("recipes/quick.md").meta.attempts);
+  const { attempts } = limitsOf("quick");
   // A chosen quick stays one: the user asked for less.
   await buildUntilGreen(s, { attempts, mustChange: true, mayMoveUp: s.forced !== "quick" });
 }

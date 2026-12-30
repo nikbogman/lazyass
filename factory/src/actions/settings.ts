@@ -2,8 +2,10 @@
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { ActionError } from "../errors.ts";
+import { home } from "../paths.ts";
 import { places } from "../run/queue.ts";
-import { ActionError, home, replaceFile } from "../state.ts";
+import { replaceFile } from "../state.ts";
 import { refuse } from "./shared.ts";
 
 /** How many features run at a time. Everything else in the file stays as it is, comments included. */

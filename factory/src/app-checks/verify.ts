@@ -1,19 +1,24 @@
 // The Verifier's step: start the app, let the agent try the change in a browser, and say what came of it.
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 
-import type { Mcp } from "../agents/adapter.ts";
-import { AGENTS, produce, tail } from "../agents/agents.ts";
-import { blocks, requestPart, said, specPart } from "../agents/prompt.ts";
-import { discardNoise, headOf } from "../git.ts";
-import { ROOT } from "../paths.ts";
+import { produce } from "../agents/agents.ts";
+import { asked, blocks } from "../agents/prompt.ts";
+import { AGENTS } from "../agents/roles.ts";
+import { discardNoise, headOf } from "../branch.ts";
+import type { VerifyConfig } from "../config.ts";
+import { messageOf } from "../errors.ts";
+import { featureDir, screenshotDir, worktreeDir } from "../paths.ts";
 import { between } from "../run/steer.ts";
-import { featureDir, type Finding, log, messageOf, screenshotDir, type State, update, worktreeDir } from "../state.ts";
-import { findBrowser, type Options, TOOLS } from "./browser.ts";
+import { earlier, type Finding, log, type State, update } from "../state.ts";
+import { findBrowser } from "./chromium.ts";
+import { hasMap } from "./map.ts";
+import { browserMcp, removeProfile, startApp } from "./start-app.ts";
 
-const START_TIMEOUT = 3 * 60_000;
 /** The finding for an app that did not start. The Verifier numbers from V1. */
 const NO_START = "V0";
+
+const profileOf = (s: State) => join(featureDir(s.name), "browser");
 
 /** What the Planner or the Explorer said about seeing the change. */
 const visibility = (s: State) =>
@@ -30,57 +35,42 @@ export function appHelp(s: State, blocking: Finding[]): string | undefined {
   );
 }
 
-export const browserMcp = (o: Options): Mcp => ({
-  name: "browser",
-  command: [process.execPath, join(ROOT, "src", "app-checks", "browser.ts"), JSON.stringify(o)],
-  tools: TOOLS.map((t) => t.name),
-});
-
-export function removeProfile(profile: string) {
-  try {
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-  } catch {
-    // Still held: the next check removes it.
+/** Lets the Verifier try the change in the app that runs at `url`. Returns what blocks. */
+async function tryChange(
+  s: State,
+  sha: string,
+  url: string,
+  { map, hosts }: VerifyConfig,
+  look: string,
+): Promise<Finding[]> {
+  update(s, { phase: "verify" });
+  const found = earlier(s, (f) => f.id.startsWith("V") && f.id !== NO_START);
+  const prompt = blocks(
+    asked(s, true),
+    `## Feature map\n\`${map}/\`, starting at \`${map}/README.md\`.`,
+    `## What to look at\n${look}`,
+    "## The change\n`.lazyass/diff.patch` is the whole diff, to know what this change touches.",
+    found.length && `## Findings of earlier checks\n${found.map((f) => `${f.id} ${f.title}\n${f.body}`).join("\n\n")}`,
+  );
+  const mcp = browserMcp({ url, hosts, shots: screenshotDir(s.name), profile: profileOf(s) });
+  const out = await produce(s, AGENTS.verifier, prompt, { mcp });
+  if ("notChecked" in out) {
+    update(s, { app: { sha, passed: true, notChecked: out.notChecked } });
+    return [];
   }
+  const { findings, tried, broken, untested } = out;
+  s.app = { sha, passed: !findings.length, report: { tried, broken, untested } };
+  return findings;
 }
 
-/** Starts `verify.start` in `cwd`, its output in `file`, and waits for its ready line. */
-export async function startApp(
-  cwd: string,
-  file: string,
-  command: string,
-): Promise<{ stop: () => Promise<unknown> } & ({ url: string } | { failure: string })> {
-  rmSync(file, { force: true });
-  // Detached, so that it outlives us for the moment it needs to stop the app.
-  const holder = Bun.spawn([process.execPath, join(ROOT, "src", "app-checks", "keep-app.ts"), file, command], {
-    cwd,
-    detached: true,
-    stdio: ["pipe", "ignore", "ignore"],
-    windowsHide: true,
-  });
-  let exited = false;
-  const gone = holder.exited.then(() => (exited = true));
-  const stop = () => {
-    void holder.stdin.end();
-    return gone;
-  };
-  const end = Date.now() + START_TIMEOUT;
-  for (;;) {
-    const over = exited; // read before the log, so a last line isn't missed
-    const out = existsSync(file) ? readFileSync(file, "utf8") : "";
-    const line = /^ready (\S+)[ \t]*\r?\n/m.exec(out)?.[1];
-    const url = /^http:\/\/127\.0\.0\.1:\d{1,5}\/?$/.exec(line ?? "")?.[0];
-    if (url && URL.canParse(url) && !over) return { stop, url };
-    const why =
-      line && !url
-        ? `It printed "ready ${line}": only http://127.0.0.1:<port> is accepted.`
-        : over
-          ? "It ended before the app was ready."
-          : Date.now() > end
-            ? `No "ready http://127.0.0.1:<port>" line within ${START_TIMEOUT / 1000}s.`
-            : undefined;
-    if (why) return { stop, failure: `${why}\n${tail(out.trim())}` };
-    await Bun.sleep(100);
+/** Why the change can't be tried at all, if it can't. */
+function cannotCheck(s: State, map: string): string | undefined {
+  if (!hasMap(worktreeDir(s.name), map)) return `there is no feature map (${map}/README.md)`;
+  try {
+    findBrowser();
+  } catch (e) {
+    log(s.name, { error: messageOf(e) });
+    return "no browser is installed";
   }
 }
 
@@ -91,21 +81,10 @@ export async function verify(s: State, review: Finding[]) {
   if (!config || !visible?.yes || (s.app?.passed && s.app.sha === (await headOf(s)))) return;
   await between(s);
   const sha = await headOf(s);
-  const skip = (notChecked: string) => {
-    update(s, { app: { sha, passed: true, notChecked } });
-  };
-  if (!existsSync(join(worktreeDir(s.name), config.map, "README.md")))
-    return skip(`there is no feature map (${config.map}/README.md)`);
-  try {
-    findBrowser();
-  } catch (e) {
-    log(s.name, { error: messageOf(e) });
-    return skip("no browser is installed");
-  }
+  const notChecked = cannotCheck(s, config.map);
+  if (notChecked) return update(s, { app: { sha, passed: true, notChecked } });
 
-  const shots = screenshotDir(s.name);
-  const profile = join(featureDir(s.name), "browser");
-  rmSync(shots, { recursive: true, force: true });
+  rmSync(screenshotDir(s.name), { recursive: true, force: true });
   update(s, { phase: "app", appFailure: undefined });
   const app = await startApp(worktreeDir(s.name), join(featureDir(s.name), "app.log"), config.start);
   try {
@@ -118,41 +97,24 @@ export async function verify(s: State, review: Finding[]) {
         body: "The project's start command did not report the app ready.",
       });
       s.app = { sha, passed: false, notChecked: "the app did not start" };
-    } else {
-      update(s, { phase: "verify" });
-      const earlier = [
-        ...new Map(
-          s.reviews
-            .flat()
-            .filter((f) => f.id.startsWith("V") && f.id !== NO_START)
-            .map((f) => [f.id, f]),
-        ).values(),
-      ];
-      const prompt = blocks(
-        requestPart(s),
-        said(s),
-        specPart(s),
-        `## Feature map\n\`${config.map}/\`, starting at \`${config.map}/README.md\`.`,
-        `## What to look at\n${visible.why}`,
-        "## The change\n`.lazyass/diff.patch` is the whole diff, to know what this change touches.",
-        earlier.length &&
-          `## Findings of earlier checks\n${earlier.map((f) => `${f.id} ${f.title}\n${f.body}`).join("\n\n")}`,
-      );
-      const mcp = browserMcp({ url: app.url, hosts: config.hosts, shots, profile });
-      const out = await produce(s, AGENTS.verifier, prompt, { mcp });
-      if ("notChecked" in out) skip(out.notChecked);
-      else {
-        const { findings, tried, broken, untested } = out;
-        review.push(...findings);
-        s.app = { sha, passed: !findings.length, report: { tried, broken, untested } };
-      }
-    }
+    } else review.push(...(await tryChange(s, sha, app.url, config, visible.why)));
   } finally {
     await app.stop();
-    removeProfile(profile);
+    removeProfile(profileOf(s));
     await discardNoise(s); // what the app wrote is never committed
   }
   update(s, { phase: "review" });
+}
+
+/** `app`: the last check, if it was of the code as it is now. */
+function whyNotChecked(s: State, app: State["app"]): string {
+  if (!s.config.verify) return "the project has no feature map";
+  if (s.recipe === "quick") return "quick changes are not checked";
+  if (s.recipe === "cleanup") return "cleanups are not checked, because behaviour must not change";
+  const visible = visibility(s);
+  if (visible && !visible.yes) return `the change can't be seen in the app: ${visible.why}`;
+  if (!s.app) return "the work stopped before it could be checked";
+  return app && "notChecked" in app ? app.notChecked : "the code changed after the last check";
 }
 
 /** For the pull request. Never the app's output, and no paths. */
@@ -163,19 +125,5 @@ export async function appSection(s: State): Promise<string> {
     const { report } = app;
     return `## Checked in the app\n### Tried\n${report.tried}\n\n### Already broken before this change\n${report.broken}\n\n### Not tested\n${report.untested}`;
   }
-  const visible = visibility(s);
-  const why = !s.config.verify
-    ? "the project has no feature map"
-    : s.recipe === "quick"
-      ? "quick changes are not checked"
-      : s.recipe === "cleanup"
-        ? "cleanups are not checked, because behaviour must not change"
-        : visible && !visible.yes
-          ? `the change can't be seen in the app: ${visible.why}`
-          : !s.app
-            ? "the work stopped before it could be checked"
-            : !app
-              ? "the code changed after the last check"
-              : app.notChecked;
-  return `## Not checked in the app\n${why}`;
+  return `## Not checked in the app\n${whyNotChecked(s, app)}`;
 }

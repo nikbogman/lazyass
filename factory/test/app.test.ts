@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import { findBrowser } from "../src/app-checks/browser.ts";
+import { findBrowser } from "../src/app-checks/chromium.ts";
 import { killTree } from "../src/process.ts";
 import { cleanup, CONFIG, REPO, until, world, write } from "./helpers.ts";
 

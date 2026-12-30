@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 
 import { isTable, isText } from "../guards.ts";
-import { logPath } from "../state.ts";
+import { logPath } from "../paths.ts";
 
 /** One run of an agent. `step` is what the feature was doing. `cost` is in dollars at API prices, if the adapter knows it. */
 export type AgentRun = { agent: string; step: string; model: string; ms: number; cost?: number; ok: boolean };

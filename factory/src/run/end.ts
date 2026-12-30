@@ -1,9 +1,11 @@
 // How a run stops before its last step: paused, stuck, or sent back to the top. And how an update from main is undone.
 import { existsSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 
-import { discardNoise, git, hasChanges } from "../git.ts";
-import { type State, update, worktreeDir } from "../state.ts";
+import { stateFile } from "../agents/files.ts";
+import { discardNoise, hasChanges } from "../branch.ts";
+import { git } from "../git.ts";
+import { worktreeDir } from "../paths.ts";
+import { fresh, type State, undoable, update } from "../state.ts";
 import { mailLock, pauseFile } from "./mail.ts";
 
 /** The run ends here: paused, waiting or blocked. The state is saved. */
@@ -11,7 +13,7 @@ export class Halt extends Error {}
 /** Take the recipe from the top: the direction changed, or only the handover is left. */
 export class Redirect extends Error {}
 /** An update from main can't be finished. It has to be undone, so nothing about the end is saved yet. */
-export class UpdateFailed extends Error {}
+class UpdateFailed extends Error {}
 
 export async function steered(steps: () => Promise<unknown>) {
   for (;;) {
@@ -49,27 +51,12 @@ export async function undoUpdate(s: State, patch?: Parameters<typeof update>[1])
     if (patch) update(s, patch);
     return;
   }
-  const { before, base, baseSha, reviews, fixed, roundsFrom, app, test, addedTests, progress } = s.updating;
+  const { before, progress } = s.updating;
   const wt = worktreeDir(s.name);
   await git(wt, ["reset", "--quiet", "--hard", before]);
   await discardNoise(s);
-  writeFileSync(join(wt, ".lazyass", "progress.md"), progress);
-  update(s, {
-    base,
-    baseSha,
-    reviews,
-    fixed,
-    roundsFrom,
-    app,
-    test,
-    addedTests,
-    green: true,
-    attempts: 0,
-    lastFailure: undefined,
-    rejected: undefined,
-    updating: undefined,
-    ...patch,
-  });
+  writeFileSync(stateFile(s, "progress.md"), progress);
+  update(s, { ...undoable(s.updating), green: true, ...fresh, updating: undefined, ...patch });
 }
 
 export function pauseIfAsked(s: State) {

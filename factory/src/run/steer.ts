@@ -1,12 +1,14 @@
 // Steering a live feature: the user's messages, and questions to the user.
 import { rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 
-import { AGENTS, changedRecipe, produce, stateFile } from "../agents/agents.ts";
+import { produce } from "../agents/agents.ts";
+import { stateFile } from "../agents/files.ts";
 import { blocks, contextPart, requestPart } from "../agents/prompt.ts";
-import { featureDir, save, type State, type Status, update } from "../state.ts";
+import { AGENTS, changedRecipe } from "../agents/roles.ts";
+import { fresh, save, type State, type Status, update } from "../state.ts";
 import { block, Halt, pauseIfAsked, Redirect, undoUpdate } from "./end.ts";
 import { mailLock, messageText, pauseFile, pending } from "./mail.ts";
+import { dropText } from "./pull-request.ts";
 
 // Set while the Dispatcher reads a message, and left set if that ends the feature: don't start on messages again.
 let handling = false;
@@ -45,7 +47,7 @@ async function handle(s: State, id: string) {
   // A change of direction: what is left is built again, with fresh attempts and review rounds.
   const { recipe } = out;
   writeFileSync(stateFile(s, "spec.md"), out.spec);
-  for (const file of ["pr.md", "pr.md.title"]) rmSync(join(featureDir(s.name), file), { force: true });
+  dropText(s.name);
   update(s, {
     spec: out.spec,
     why: out.why,
@@ -55,8 +57,7 @@ async function handle(s: State, id: string) {
     question: undefined,
     specProblem: undefined,
     blocked: undefined,
-    lastFailure: undefined,
-    attempts: 0,
+    ...fresh,
     green: false,
     app: undefined,
     fixed: s.reviews.length,
@@ -95,6 +96,10 @@ export async function finish(s: State, end: () => Status) {
     if (s.question && end().status !== "waiting") await ask(s, s.question);
   }
 }
+
+/** How it ends once its pull request is up to date: as done, or as stuck with a draft. */
+export const finishPublished = (s: State, prUrl: string) =>
+  finish(s, () => (s.blocked ? { status: "stuck", reason: s.blocked } : { status: "done", prUrl }));
 
 export async function ask(s: State, question: string): Promise<never> {
   s.question = question;

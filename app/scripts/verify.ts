@@ -15,9 +15,10 @@ import {
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { isUp, lockFile } from "../../factory/src/lock.ts";
 import { killTree } from "../../factory/src/process.ts";
 import { pauseFile, pending } from "../../factory/src/run/mail.ts";
-import { isUp, load, lockFile, type State } from "../../factory/src/state.ts";
+import { load, type State } from "../../factory/src/state.ts";
 import { CONFIG, REPO, sh, toml, until, world, write } from "../../factory/test/helpers.ts";
 import { picture } from "./picture.ts";
 
@@ -90,9 +91,11 @@ async function startServer(clone: string, env: Record<string, string>) {
     stderr: "inherit",
     windowsHide: true,
   });
-  void p.exited.then((code) => process.exit(code));
   const first = await p.stdout.getReader().read();
-  const [url = "", key = ""] = new TextDecoder().decode(first.value).trim().split(" ");
+  const [url, key = ""] = new TextDecoder().decode(first.value).trim().split(" ");
+  // What the build said is there already: it shares stderr.
+  if (!url) fail(`The page could not be built. Install its packages again: bun install --cwd "${join(REPO, "app")}"`);
+  void p.exited.then((code) => process.exit(code));
   return { url, key };
 }
 

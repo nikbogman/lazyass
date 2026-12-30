@@ -15,8 +15,8 @@ import { join } from "node:path";
 
 import { maskWorktrees } from "../src/api/mask.ts";
 import type { ApiError, Changed, Cleaned, Info, Project, Projects, Thread, Threads } from "../src/api/types.ts";
+import { lockFile } from "../src/lock.ts";
 import { killTree } from "../src/process.ts";
-import { lockFile } from "../src/state.ts";
 import { cleanup, CONFIG, REPO, sh, toml, until, world, write } from "./helpers.ts";
 
 setDefaultTimeout(240_000);

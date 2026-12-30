@@ -1,7 +1,7 @@
 // Hides where the worktrees are. Agents write such paths too, so every text the API sends goes through here.
 import { join } from "node:path";
 
-import { home } from "../state.ts";
+import { home } from "../paths.ts";
 
 const literal = (text: string) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 

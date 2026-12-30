@@ -1,37 +1,48 @@
 // Updating a finished piece of work from main: one look, a merge if it matters, and what that takes to make good.
 // `State.updating` is set from the merge until it is finished or undone.
-import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, markdown, read } from "../agents/agents.ts";
+import { read, stateFile } from "../agents/files.ts";
 import { planPaths } from "../agents/parse.ts";
 import { blocks } from "../agents/prompt.ts";
 import {
   branchOf,
   changesSince,
-  covers,
   discardNoise,
   filesBetween,
   forbidden,
-  git,
   hasChanges,
   headOf,
-  isAncestor,
-  mergeTree,
-  zlist,
-} from "../git.ts";
+  listForbidden,
+  refOf,
+} from "../branch.ts";
+import { messageOf } from "../errors.ts";
+import { commitTree, git, isAncestor, mergeTree, revParse, tracked } from "../git.ts";
+import { worktreeDir } from "../paths.ts";
+import { covers } from "../patterns.ts";
 import { bugfixReviewing } from "../recipes/bugfix.ts";
-import { buildUntilGreen, runChecks } from "../recipes/build.ts";
+import { buildUntilGreen, limitsOf, runChecks } from "../recipes/build.ts";
 import { cleanupReviewing } from "../recipes/cleanup.ts";
-import { featureReviewing, type Reviewing, reviewLoop } from "../recipes/feature.ts";
-import { baseName, featureDir, log, messageOf, recipeOf, save, type State, update, worktreeDir } from "../state.ts";
+import { featureReviewing } from "../recipes/feature.ts";
+import { type Reviewing, reviewLoop } from "../recipes/review.ts";
+import {
+  baseName,
+  fresh,
+  log,
+  recipeOf,
+  save,
+  type State,
+  type Tests,
+  undoable,
+  update,
+  type Updating,
+} from "../state.ts";
 import { baseFor } from "./base.ts";
 import { Halt, Redirect, undoUpdate } from "./end.ts";
-import { pullRequest } from "./pull-request.ts";
+import { dropText, handoverFailure, pullRequest } from "./pull-request.ts";
 import { prepare } from "./setup.ts";
-import { between, finish } from "./steer.ts";
-
-type Updating = NonNullable<State["updating"]>;
+import { between, finish, finishPublished } from "./steer.ts";
 
 /**
  * Why the branch has to be updated from the commit `main`: nothing if it has all of it already,
@@ -63,8 +74,7 @@ async function fetchMain(s: State) {
       return await baseFor(s);
     } catch (e) {
       if (tries === 3) {
-        const reason = `Handover failed: ${messageOf(e)}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass resume ${s.name}`;
-        update(s, { status: "stuck", reason });
+        update(s, { status: "stuck", reason: handoverFailure(s, e) });
         throw new Halt();
       }
       await Bun.sleep(1000 * tries);
@@ -84,17 +94,18 @@ async function stillOpen(s: State) {
 
 /** `lazyass update` has nothing to do after all: the feature ends as it was, and nothing is published. */
 async function endAsBefore(s: State): Promise<never> {
-  const prUrl = s.prUrl!;
-  await finish(s, () => (s.blocked ? { status: "stuck", reason: s.blocked } : { status: "done", prUrl }));
+  await finishPublished(s, s.prUrl!);
   throw new Halt();
 }
 
 /** The base is another branch now, and nothing has to be merged: only the pull request has to follow. */
 function retarget(s: State, base: string, baseSha: string) {
-  for (const file of ["pr.md", "pr.md.title"]) rmSync(join(featureDir(s.name), file), { force: true });
+  dropText(s.name);
   const failed = s.updateFailed ? { updateFailed: undefined, blocked: undefined } : {};
   update(s, { base, baseSha, ...failed });
 }
+
+const mergeMessage = (s: State, base: string) => `Merge ${base} into ${branchOf(s.name)}`;
 
 /** Looks at main once and, if it matters, merges it into the branch. `lookedUp` hears what the base is now. */
 async function merge(s: State, lookedUp: (name: string) => void) {
@@ -115,48 +126,30 @@ async function merge(s: State, lookedUp: (name: string) => void) {
   const wt = worktreeDir(s.name);
   const before = await headOf(s);
   const { tree, conflicted } = await mergeTree(wt, before, main.baseSha);
-  const commit = await mergeCommit(s, tree, before, main.baseSha, main.base);
+  const commit = await commitTree(wt, tree, [before, main.baseSha], mergeMessage(s, main.base));
   // Main's own edits of a test are no weakening of it: what was unchanged counts from the merge on.
-  const moved = async <T extends { sha: string; files: string[] }>(tests: T | undefined) => {
-    if (!tests || conflicted.length || (await changesSince(s, tests.sha, tests.files))) return tests;
+  const moved = async <T extends Tests>(tests: T | undefined) => {
+    if (!tests || conflicted.length || (await changesSince(s, tests))) return tests;
     return { ...tests, sha: commit };
-  };
-  const { base, baseSha, reviews, fixed, roundsFrom, app, test, addedTests } = s;
-  const updating: Updating = {
-    before,
-    main: main.baseSha,
-    merge: commit,
-    conflicted,
-    reviewing: false,
-    progress: read(s, "progress.md"),
-    base,
-    baseSha,
-    reviews: [...reviews],
-    fixed,
-    roundsFrom,
-    app,
-    test,
-    addedTests,
   };
   // Saved before the branch moves: continuing moves it, wherever the run was stopped.
   update(s, {
-    updating,
+    updating: {
+      before,
+      main: main.baseSha,
+      merge: commit,
+      conflicted,
+      reviewing: false,
+      progress: read(s, "progress.md"),
+      ...undoable(s),
+    },
     base: main.base,
     baseSha: main.baseSha,
-    test: await moved(test),
-    addedTests: await moved(addedTests),
+    test: await moved(s.test),
+    addedTests: await moved(s.addedTests),
     green: false,
-    attempts: 0,
-    lastFailure: undefined,
-    rejected: undefined,
+    ...fresh,
   });
-}
-
-/** A commit of `tree` that merges `main` into the branch at `before`. The branch stays where it is. */
-async function mergeCommit(s: State, tree: string, before: string, main: string, base: string) {
-  const message = `Merge ${base} into ${branchOf(s.name)}`;
-  const args = ["commit-tree", tree, "-p", before, "-p", main, "-m", message];
-  return (await git(worktreeDir(s.name), args)).trim();
 }
 
 /**
@@ -165,11 +158,11 @@ async function mergeCommit(s: State, tree: string, before: string, main: string,
  */
 async function moveBranch(s: State, u: Updating) {
   const wt = worktreeDir(s.name);
-  if (!(await isAncestor(wt, u.merge, `refs/heads/${branchOf(s.name)}`))) {
+  if (!(await isAncestor(wt, u.merge, refOf(s.name)))) {
     // Conflicts that a Builder resolved are in the merge commit itself, and that code passed the checks.
-    const tree = (await git(wt, ["rev-parse", `${u.merge}^{tree}`])).trim();
+    const tree = await revParse(wt, `${u.merge}^{tree}`);
     const resolved = u.conflicted.length > 0 && tree !== (await mergeTree(wt, u.before, u.main)).tree;
-    if (!resolved) writeFileSync(join(wt, ".lazyass", "progress.md"), u.progress);
+    if (!resolved) writeFileSync(stateFile(s, "progress.md"), u.progress);
     // Saved before the reset, or a kill in between would leave the old state with the branch moved.
     update(s, {
       updating: { ...u, reviewing: false },
@@ -178,16 +171,14 @@ async function moveBranch(s: State, u: Updating) {
       roundsFrom: u.roundsFrom,
       app: u.app,
       green: resolved,
-      attempts: 0,
-      lastFailure: undefined,
-      rejected: undefined,
+      ...fresh,
     });
     await git(wt, ["reset", "--quiet", "--hard", u.merge]);
   }
   // What main now tracks is no longer a file of ours, or later commits would leave it out.
-  const tracked = new Set(zlist(await git(wt, ["ls-files", "-z"])));
-  s.copied = s.copied.filter((p) => !tracked.has(p));
-  s.setupFiles = s.setupFiles.filter((p) => !tracked.has(p));
+  const inMain = await tracked(wt);
+  s.copied = s.copied.filter((p) => !inMain.has(p));
+  s.setupFiles = s.setupFiles.filter((p) => !inMain.has(p));
   save(s);
 }
 
@@ -217,20 +208,18 @@ async function repair(s: State, u: Updating) {
     update(s, { lastFailure: failure, green: !failure });
     if (!failure) return;
   }
-  const attempts = Number(markdown(`recipes/${recipeOf(s)}.md`).meta.attempts);
+  const { attempts } = limitsOf(recipeOf(s));
   const plan = s.plan && `## Plan\n${s.plan.text}`;
-  const job = u.conflicted.length
-    ? blocks(
-        plan,
+  const parts = u.conflicted.length
+    ? [
         `## Your job: resolve the conflicts with ${baseName(s)}\nThe work of this feature is done, but \`${s.base}\` moved, and merging it conflicts. The merge commit is made already, with conflict markers. Resolve every conflict so that the intent of both sides is kept: what ${s.base} changed and what this feature does. \`git log -p ${u.main}..${u.before}\` shows what the feature did, \`git log -p ${u.before}..${u.main}\` what ${s.base} did. Leave no conflict marker in any file, and commit.`,
         `### Conflicted files\n${u.conflicted.join("\n")}`,
         `### What git said\n${(await mergeTree(worktreeDir(s.name), u.before, u.main)).messages}`,
-      )
-    : blocks(
-        plan,
+      ]
+    : [
         `## Your job: repair the code after the merge\nThe work of this feature is done. \`${s.base}\` moved and was merged into it without conflicts, but the merged code fails. Repair it so that both what ${s.base} changed and what this feature does work. \`git log -p ${u.before}..${u.main}\` shows what ${s.base} did.`,
-      );
-  await buildUntilGreen(s, { attempts, job, level: "strong", beforeChecks: hook });
+      ];
+  await buildUntilGreen(s, { attempts, job: blocks(plan, ...parts), level: "strong", beforeChecks: hook });
   save(s);
 }
 
@@ -262,16 +251,17 @@ async function complete(s: State) {
     if (!s.green) await repair(s, u);
     // One clean merge commit in place of the one with markers and the Builders' work on it, so none is pushed.
     if (u.conflicted.length && (await headOf(s)) !== u.merge) {
-      const tree = (await git(worktreeDir(s.name), ["rev-parse", "HEAD^{tree}"])).trim();
-      u = { ...u, merge: await mergeCommit(s, tree, u.before, u.main, s.base) };
+      const wt = worktreeDir(s.name);
+      const tree = await revParse(wt, "HEAD^{tree}");
+      u = { ...u, merge: await commitTree(wt, tree, [u.before, u.main], mergeMessage(s, s.base)) };
       update(s, { updating: u });
-      await git(worktreeDir(s.name), ["reset", "--quiet", "--hard", u.merge]);
+      await git(wt, ["reset", "--quiet", "--hard", u.merge]);
     }
   }
   await reviewMerge(s, u);
 
   const bad = await forbidden(s);
-  if (bad.size) throw new Error(`Forbidden files on the branch: ${describe(bad)}. Nothing was pushed.`);
+  if (bad.size) throw new Error(`Forbidden files on the branch: ${listForbidden(bad)}. Nothing was pushed.`);
   // A Builder may have taken long. A push after a merge or a close would open a second pull request.
   if (s.onlyUpdate && !(await stillOpen(s))) {
     update(s, { phase: "update" }); // killed after the undo, this looks again and doesn't build
@@ -280,7 +270,7 @@ async function complete(s: State) {
   }
   // What a Builder changed, compared with what git merged by itself.
   const builder = await hasChanges(s, (await mergeTree(worktreeDir(s.name), u.before, u.main)).tree);
-  for (const file of ["pr.md", "pr.md.title"]) rmSync(join(featureDir(s.name), file), { force: true });
+  dropText(s.name);
   // The report of the app check stays with the merged code, if that is the code it was made of plus main.
   const movedApp = !builder && s.app?.sha === u.before ? await headOf(s) : undefined;
   update(s, {

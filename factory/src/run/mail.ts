@@ -5,7 +5,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { ActionError, featureDir, lock, type State } from "../state.ts";
+import { ActionError } from "../errors.ts";
+import { lock } from "../lock.ts";
+import { featureDir } from "../paths.ts";
+import type { State } from "../state.ts";
 
 export function mailLock(name: string) {
   const held = lock(name, 30_000, "mail.db");

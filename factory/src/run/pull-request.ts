@@ -1,7 +1,27 @@
-// What GitHub says about a feature's pull request.
+// A feature's pull request: its text on this computer, and what GitHub says about it.
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { branchOf } from "../branch.ts";
+import { ActionError, messageOf } from "../errors.ts";
 import { isTable, isText } from "../guards.ts";
+import { featureDir } from "../paths.ts";
 import { exec } from "../process.ts";
-import { ActionError } from "../state.ts";
+import type { State } from "../state.ts";
+
+/** Its text. The title is next to it, in `<file>.title`. */
+export const textFile = (name: string) => join(featureDir(name), "pr.md");
+
+/** What it says is no longer right: it is written again. */
+export function dropText(name: string) {
+  for (const file of [textFile(name), `${textFile(name)}.title`]) rmSync(file, { force: true });
+}
+
+export async function gh(cwd: string, args: string[]) {
+  const bin = Bun.which("gh");
+  if (!bin) throw new ActionError("failed", "gh is not on PATH");
+  return exec([bin, ...args], { cwd, timeoutMs: 180_000 });
+}
 
 const failed = (full: string) =>
   new ActionError(
@@ -10,30 +30,23 @@ const failed = (full: string) =>
     { full },
   );
 
-/** `gh pr view`, parsed as JSON but not checked yet. */
-async function view(cwd: string, url: string, fields: string): Promise<unknown> {
-  const gh = Bun.which("gh");
-  if (!gh) throw new ActionError("failed", "gh is not on PATH");
-  const r = await exec([gh, "pr", "view", url, "--json", fields], {
-    cwd,
-    timeoutMs: 180_000,
-  });
+/** `gh pr view`. Without a usable answer it has no fields, which the caller refuses. */
+async function view(cwd: string, url: string, fields: string): Promise<Record<string, unknown>> {
+  const r = await gh(cwd, ["pr", "view", url, "--json", fields]);
   if (r.code !== 0) throw failed(`gh pr view failed: ${r.err.trim() || r.out.trim()}`);
   try {
-    return JSON.parse(r.out);
+    const answer: unknown = JSON.parse(r.out);
+    return isTable(answer) ? answer : {};
   } catch {
-    return undefined; // refused by the caller
+    return {};
   }
 }
 
-const isCommit = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{40,64}$/.test(v);
+const isCommit = (v: unknown): v is string => isText(v) && /^[0-9a-f]{40,64}$/.test(v);
 
 export async function pullRequest(cwd: string, url: string): Promise<{ state: string; head: string }> {
-  const pr = await view(cwd, url, "state,headRefOid");
-  if (pr && typeof pr === "object" && "state" in pr && "headRefOid" in pr) {
-    const { state, headRefOid: head } = pr;
-    if (typeof state === "string" && isCommit(head)) return { state, head };
-  }
+  const { state, headRefOid: head } = await view(cwd, url, "state,headRefOid");
+  if (isText(state) && isCommit(head)) return { state, head };
   throw failed("gh pr view gave no state and head commit");
 }
 
@@ -42,13 +55,10 @@ export async function pullRequest(cwd: string, url: string): Promise<{ state: st
  * commit or the last rebased one, if GitHub names one.
  */
 export async function mergedInto(cwd: string, url: string): Promise<{ into: string; commit?: string }> {
-  const pr = await view(cwd, url, "baseRefName,mergeCommit");
-  if (pr && typeof pr === "object" && "baseRefName" in pr && "mergeCommit" in pr) {
-    const { baseRefName: into, mergeCommit: merge } = pr;
-    if (typeof into === "string" && into) {
-      if (merge === null) return { into };
-      if (typeof merge === "object" && "oid" in merge && isCommit(merge.oid)) return { into, commit: merge.oid };
-    }
+  const { baseRefName: into, mergeCommit: merge } = await view(cwd, url, "baseRefName,mergeCommit");
+  if (isText(into) && into) {
+    if (merge === null) return { into };
+    if (isTable(merge) && isCommit(merge.oid)) return { into, commit: merge.oid };
   }
   throw failed("gh pr view gave no base branch and merge commit");
 }
@@ -56,7 +66,11 @@ export async function mergedInto(cwd: string, url: string): Promise<{ into: stri
 /** When a merged pull request was merged, in milliseconds. */
 export async function mergedAt(cwd: string, url: string): Promise<number> {
   const pr = await view(cwd, url, "mergedAt");
-  const time = isTable(pr) && isText(pr.mergedAt) ? Date.parse(pr.mergedAt) : NaN;
+  const time = isText(pr.mergedAt) ? Date.parse(pr.mergedAt) : NaN;
   if (Number.isNaN(time)) throw failed("gh pr view gave no time of the merge");
   return time;
 }
+
+/** The reason when the pull request can't be made. */
+export const handoverFailure = (s: State, e: unknown) =>
+  `Handover failed: ${messageOf(e)}\nThe work is on branch ${branchOf(s.name)}. Fix the problem, then: lazyass resume ${s.name}`;

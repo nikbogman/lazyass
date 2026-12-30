@@ -2,8 +2,10 @@
 // a page needs no rules of its own. An action looks again once it has its lock.
 import { existsSync } from "node:fs";
 
+import { alive } from "../lock.ts";
+import { isWhole, worktreeDir } from "../paths.ts";
 import { pauseFile } from "../run/mail.ts";
-import { alive, baseName, isWhole, type State, worktreeDir } from "../state.ts";
+import { baseName, type State } from "../state.ts";
 
 /** The work is done, but its pull request could not be made. One that did get a draft has `blocked` as its reason. */
 export const handoverFailed = (s: State) =>

@@ -3,9 +3,9 @@ import { join } from "node:path";
 
 import { connection, isService } from "../actions/connections.ts";
 import { needsRevival } from "../actions/shared.ts";
-import { ROOT } from "../paths.ts";
+import { home, ROOT, screenshotDir } from "../paths.ts";
 import { exec } from "../process.ts";
-import { home, screenshotDir, type State } from "../state.ts";
+import type { State } from "../state.ts";
 import { notFound, refusal, report, safely, send } from "./answer.ts";
 import { liveUpdates } from "./events.ts";
 import { apiKey, isKey, random, takeTicket } from "./key.ts";

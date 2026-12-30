@@ -1,35 +1,35 @@
 // The base of a feature that builds on another one, named with `--from`.
-import { baseOf, branchOf, git, gitTry, isAncestor } from "../git.ts";
-import { ActionError, load, type State } from "../state.ts";
+import { branchOf, featureOf, refOf } from "../branch.ts";
+import { ActionError } from "../errors.ts";
+import { baseOf, commitTree, git, gitTry, isAncestor, revParse } from "../git.ts";
+import { load, type State } from "../state.ts";
 import { mergedInto, pullRequest } from "./pull-request.ts";
+
+const refusal = (text: string, full?: string) => new ActionError("not_allowed", text, { full });
 
 /** The commit a new feature starts at when it builds on the feature `other`. Throws if it can't build on it. */
 export async function startingPoint(other: string, project: string): Promise<string> {
   const s = load(other);
-  if (!s) throw new ActionError("not_allowed", `there is no feature "${other}".`);
+  if (!s) throw refusal(`there is no feature "${other}".`);
   if (s.project !== project)
-    throw new ActionError("not_allowed", `"${other}" belongs to another project.`, {
-      full: `"${other}" belongs to another project: ${s.project}`,
-    });
-  if (s.status === "cancelled") throw new ActionError("not_allowed", `"${other}" is cancelled.`);
+    throw refusal(`"${other}" belongs to another project.`, `"${other}" belongs to another project: ${s.project}`);
+  if (s.status === "cancelled") throw refusal(`"${other}" is cancelled.`);
   if (s.prUrl) {
     const { state } = await pullRequest(project, s.prUrl);
-    if (state === "MERGED") throw new ActionError("not_allowed", `"${other}" is already merged. Start without --from.`);
-    if (state === "CLOSED") throw new ActionError("not_allowed", `the pull request of "${other}" is closed.`);
+    if (state === "MERGED") throw refusal(`"${other}" is already merged. Start without --from.`);
+    if (state === "CLOSED") throw refusal(`the pull request of "${other}" is closed.`);
   }
   // No lock: a run holds it. An update saves the state before the branch moves and clears it after, so reading
   // the state on both sides of the branch sees one. Then the branch may hold conflict markers.
   const first = load(other);
-  const head = await gitTry(project, ["rev-parse", "--verify", "-q", `refs/heads/${branchOf(other)}^{commit}`]);
-  if (head.code !== 0)
-    throw new ActionError("not_allowed", `"${other}" has no branch ${branchOf(other)} to start from.`);
+  const head = await gitTry(project, ["rev-parse", "--verify", "-q", `${refOf(other)}^{commit}`]);
+  if (head.code !== 0) throw refusal(`"${other}" has no branch ${branchOf(other)} to start from.`);
   return first?.updating?.before ?? load(other)?.updating?.before ?? head.out.trim();
 }
 
 /** The feature whose branch is the base, if it is one: otherwise the base is the default branch already. */
 export function parentOf(s: Pick<State, "from" | "base">): string | undefined {
-  const prefix = branchOf("");
-  if (s.from && s.base.startsWith(prefix)) return s.base.slice(prefix.length);
+  return s.from && featureOf(s.base);
 }
 
 export type Base = {
@@ -46,7 +46,7 @@ async function branchOnOrigin(project: string, name: string): Promise<Base> {
   const base = branchOf(name);
   const ref = `refs/remotes/origin/${base}`;
   await git(project, ["fetch", "--quiet", "origin", `+refs/heads/${base}:${ref}`]);
-  return { base, baseSha: (await git(project, ["rev-parse", `${ref}^{commit}`])).trim() };
+  return { base, baseSha: await revParse(project, `${ref}^{commit}`) };
 }
 
 const known = async (project: string, commit: string) =>
@@ -55,12 +55,6 @@ const known = async (project: string, commit: string) =>
 /** The head of a merged pull request, whose branch may be gone. */
 async function fetchHead(project: string, head: string) {
   if (!(await known(project, head))) await git(project, ["fetch", "--quiet", "origin", head]);
-}
-
-/** What `commit` shares with the head of a merged pull request. */
-async function landed(project: string, commit: string, head: string): Promise<string> {
-  await fetchHead(project, head);
-  return (await git(project, ["merge-base", commit, head])).trim();
 }
 
 /** A merged pull request on the way to the target. */
@@ -85,12 +79,9 @@ async function checkArrived(project: string, links: Link[], target: Base) {
       await fetchHead(project, next.head);
       if (await contains(project, next.head, link)) continue;
     }
-    throw new ActionError(
-      "not_allowed",
+    throw refusal(
       `"${link.name}", which this builds on, was merged, but the branch this goes to lacks its work.`,
-      {
-        full: `"${link.name}", which this builds on, was merged into ${link.into}, but ${target.base} lacks its work.`,
-      },
+      `"${link.name}", which this builds on, was merged into ${link.into}, but ${target.base} lacks its work.`,
     );
   }
 }
@@ -111,19 +102,20 @@ export async function baseFor(s: State): Promise<Base> {
   let name = old;
   while (name && !target) {
     const parent = load(name);
-    if (!parent?.prUrl)
-      throw new ActionError("not_allowed", `"${name}", which this builds on, has no pull request yet.`);
+    if (!parent?.prUrl) throw refusal(`"${name}", which this builds on, has no pull request yet.`);
     const { state, head } = await pullRequest(s.project, parent.prUrl);
     if (state === "OPEN") target = await branchOnOrigin(s.project, name);
-    else if (state !== "MERGED")
-      throw new ActionError("not_allowed", `the pull request of "${name}", which this builds on, is closed.`);
+    else if (state !== "MERGED") throw refusal(`the pull request of "${name}", which this builds on, is closed.`);
     else {
-      if (name === old) on = await landed(s.project, s.baseSha, head);
+      if (name === old) {
+        await fetchHead(s.project, head);
+        on = (await git(s.project, ["merge-base", s.baseSha, head])).trim();
+      }
       // GitHub knows where it really went: the state doesn't hear of a pull request that was moved.
       const { into, commit } = await mergedInto(s.project, parent.prUrl);
       links.push({ name, into, commit, head });
       visited.add(name);
-      const next = into.startsWith(branchOf("")) ? into.slice(branchOf("").length) : undefined;
+      const next = featureOf(into);
       name = next && !visited.has(next) && load(next)?.project === s.project ? next : undefined;
     }
   }
@@ -138,7 +130,6 @@ export async function baseFor(s: State): Promise<Base> {
   if (await isAncestor(s.project, baseSha, on)) return { base, baseSha: on, on };
   // A squash or rebase merge: git can't tell that the target has the old base's work. This commit says so.
   const message = `Merge ${s.base} into ${base}`;
-  const args = ["commit-tree", `${baseSha}^{tree}`, "-p", on, "-p", baseSha, "-m", message];
-  const commit = (await git(s.project, args)).trim();
+  const commit = await commitTree(s.project, `${baseSha}^{tree}`, [on, baseSha], message);
   return { base, baseSha: commit, on, must: merged ? `${branchOf(old!)} was merged into ${base}` : undefined };
 }

@@ -2,7 +2,8 @@
 import { parseArgs } from "node:util";
 
 import { start as startFeature } from "../actions/start.ts";
-import { LEVELS, RECIPES } from "../state.ts";
+import { LEVELS } from "../config.ts";
+import { RECIPES } from "../state.ts";
 import { projectFolder, queuedText, USAGE, userWords } from "./shared.ts";
 
 export async function start(args: string[]) {

@@ -1,5 +1,5 @@
 // The parts of a prompt that more than one agent is shown.
-import { offLimits } from "../git.ts";
+import { offLimits } from "../patterns.ts";
 import type { Finding, State } from "../state.ts";
 
 /** Joins the parts that apply. */
@@ -16,6 +16,10 @@ export const said = (s: State) =>
     : undefined;
 
 export const specPart = (s: State) => `## Spec\n${s.spec}`;
+
+/** What is asked. Those that judge the work don't see the context, which isn't the user's words. */
+export const asked = (s: State, isJudge = false) =>
+  blocks(requestPart(s), !isJudge && contextPart(s), said(s), specPart(s));
 
 export const checksPart = (s: State, note = "") => `## Check commands${note}\n${s.config.check.join("\n")}`;
 
@@ -44,3 +48,5 @@ export const mapNote = (s: State, forReviewer = false) =>
 
 export const listFindings = (findings: Finding[]) =>
   findings.map((f) => `### ${f.id}: ${f.title}\n${f.body}`).join("\n\n");
+
+export const listFiles = (files: string[]) => files.map((f) => `\`${f}\``).join(", ");

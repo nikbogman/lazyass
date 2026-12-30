@@ -3,11 +3,19 @@ import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+/** Also a process group, with a minus in front. */
+export function kill(pid: number) {
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // already gone
+  }
+}
+
 export async function killTree(pid: number) {
   if (process.platform === "win32") {
     await Bun.spawn(["taskkill", "/PID", String(pid), "/T", "/F"], {
-      stdout: "ignore",
-      stderr: "ignore",
+      stdio: ["ignore", "ignore", "ignore"],
       windowsHide: true,
     }).exited;
     return;
@@ -20,13 +28,7 @@ export async function killTree(pid: number) {
     .map((l) => l.trim().split(/\s+/).map(Number));
   const tree = [pid];
   for (let i = 0; i < tree.length; i++) tree.push(...pairs.filter((p) => p[1] === tree[i]).map((p) => p[0]!));
-  for (const p of tree) {
-    try {
-      process.kill(p, "SIGKILL");
-    } catch {
-      // already gone
-    }
-  }
+  tree.forEach(kill);
 }
 
 const children = new Set<number>();
@@ -77,3 +79,6 @@ export async function exec(
     }
   }
 }
+
+/** The end of what a program or an agent said. */
+export const tail = (t: string, n = 6000) => (t.length > n ? "[...]\n" + t.slice(-n) : t);

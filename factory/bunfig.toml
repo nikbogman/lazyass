@@ -18,7 +18,7 @@ typeAware = true
 
 # Tests read scripted JSON, and the browser protocol comes without types.
 [[lint.overrides]]
-files = ["**/test/**", "**/*.test.ts", "**/browser.ts"]
+files = ["**/test/**", "**/*.test.ts", "**/app-checks/{browser,chromium,outline,screens}.ts"]
 [lint.overrides.rules]
 "@typescript-eslint/no-explicit-any" = "off"
 "@typescript-eslint/no-unsafe-member-access" = "off"
