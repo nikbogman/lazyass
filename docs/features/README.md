@@ -25,6 +25,7 @@ The project `films` opens first. Its threads:
 |---|---|
 | `sort-by-rating` | Has a question |
 | `csv-import` | Stuck, with a draft pull request |
+| `bigger-letters` | Stuck because the factory itself failed |
 | `yearly-overview` | Stopped unexpectedly |
 | `readable-dates` | Ready to merge, with two screenshots and three documents |
 | `star-filter` | Building task 2 of 3 |

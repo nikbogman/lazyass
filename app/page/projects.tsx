@@ -66,7 +66,7 @@ export const Sidebar = ({ project, others, open, at }: Partial<Props> & { open?:
           </nav>
         </div>
         <nav className="tree" aria-label="Threads">
-          <Groups threads={project.threads} open={open} inSidebar />
+          <Groups project={project.id} threads={project.threads} open={open} inSidebar />
           {project.threads.length ? null : (
             <p className="note muted none">No threads yet. They show up here once you ask for something.</p>
           )}

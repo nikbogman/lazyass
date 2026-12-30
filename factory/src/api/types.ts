@@ -60,8 +60,11 @@ export type Thread = {
   /** The thread this one builds on. */
   from?: string;
   tasks: { title: string; done: boolean }[];
-  /** Oldest first. Without a reply it has not been handled yet. */
-  messages: { id: string; text: string; reply?: string }[];
+  /**
+   * Oldest first. Without a reply it has not been handled yet. `question`: the one that was open until this message, if
+   * no earlier reply is that question.
+   */
+  messages: { id: string; text: string; reply?: string; question?: string }[];
   /** Other unfinished threads that touch the same files. */
   overlaps: { thread: string; files: string[] }[];
   /** File names, for `/v1/threads/<name>/documents/<file>`: Markdown. */

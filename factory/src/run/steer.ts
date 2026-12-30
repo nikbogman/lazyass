@@ -5,7 +5,7 @@ import { produce } from "../agents/agents.ts";
 import { stateFile } from "../agents/files.ts";
 import { blocks, contextPart, requestPart } from "../agents/prompt.ts";
 import { AGENTS, changedRecipe } from "../agents/roles.ts";
-import { fresh, save, type State, type Status, update } from "../state.ts";
+import { askedApart, fresh, save, type State, type Status, update } from "../state.ts";
 import { block, Halt, pauseIfAsked, Redirect, undoUpdate } from "./end.ts";
 import { mailLock, messageText, pauseFile, pending } from "./mail.ts";
 import { dropText } from "./pull-request.ts";
@@ -38,7 +38,10 @@ async function handle(s: State, id: string) {
   const reply = "answer" in out ? out.answer : "question" in out ? out.question : out.ack;
   // A change, or the end: an update from main goes first, before the message counts as handled.
   if ("ack" in out) await undoUpdate(s);
-  (s.messages ??= []).push({ id, words, reply });
+  // An answer leaves the question open, and so does the same question again.
+  const isOver = "ack" in out || ("question" in out && out.question !== s.question);
+  const question = isOver ? askedApart(s) : undefined;
+  (s.messages ??= []).push({ id, words, reply, question });
   if ("question" in out) s.question = out.question;
   if ("answer" in out || "question" in out) return save(s);
   s.updateFailed = undefined;

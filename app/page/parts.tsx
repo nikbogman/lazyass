@@ -2,6 +2,7 @@
 import { type MouseEvent, type ReactNode, type Ref, useLayoutEffect, useRef, useState } from "react";
 
 import type { Thread } from "../../factory/src/api/types.ts";
+import { isFlag, maybe } from "../../factory/src/guards.ts";
 import { detailsPath, newPath, projectPath, threadPath } from "./address.ts";
 import builderWorking from "./characters/builder-working.svg";
 import builder from "./characters/builder.svg";
@@ -17,7 +18,18 @@ import verifierWorking from "./characters/verifier-working.svg";
 import verifier from "./characters/verifier.svg";
 import { Icon } from "./icon.tsx";
 import { connect, useLive } from "./live.ts";
-import { type Agent, agentOf, grouped, ICONS, type ProjectView, ROLES, type State, stateOf } from "./view.ts";
+import { useStored } from "./storage.ts";
+import {
+  type Agent,
+  agentOf,
+  type Group,
+  grouped,
+  ICONS,
+  type ProjectView,
+  ROLES,
+  type State,
+  stateOf,
+} from "./view.ts";
 
 const FACES: Record<Agent, { still: string; working: string }> = {
   dispatcher: { still: dispatcher, working: dispatcherWorking },
@@ -64,27 +76,41 @@ function Row({ thread, isOpen, inSidebar }: { thread: Thread; isOpen: boolean; i
   );
 }
 
-/** The threads by whose turn it is. In the sidebar, what is on hold or finished is closed at first. */
-export const Groups = ({ threads, open, inSidebar }: { threads: Thread[]; open?: string; inSidebar: boolean }) =>
+type InList = { threads: Thread[]; open?: string; inSidebar: boolean };
+/** Closed or open as the user left it, for as long as the tab is there. `id`: where that is kept. */
+function GroupOf({ id, group, threads, open, inSidebar }: InList & { id: string; group: Group }) {
+  const [chosen, choose] = useStored<boolean | undefined>(id, maybe(isFlag), undefined);
+  const isOpenAtFirst = group !== "Finished" && !(inSidebar && group === "On hold");
+  const isOpen = chosen ?? (isOpenAtFirst || threads.some((t) => t.name === open));
+  return (
+    <details
+      className="group"
+      open={isOpen}
+      // It also comes after a change that the user did not make. Then the two are the same.
+      onToggle={({ currentTarget }) => currentTarget.open !== isOpen && choose(currentTarget.open)}
+    >
+      <summary>
+        <Icon name="down" size={16} />
+        <h2>{group}</h2>
+        <span className="n">
+          {threads.length}
+          <span className="sr">{threads.length === 1 ? " thread" : " threads"}</span>
+        </span>
+      </summary>
+      <div className="rows">
+        {threads.map((t) => (
+          <Row key={t.name} thread={t} isOpen={t.name === open} inSidebar={inSidebar} />
+        ))}
+      </div>
+    </details>
+  );
+}
+
+/** A project's threads by whose turn it is. In the sidebar, what is on hold or finished is closed at first. */
+export const Groups = ({ project, threads, ...rest }: InList & { project: string }) =>
   grouped(threads).map(({ group, threads: own }) => {
-    const isOpen = group !== "Finished" && !(inSidebar && group === "On hold");
-    return (
-      <details key={group} className="group" open={isOpen || own.some((t) => t.name === open)}>
-        <summary>
-          <Icon name="down" size={16} />
-          <h2>{group}</h2>
-          <span className="n">
-            {own.length}
-            <span className="sr">{own.length === 1 ? " thread" : " threads"}</span>
-          </span>
-        </summary>
-        <div className="rows">
-          {own.map((t) => (
-            <Row key={t.name} thread={t} isOpen={t.name === open} inSidebar={inSidebar} />
-          ))}
-        </div>
-      </details>
-    );
+    const id = `group:${rest.inSidebar ? "sidebar" : "list"}:${project}:${group}`;
+    return <GroupOf key={id} id={id} group={group} threads={own} {...rest} />;
   });
 
 export const Mine = ({ children }: { children: string }) => (

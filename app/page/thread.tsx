@@ -321,6 +321,7 @@ function whyNoField(thread: Thread): string {
   if (thread.status === "cancelled") return "To try again, start a new thread.";
   if (thread.pullRequest === "merged") return "This is merged, so a change is a new thread.";
   if (thread.pullRequest === "closed") return "This is closed, so a change is a new request.";
+  if (thread.actions.includes("resume")) return "This is stuck. Once it goes on, you can ask for a change here.";
   return `This is ${thread.status === "stuck" ? "stuck" : "finished"}, so a change is a new request.`;
 }
 
@@ -520,19 +521,32 @@ export function ThreadScreen(props: {
   }, [newest]);
 
   const isPausing = thread.status === "running" && thread.actions.includes("resume");
+  const lastUnread = thread.messages.findLast((m) => m.reply === undefined)?.id;
+  const whenRead = thread.actions.includes("resume")
+    ? "This is read once you resume."
+    : thread.status === "running"
+      ? "This is read after the current step."
+      : undefined;
+  /** The question that ended with a message is above it. */
+  const asked = ({ id, question }: Thread["messages"][number]) =>
+    question === undefined
+      ? []
+      : [{ key: `${id} question`, agent: "dispatcher" as const, what: <Markdown>{question}</Markdown> }];
   const said: { key: string; mine?: string; agent?: Agent; what?: ReactNode }[] = [
     { key: "request", mine: thread.request },
-    ...thread.messages.flatMap(({ id, text, reply }) =>
-      reply === undefined
+    ...thread.messages.flatMap((message) => {
+      const { id, text, reply } = message;
+      return reply === undefined
         ? []
         : [
+            ...asked(message),
             { key: id, mine: text },
             // A question that is still open is shown below.
             ...(thread.status === "waiting" && reply === thread.question?.text
               ? []
               : [{ key: `${id} reply`, agent: "dispatcher" as const, what: <Markdown>{reply}</Markdown> }]),
-          ],
-    ),
+          ];
+    }),
     {
       key: "now",
       agent: agentOf(thread),
@@ -556,7 +570,9 @@ export function ThreadScreen(props: {
       ),
     },
     // Not handled yet, so they come after how it stands.
-    ...thread.messages.flatMap(({ id, text, reply }) => (reply === undefined ? [{ key: id, mine: text }] : [])),
+    ...thread.messages.flatMap((message) =>
+      message.reply === undefined ? [...asked(message), { key: message.id, mine: message.text }] : [],
+    ),
   ];
   return (
     <main>
@@ -585,7 +601,10 @@ export function ThreadScreen(props: {
                 {what}
               </Says>
             ) : (
-              <Mine key={key}>{mine ?? ""}</Mine>
+              <Fragment key={key}>
+                <Mine>{mine ?? ""}</Mine>
+                {key === lastUnread && whenRead ? <p className="note muted when">{whenRead}</p> : null}
+              </Fragment>
             ),
           )}
           {outbox.map((message) => (

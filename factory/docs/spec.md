@@ -61,6 +61,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 - **Done:** the checks pass, a fresh Reviewer finds nothing blocking, and the Verifier, if it runs, finds nothing broken.
 - **Stuck:** 3 attempts are used up, 5 rounds are used up, or the same finding is blocking in a third review. Committed work becomes a draft pull request, so it isn't lost.
 - **Stuck without a pull request:** nothing was changed, no cause was found, there is nothing to remove, the checks already failed before a bug fix or a cleanup, or an agent touched a forbidden file.
+- **`lazyass failed: ...`:** an error in lazyass itself ended the run. The feature is stuck, and `resume` goes on from that step with the work kept. If it fails again, it is stuck again and can be resumed again.
 - A Claude usage limit is not a failed attempt. The run waits and repeats the step after the reset, and so does `map check`.
 - The limits are in `factory/recipes/*.md`. They are guesses: if most features reach them, the plans are the problem. The log has the model, usage, cost and duration of every agent run.
 
@@ -119,7 +120,7 @@ Config, the start script, the browser's protection and the upkeep of the map are
 | `status` | One line per feature, or details of one, with the feature it [builds on](#building-on-another-feature) and its chosen level, if any, and the number, time and cost at API prices of its agent runs. Warns when unfinished features [touch the same files](#commands). `--wait` returns when the run ends, also the run of a queued feature |
 | `steer` | Passes a message to a feature. The Dispatcher decides whether it is a question, an answer or a change. An answer starts the run again, or queues it |
 | `pause` | Stops after the current task or step. `--now` stops at once. A queued feature is paused at once |
-| `resume` | Continues a feature that is paused, whose run was killed, or whose handover failed, or queues it. A queued one keeps its position |
+| `resume` | Continues a feature that is paused, whose run was killed, whose handover failed, or in which lazyass itself failed, or queues it. A queued one keeps its position |
 | `cancel` | Stops at once, commits unfinished work to the branch, closes an open pull request and removes the worktree. Keeps the branch |
 | `update` | [Updates a finished feature from `main`](#updating-from-main) and pushes to its open pull request, or queues it. Says why if it does nothing |
 | `clean` | For every finished feature whose pull request is merged: removes the worktree and the local branch, and keeps the status, log and feature state. Skips a feature with a live run, uncommitted files, edited copied files or commits that are not in the pull request. Other git-ignored files go without a warning |
@@ -135,7 +136,7 @@ Config, the start script, the browser's protection and the upkeep of the map are
 - **Only a live run holds a place,** also while it sleeps for a usage limit or is still pausing after its task. Done, stuck, paused, a question, cancelled or killed frees it.
 - **`start`, `resume`, `update` and an answer by `steer` go through the queue.** A resumed or updated feature joins at the end. `start` still makes the branch and worktree at once, so its errors show at once; no agent, `setup` or check runs while a feature is queued.
 - **Each queued feature has a waiting process,** which becomes its run. There is no daemon. If that process is gone, say after a reboot, the next `start`, `status`, `pause`, `resume`, `cancel`, `update` or `clean` brings it back, in the same position and with that command's environment.
-- **Messages are read between two steps,** never in the middle of an agent. On a paused feature they wait for `resume`, on a queued one until it runs.
+- **Messages are read between two steps,** never in the middle of an agent. On a paused feature they wait for `resume`, on a queued one until it runs. A question stays saved with the message that ended it.
 - **A change of direction** gives a new spec. In `feature`, finished tasks stay and the Planner revises the rest. A bugfix whose cause was already found, or a cleanup whose list was made, continues as a `feature`. Attempts and rounds start again.
 - **Features don't share files:** each has its own branch and worktree, from the freshly fetched default branch of `origin`, or with `--from` from [the branch of another feature](#building-on-another-feature).
 - **Overlapping features get a warning.** `status` compares the features of one project that are running, queued, paused or waiting for an answer: the files their plans list under `## Files`, and those their branches have changed in commits. It names the other feature and the shared files, and suggests pausing one until the other is merged. It is only advice: nothing stops or waits by itself.

@@ -885,6 +885,77 @@ describe.skipIf(!installed)("the page", () => {
     expect(merged).toMatch(/heading "ready" focused/);
   });
 
+  test("keeps the question with its answer, and says when a message is read", async () => {
+    const work = { gate: "g", write: { "feature.txt": "done" }, commit: true };
+    const w = world({ scenario: { dispatch: ["question"], build: [work], reply: ["change", { gate: "r" }] } });
+    await w.feature();
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.open("/threads/feat");
+    await page.type(/textbox "Type your answer"/, "No, keep them", "phone", true);
+    const inOrder = /Dispatcher[^]*Delete the old scores too\?[^]*No, keep them[^]*Will do: the new way/;
+    expect(await page.wait("Will do: the new way")).toMatch(inOrder);
+    await w.atGate("g");
+    const reloaded = await page.open("/threads/feat");
+    expect(reloaded).toMatch(inOrder);
+    expect(reloaded.split("Delete the old scores too?")).toHaveLength(2);
+    expect(reloaded).not.toContain("This is read");
+
+    await page.type(/textbox "Ask for a change"/, "And make it blue", "phone", true);
+    expect(await page.wait("This is read after the current step.")).toContain("And make it blue");
+    w.go("g");
+    await w.atGate("r");
+    w.go("r");
+    await page.wait("This is read", "phone", { gone: true });
+    expect(await page.look()).toMatch(/And make it blue[^]*Will do: the new way/);
+  });
+
+  test("resumes a thread that failed inside lazyass, and says at which step that was", async () => {
+    const w = world({ scenario: { build: [{ delete: ["missing.txt"] }] } });
+    expect(await w.feature()).toContain("missing.txt");
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.open("/threads/feat");
+    const stuck = await page.wait("The factory itself failed at this step: build, attempt 1");
+    expect(stuck).not.toMatch(/missing\.txt|ENOENT/);
+    expect(stuck).toContain("Once it goes on, you can ask for a change here.");
+    await page.click(/button "Resume"/);
+    await page.wait("so a change is a new request.");
+    expect(w.state().status).toBe("done");
+  });
+
+  test("keeps the groups as the user left them", async () => {
+    const w = world({ scenario: { dispatch: ["question"] } });
+    await w.feature();
+    write(w.home, {
+      "features/old/state.json": JSON.stringify({
+        ...w.state(),
+        name: "old",
+        status: "cancelled",
+        question: undefined,
+      }),
+    });
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    for (const [on, size] of [
+      ["phone", { width: 390, height: 844, touch: true }],
+      ["desktop", { width: 1440, height: 900 }],
+    ] as const) {
+      await page.open(pathOf(link), { screen: on, ...size });
+      expect(await page.wait("Finished", on)).not.toContain('link "old');
+      await page.click(/heading "Finished"|"Finished/, on);
+      await page.click(/"Your turn/, on);
+      await page.click(/link "old/, on);
+      await page.wait("Cancelled by you", on);
+      if (on === "phone") await page.click(/link "Back"/);
+      else await page.open("/", { screen: on, ...size });
+      const back = await page.wait('link "old', on);
+      expect(back).not.toContain('link "feat');
+    }
+  });
+
   test("shows the project of the first thread, and offers a new request where a thread takes no message", async () => {
     const w = world();
     const other = join(w.root, "a-pantry"); // the first one by name
@@ -905,7 +976,7 @@ describe.skipIf(!installed)("the page", () => {
     expect(done).not.toContain("textbox");
     await page.click(/"More"/);
     await page.click(/button "Update from main"/);
-    expect(await page.wait("Not updated: there is nothing new")).not.toContain('button "Try again"');
+    expect(await page.wait("Not updated: main has not moved.")).not.toContain('button "Try again"');
   });
 
   test("changes project from a list that closes with Escape, and goes back", async () => {

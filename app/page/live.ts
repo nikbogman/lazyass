@@ -33,7 +33,7 @@ const isThread = shape<Thread>({
   why: maybe(isText),
   from: maybe(isText),
   tasks: listOf(shape({ title: isText, done: isFlag })),
-  messages: listOf(shape({ id: isText, text: isText, reply: maybe(isText) })),
+  messages: listOf(shape({ id: isText, text: isText, reply: maybe(isText), question: maybe(isText) })),
   overlaps: listOf(shape({ thread: isText, files: isTexts })),
   documents: isTexts,
   screenshots: isTexts,

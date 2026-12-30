@@ -10,7 +10,7 @@ import { checkSpec } from "../agents/parse.ts";
 import { listFindings } from "../agents/prompt.ts";
 import { hasCode } from "../errors.ts";
 import { featureDir, screenshotDir, worktreeDir } from "../paths.ts";
-import { lastReview, load, type State } from "../state.ts";
+import { askedApart, lastReview, load, type State } from "../state.ts";
 import { step } from "../step.ts";
 import { pullRequestOf } from "./pull-requests.ts";
 import { knownReason, reasonOf } from "./reason.ts";
@@ -108,8 +108,13 @@ export function threadOf({ state, overlaps, pending, runs }: Details, project: P
     from: s.from,
     tasks: s.plan?.tasks.map((title, i) => ({ title, done: i < s.task })) ?? [],
     messages: [
-      ...(s.messages ?? []).map(({ id, words, reply }) => ({ id, text: words, reply })),
-      ...pending.map(({ id, words }) => ({ id, text: words })),
+      ...(s.messages ?? []).map(({ id, words, reply, question }) => ({ id, text: words, reply, question })),
+      // The first one is being read as the answer. While the thread still waits, `question` below has it.
+      ...pending.map(({ id, words }, i) => ({
+        id,
+        text: words,
+        question: i === 0 && s.status !== "waiting" ? askedApart(s) : undefined,
+      })),
     ],
     overlaps: overlaps.map(({ other, files }) => ({ thread: other.name, files })),
     documents: [...documentsOf(s).keys()],

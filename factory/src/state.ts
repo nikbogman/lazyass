@@ -138,8 +138,11 @@ type Common = {
   /** Screen files changed since the map last described them, counted at handover. */
   mapDrift?: number;
   // Steering. See steer.ts.
-  /** The messages handled so far: the user's exact words and the Dispatcher's reply. */
-  messages?: { id: string; words: string; reply: string }[];
+  /**
+   * The messages handled so far: the user's exact words and the Dispatcher's reply. `question`: the open question that
+   * ended with this message. Missing in states of older versions.
+   */
+  messages?: { id: string; words: string; reply: string; question?: string }[];
   /** The Dispatcher's open question. It stays while the run handles the answer. */
   question?: string;
   /** The direction changed: the Planner has to revise the plan. */
@@ -245,7 +248,7 @@ const isCommon = shape<Common>({
   updateFailed: maybe(isFlag),
   onlyUpdate: maybe(isFlag),
   mapDrift: maybe(isNumber),
-  messages: maybe(listOf(shape({ id: isText, words: isText, reply: isText }))),
+  messages: maybe(listOf(shape({ id: isText, words: isText, reply: isText, question: maybe(isText) }))),
   question: maybe(isText),
   replan: maybe(isFlag),
 });
@@ -314,6 +317,13 @@ export const undoable = ({ base, baseSha, reviews, fixed, roundsFrom, app, test,
   test,
   addedTests,
 });
+
+/** The open question, unless a reply holds it: then the conversation has it already. */
+export const askedApart = (s: State): string | undefined =>
+  s.messages?.some((m) => m.reply === s.question) ? undefined : s.question;
+
+/** How the reason starts when an error nobody expected ended the run. */
+export const FAILED_INSIDE = "lazyass failed:";
 
 /** A Builder's next job starts from here: no attempt was made. */
 export const fresh = { attempts: 0, lastFailure: undefined, rejected: undefined };

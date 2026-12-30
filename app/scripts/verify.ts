@@ -275,6 +275,11 @@ async function main() {
       onGitHub("csv-import", "OPEN");
     })(),
     (async () => {
+      // The scripted agent throws, once.
+      await start("bigger-letters", "Make the letters bigger.", { build: [{ delete: ["missing.txt"] }] });
+      await is("bigger-letters", "stuck");
+    })(),
+    (async () => {
       const thread = await start("export-to-pdf", "Export my list to PDF.", { build: [{ gate: "g" }] });
       await thread.atGate();
       await thread.run("cancel", "export-to-pdf");

@@ -69,14 +69,14 @@ const NOT: Record<Asked, string> = {
   update: "Not updated",
   cancel: "Not cancelled",
 };
-const NOT_ALLOWED: Record<Asked, string> = {
+/** An update has many reasons, and the server says which. */
+const NOT_ALLOWED: Record<Exclude<Asked, "update">, string> = {
   start: "the thread it builds on can't be used.",
   clean: "nothing can be removed now.",
   settings: "it can't be changed now.",
   message: "this thread has ended.",
   pause: "nothing is running.",
   resume: "there is nothing to resume.",
-  update: "there is nothing new for it on main, or it can't be brought in safely.",
   cancel: "this thread is finished already.",
 };
 
@@ -84,6 +84,8 @@ const NOT_ALLOWED: Record<Asked, string> = {
 export function wordsFor(asked: Asked, { code, message }: Failure): string {
   if (asked === "start" && code === "offline") return "No answer came, so this may have started.";
   if (asked === "clean" && code === "offline") return "No answer came, so some may be removed already.";
+  // The server says first which thread it is about, and that it was not done.
+  const said = message.replace(/^\[[^\]]*\] (not [a-z]+( yet)?: )?/, "");
   const why = () => {
     switch (code) {
       case "offline":
@@ -99,11 +101,10 @@ export function wordsFor(asked: Asked, { code, message }: Failure): string {
       case "name_taken":
         return "there is a thread with this name already.";
       case "not_allowed":
-        return NOT_ALLOWED[asked];
+        return asked === "update" ? said : NOT_ALLOWED[asked];
       case "project_problem":
       case "failed":
-        // The server says first which thread it is about, and that it was not done.
-        return message.replace(/^\[[^\]]*\] (not [a-z]+( yet)?: )?/, "");
+        return said;
     }
   };
   return `${NOT[asked]}: ${why()}`;

@@ -22,6 +22,11 @@ body {
 .la .mine {
   white-space: pre-wrap;
 }
+/* when a message is read, under it */
+.la .when {
+  align-self: flex-end;
+  margin-top: -16px;
+}
 .row .tile img,
 .face img {
   display: block;

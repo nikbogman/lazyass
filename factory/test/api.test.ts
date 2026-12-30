@@ -138,6 +138,53 @@ test("a thread that asks, and is done after the answer", async () => {
   expect(await spec.text()).toContain("## Goal\nThe new way");
 });
 
+test("a question stays in the conversation, once, with the message that ended it", async () => {
+  const [first, second] = ["Delete the old scores too? Recommended: no", "Drop the table? Recommended: no"];
+  const reply = ["answer: They clutter.", `question: ${second}`, "answer: It is old.", { gate: "r", text: "change" }];
+  const w = world({ scenario: { dispatch: ["question"], reply } });
+  await w.feature();
+  const api = serve(w);
+  const say = async (words: string) => {
+    await w.cli(["steer", "feat", words]);
+    await w.cli(["status", "feat", "--wait"]);
+  };
+  await say("why?");
+  expect((await api.thread()).messages[0]).not.toHaveProperty("question"); // it is still open, below
+  await say("hm");
+  await say("why that?");
+  await w.cli(["steer", "feat", "no"]);
+  await w.atGate("r");
+  // The second question is in the conversation already, as a reply.
+  const talk = [
+    { text: "why?", reply: "They clutter." },
+    { text: "hm", reply: second, question: first },
+    { text: "why that?", reply: "It is old." },
+  ];
+  const messages = async () => (await api.thread()).messages.map(({ id: _, ...m }) => m);
+  expect(await messages()).toEqual([...talk, { text: "no" }]);
+  w.go("r");
+  await w.cli(["status", "feat", "--wait"]);
+  expect(await messages()).toEqual([...talk, { text: "no", reply: "Will do: the new way" }]);
+});
+
+test("an answer that is being read has its question, and a state of an older version has none", async () => {
+  const w = world({ scenario: { dispatch: ["question"], reply: [{ gate: "r" }] } });
+  await w.feature();
+  const api = serve(w);
+  await w.cli(["steer", "feat", "no"]);
+  await w.atGate("r");
+  const question = "Delete the old scores too? Recommended: no";
+  expect((await api.thread()).messages).toMatchObject([{ text: "no", question }]);
+  w.go("r");
+  await w.cli(["status", "feat", "--wait"]);
+  expect((await api.thread()).messages).toMatchObject([{ text: "no", question, reply: "Will do: the new way" }]);
+
+  const old = { ...w.state(), messages: w.state().messages.map(({ question: _, ...m }: any) => m) };
+  write(w.home, { "features/feat/state.json": JSON.stringify(old) });
+  const [message] = (await api.thread()).messages;
+  expect(message).toEqual({ id: expect.any(String), text: "no", reply: "Will do: the new way" });
+});
+
 test("a run that ends while it is looked at did not stop unexpectedly", async () => {
   const w = world();
   await w.feature();
@@ -219,7 +266,7 @@ test("a reason never holds what a hook or an agent said, wherever that starts", 
     [`The Planner's plan.md was rejected twice. ${said}`, "The Planner's plan.md was rejected twice."],
     [`The Builder touched forbidden files: ${said}`, "The Builder touched forbidden files. Nothing was pushed."],
     [`Handover failed: gh pr create failed: ${said}`, "The pull request could not be made or brought up to date."],
-    [`lazyass failed: ${said}`, "The factory itself failed."],
+    [`lazyass failed: ${said}`, "The factory itself failed at this step: handover."],
     [`Setup failed. ${said}`, "Setup failed."],
     [`not found: ${said}`, "The Explorer did not find the cause of the bug."],
     [`Checks still fail after 3 attempts (${said}).`, "Checks still fail after 3 attempts."],

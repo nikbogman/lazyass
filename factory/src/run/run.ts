@@ -13,7 +13,7 @@ import { bugfix } from "../recipes/bugfix.ts";
 import { buildUntilGreen, limitsOf } from "../recipes/build.ts";
 import { cleanup } from "../recipes/cleanup.ts";
 import { feature, plan } from "../recipes/feature.ts";
-import { leftNoise, load, RECIPES, type State, update } from "../state.ts";
+import { FAILED_INSIDE, leftNoise, load, RECIPES, type State, update } from "../state.ts";
 import { block, steered } from "./end.ts";
 import { handover } from "./handover.ts";
 import { pauseFile, pending } from "./mail.ts";
@@ -86,7 +86,9 @@ async function work(s: State) {
     await steered(() => recipe(s));
   } catch (e) {
     console.error(e);
-    update(s, { status: "stuck", reason: `lazyass failed: ${messageOf(e)}` });
+    // As it was saved last, like after a kill: `s` may hold half of a step, such as a message without its effect.
+    const reason = `${FAILED_INSIDE} ${messageOf(e)}\nTo go on from there: lazyass resume ${s.name}`;
+    update(load(s.name) ?? s, { status: "stuck", reason });
   }
 }
 
