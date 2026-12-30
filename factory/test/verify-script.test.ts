@@ -33,6 +33,20 @@ test("removing a folder never ends a program that got the pid of a dead run", as
   }
 });
 
+test("a thread that still waits for a place doesn't bring a removed folder back", async () => {
+  const w = world();
+  const dir = join(w.root, "run-2");
+  w.env.LAZYASS_HOME = join(dir, "x", "home");
+  write(w.env.LAZYASS_HOME, { "config.toml": "features = 1\n" });
+  const [first, second] = [w.own("first", { build: [{ gate: "g" }] }), w.own("second")];
+  await first.start();
+  await first.atGate();
+  expect(await second.start()).toStartWith("[second] queued");
+  expect((await script(REPO, ["--remove", dir])).code).toBe(0);
+  await Bun.sleep(1500); // it looks twice a second
+  expect(existsSync(dir)).toBe(false);
+});
+
 test("without the packages it says how to install them, and makes nothing", async () => {
   const w = world();
   const clone = join(w.root, "lazyass");

@@ -7,11 +7,18 @@ import { dirname, join, resolve } from "node:path";
 export const ROOT = dirname(import.meta.dir);
 export const REPO = dirname(ROOT);
 
-// The real path: agents' "./**" rules don't match through a symlink or a Windows 8.3 short name.
+let last = { dir: "", real: "" };
+/**
+ * The real path: agents' "./**" rules don't match through a symlink or a Windows 8.3 short name. The folder is made
+ * only once: a run that is just ending must not bring it back when it was removed.
+ */
 export function home(): string {
   const dir = resolve(process.env.LAZYASS_HOME || join(homedir(), ".lazyass"));
-  mkdirSync(dir, { recursive: true });
-  return realpathSync.native(dir);
+  if (dir !== last.dir) {
+    mkdirSync(dir, { recursive: true });
+    last = { dir, real: realpathSync.native(dir) };
+  }
+  return last.real;
 }
 export const featureDir = (name: string) => join(home(), "features", name);
 export const worktreeDir = (name: string) => join(home(), "worktrees", name);
