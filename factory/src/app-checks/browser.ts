@@ -62,6 +62,7 @@ if (import.meta.main) {
   const write = (reply?: object) => reply && process.stdout.write(JSON.stringify(reply) + "\n");
   let queue: Promise<unknown> = Promise.resolve();
   for await (const line of console) {
+    if (!line) continue; // the end of the input
     let message: any;
     try {
       message = JSON.parse(line);
