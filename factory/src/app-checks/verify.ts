@@ -10,7 +10,7 @@ import { messageOf } from "../errors.ts";
 import { featureDir, screenshotDir, worktreeDir } from "../paths.ts";
 import { between } from "../run/steer.ts";
 import { type Finding, log, type State, update } from "../state.ts";
-import { findBrowser } from "./browser.ts";
+import { findBrowser } from "./chromium.ts";
 import { browserMcp, removeProfile, startApp } from "./start-app.ts";
 
 /** The finding for an app that did not start. The Verifier numbers from V1. */

@@ -13,7 +13,7 @@ import { lockFile } from "../lock.ts";
 import { home } from "../paths.ts";
 import { killChildren } from "../process.ts";
 import { logTo } from "../state.ts";
-import { findBrowser } from "./browser.ts";
+import { findBrowser } from "./chromium.ts";
 import { featureFiles, mapOf } from "./map.ts";
 import { browserMcp, removeProfile, startApp } from "./start-app.ts";
 

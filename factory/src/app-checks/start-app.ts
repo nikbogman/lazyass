@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Mcp } from "../agents/adapter.ts";
 import { tail } from "../agents/prompt.ts";
 import { ROOT } from "../paths.ts";
-import { type Options, TOOLS } from "./browser.ts";
+import { type Options, TOOLS } from "./browser-tools.ts";
 
 const START_TIMEOUT = 3 * 60_000;
 
