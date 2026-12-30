@@ -4,7 +4,7 @@ import { asked, blocks, checksPart, listFiles, offLimitsPart, visibleAsk } from 
 import { AGENTS } from "../agents/roles.ts";
 import { changesSince, filesBetween, hasChanges, headOf } from "../branch.ts";
 import { block, stuck } from "../run/end.ts";
-import { between } from "../run/steer.ts";
+import { between, readMail } from "../run/steer.ts";
 import { type Cause, save, type State, update } from "../state.ts";
 import { buildUntilGreen, checkUntouched, limitsOf, runBuilder, runChecks } from "./build.ts";
 import { type Reviewing, reviewLoop } from "./review.ts";
@@ -24,7 +24,7 @@ async function failingTest(s: State, attempts: number, cause: string) {
   await checkUntouched(s, "so a failing test would prove nothing");
   const job = `${cause}\n\n## Your job: write only a failing test\nWrite a test that shows this bug, and commit it. Don't fix the bug and don't change other code.\nThe checks pass now. Here they must fail with your test, because of the bug: not because it doesn't compile or typecheck.`;
   while (s.attempts < attempts) {
-    if (!s.attempts) await between(s);
+    await (s.attempts ? readMail(s) : between(s));
     update(s, { phase: "build", green: false });
     const retry = s.attempts
       ? "## The last attempt\nThe checks still passed, so there was no test that shows the bug."

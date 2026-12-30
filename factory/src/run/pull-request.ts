@@ -30,6 +30,12 @@ const failed = (full: string) =>
     { full },
   );
 
+/** Makes it a draft, or ready to be merged. It may be so already. */
+export async function setDraft(cwd: string, url: string, isDraft: boolean) {
+  const r = await gh(cwd, ["pr", "ready", url, ...(isDraft ? ["--undo"] : [])]);
+  if (r.code !== 0) throw new Error(`gh pr ready failed: ${r.err.trim() || r.out.trim()}`);
+}
+
 /** `gh pr view`. Without a usable answer it has no fields, which the caller refuses. */
 async function view(cwd: string, url: string, fields: string): Promise<Record<string, unknown>> {
   const r = await gh(cwd, ["pr", "view", url, "--json", fields]);

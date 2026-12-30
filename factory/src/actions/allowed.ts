@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { alive } from "../lock.ts";
 import { isWhole, worktreeDir } from "../paths.ts";
 import { pauseFile } from "../run/mail.ts";
-import { baseName, FAILED_INSIDE, type State } from "../state.ts";
+import { baseName, FAILED_INSIDE, hasEnded, type State } from "../state.ts";
 
 /** The work is done, but its pull request could not be made. One that did get a draft has `blocked` as its reason. */
 export const handoverFailed = (s: State) =>
@@ -27,10 +27,12 @@ export const isPausing = (s: State) => s.status === "running" && existsSync(paus
 /** Its run is over, but it can go on from there. */
 export const canRestart = (s: State) => isStopped(s) || handoverFailed(s) || failedInside(s);
 
-/** Why it takes no message, if it doesn't. */
+/** Why it takes no message, if it doesn't. For one that has ended, GitHub and git have a say too: see steer.ts. */
 export function whyNoMessage(s: State): "resume_first" | "ended" | undefined {
   if (handoverFailed(s) || failedInside(s)) return "resume_first";
-  if (s.status === "done" || s.status === "stuck" || s.status === "cancelled") return "ended";
+  // The first version saved a finished one without the address of its pull request.
+  const canGoOn = isWhole(s.name) && !(s.status === "done" && !s.prUrl);
+  if (s.status === "cancelled" || (hasEnded(s) && !canGoOn)) return "ended";
 }
 
 /** It is done, and `clean` removed it. */

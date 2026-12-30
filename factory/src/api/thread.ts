@@ -6,11 +6,11 @@ import { join } from "node:path";
 import { allowed, handoverFailed, isStopped } from "../actions/allowed.ts";
 import type { Project } from "../actions/projects.ts";
 import type { Details } from "../actions/status.ts";
-import { checkSpec } from "../agents/parse.ts";
+import { sectionsOf } from "../agents/parse.ts";
 import { listFindings } from "../agents/prompt.ts";
 import { hasCode } from "../errors.ts";
 import { featureDir, screenshotDir, worktreeDir } from "../paths.ts";
-import { askedApart, askedInReplyTo, lastReview, load, type State } from "../state.ts";
+import { askedApart, askedInReplyTo, hasEnded, lastReview, LEFT_OUT, load, type State } from "../state.ts";
 import { step } from "../step.ts";
 import { pullRequestOf } from "./pull-requests.ts";
 import { knownReason, reasonOf } from "./reason.ts";
@@ -91,8 +91,15 @@ export function threadOf({ state, overlaps, pending, runs }: Details, project: P
   const s = isStopped(state) ? (load(state.name) ?? state) : state;
   const stopped = isStopped(s);
   const limitUntil = s.status === "running" && !stopped ? s.limitUntil : undefined;
-  const spec = s.spec ? checkSpec(s.spec, s.request) : undefined;
-  const sections = spec && "sections" in spec ? spec.sections : {};
+  const sections = sectionsOf(s);
+  // The message that finished work was woken up with, until it has its reply. After a question back it has that already.
+  const reading = s.ended?.status === "done" && !s.question ? pending[0]?.id : undefined;
+  // The message below what was tried last, while that is no longer the newest work.
+  const shownWith =
+    s.app?.before ??
+    (s.ended?.status === "done" ? (reading ?? s.messages?.findLast((m) => m.goal !== undefined)?.id) : undefined);
+  const onGitHub = pullRequestOf(s);
+  const isOver = hasEnded(s) && (onGitHub.pullRequest === "merged" || onGitHub.pullRequest === "closed");
   return {
     name: s.name,
     title: s.name,
@@ -102,8 +109,8 @@ export function threadOf({ state, overlaps, pending, runs }: Details, project: P
     status: stopped ? "stopped" : s.status,
     isComplete: s.status === "done" && !s.blocked,
     step: step(s),
-    agent: s.status === "running" && !stopped && !limitUntil ? AGENT_OF[s.phase] : undefined,
-    actions: allowed(s),
+    agent: s.status === "running" && !stopped && !limitUntil ? (s.ended ? "dispatcher" : AGENT_OF[s.phase]) : undefined,
+    actions: allowed(s).filter((action) => action !== "message" || !isOver),
     question: questionOf(s, pending.length > 0),
     ...stuckness(s, runs.at(-1)?.step),
     goal: sections["Goal"],
@@ -115,12 +122,19 @@ export function threadOf({ state, overlaps, pending, runs }: Details, project: P
     from: s.from,
     tasks: s.plan?.tasks.map((title, i) => ({ title, done: i < s.task })) ?? [],
     messages: [
-      ...(s.messages ?? []).map(({ id, words, reply, question }) => ({ id, text: words, reply, question })),
+      ...(s.messages ?? []).map(({ id, words, reply, question, goal }) => ({
+        id,
+        text: words,
+        reply,
+        question,
+        result: goal === undefined ? undefined : { goal: goal || undefined, isLatest: id === shownWith },
+      })),
       // The first one is being read as the answer. While the thread still waits, `question` below has it.
       ...pending.map(({ id, words }, i) => ({
         id,
         text: words,
         question: i === 0 && s.status !== "waiting" ? askedApart(s) : undefined,
+        result: id === reading ? { goal: sections["Goal"], isLatest: id === shownWith } : undefined,
       })),
     ],
     overlaps: overlaps.map(({ other, files }) => ({ thread: other.name, files })),
@@ -128,7 +142,8 @@ export function threadOf({ state, overlaps, pending, runs }: Details, project: P
     screenshots: screenshotsOf(s.name),
     runs: runs.map((r) => ({ agent: r.agent, step: r.step, model: r.model, ms: r.ms, costUsd: r.cost, ok: r.ok })),
     prUrl: s.prUrl || undefined, // the first version saved an empty one
-    ...pullRequestOf(s),
+    ...onGitHub,
+    isLeftOut: (s.status === "stuck" && LEFT_OUT.test(s.reason)) || undefined,
     hasCopy: existsSync(worktreeDir(s.name)),
     updatedAt: Math.round(statSync(join(featureDir(s.name), "state.json")).mtimeMs),
   };

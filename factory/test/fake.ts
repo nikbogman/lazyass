@@ -161,7 +161,9 @@ export default async function fake(r: Request): Promise<Response> {
             ? "bugfix: it used to work"
             : kind === "cleanup"
               ? "cleanup: it is unused"
-              : "quick";
+              : kind === "too big"
+                ? "too big: it is five apps"
+                : "quick";
     const rest =
       kind === "ok" || kind === "feature" || kind === "bugfix" || kind === "cleanup"
         ? "## Goal\nAdd the feature\n\n## Out of scope\nNothing else\n\n## Assumptions\nNone\n\n## Done when\n- [ ] feature.txt says done\n"

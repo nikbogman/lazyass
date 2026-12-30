@@ -43,10 +43,17 @@ const Shots = ({ thread }: { thread: Thread }) =>
     </div>
   ) : null;
 
-export const Results = ({ thread }: { thread: Thread }) => (
+export const Tried = ({ thread }: { thread: Thread }) => (
   <>
     <Listed label="Tried in the app" items={thread.tried} />
     <Shots thread={thread} />
+  </>
+);
+
+/** What was tried may still be of the work before the last change. Then it is shown there. */
+export const Results = ({ thread }: { thread: Thread }) => (
+  <>
+    {thread.messages.some((m) => m.result?.isLatest) ? null : <Tried thread={thread} />}
     <Listed label="Decided for you" items={thread.assumptions} />
   </>
 );

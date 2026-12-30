@@ -142,7 +142,6 @@ describe.concurrent("quick", () => {
     expect(w.files(w.origin, "lazyass/feat")).not.toContain(".lazyass/spec.md");
     // It has its pull request: this handover did not fail.
     expect((await w.cli(["resume", "feat"])).out).toBe("[feat] is not paused: it is stuck.");
-    expect((await w.cli(["steer", "feat", "use stars"])).err).toContain("Start a new feature");
   });
 
   test("a Builder that changes nothing is stuck", async () => {

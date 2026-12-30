@@ -41,10 +41,11 @@ if (args[1] === "edit" && existsSync(join(dir, "gh-edit-fails"))) {
   console.error("gh: can't change the base");
   process.exit(1);
 }
-// The test holds the handover open here.
-if (args[1] === "create" && existsSync(join(dir, "gh-gate"))) {
+// The test holds the handover open here: at the call that "gh-gate" names, or where the pull request is made.
+const ghGate = join(dir, "gh-gate");
+if (existsSync(ghGate) && args[1] === (readFileSync(ghGate, "utf8") || "create")) {
   writeFileSync(join(dir, "at-gh"), "");
-  while (existsSync(join(dir, "gh-gate"))) await Bun.sleep(50);
+  while (existsSync(ghGate)) await Bun.sleep(50);
 }
 if (args[1] === "create" && published && !existsSync(join(dir, "gh-recreate"))) {
   console.error("a pull request for this branch already exists");
@@ -62,5 +63,7 @@ const pr = existsSync(own) ? own : join(dir, "pr.json");
 // "gh-number": the number of this feature's pull request.
 const number = join(dir, "gh-number");
 const url = `https://github.example/pr/${existsSync(number) ? readFileSync(number, "utf8").trim() : 1}`;
-if (query) console.log(readFileSync(pr, "utf8"));
+// One that was made here is open, unless the test says more.
+if (query && published && !existsSync(pr)) console.log(JSON.stringify({ state: "OPEN", headRefOid: "0".repeat(40) }));
+else if (query) console.log(readFileSync(pr, "utf8"));
 else if (args[1] === "create" || args[1] === "view") console.log(url);

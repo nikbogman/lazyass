@@ -117,7 +117,30 @@ test("over HTTP only: start, answer, pause, resume, pull request, cancel", async
     prUrl: "https://github.example/pr/1",
     messages: [{ text: "no, keep them", reply: "Will do: the new way" }],
   });
-  expect(await api.refused("/v1/threads/feat/messages", { id: uuid(), text: "more" })).toEqual([409, "not_allowed"]);
+  // Finished work takes a change until its pull request is merged.
+  const more = { id: uuid(), text: "more" };
+  const pr = (state: string) => write(w.scenario, { "pr.json": JSON.stringify({ state, headRefOid: "0".repeat(40) }) });
+  pr("MERGED");
+  const refused = await api.send("POST", "/v1/threads/feat/messages", JSON.stringify(more));
+  expect([refused.status, await refused.json()]).toEqual([
+    409,
+    { error: { code: "not_allowed", message: "[feat] its pull request is merged." } },
+  ]);
+  pr("OPEN");
+  // Its sender was killed after the message was saved, or never got the answer: the same again is one message.
+  const messages = join(w.home, "features", "feat", "messages");
+  write(messages, { [`${String(Date.now()).padStart(15, "0")}-${more.id}`]: more.text });
+  expect((await api.post("/v1/threads/feat/messages", more)).thread.messages.at(-1)).toMatchObject({
+    text: "more",
+    result: { goal: "The new way" },
+  });
+  expect((await api.post("/v1/threads/feat/messages", more)).thread.messages).toHaveLength(2);
+  await until(() => w.state().messages.length === 2);
+  await api.reaches("done");
+  expect((await api.post("/v1/threads/feat/messages", more)).thread).toMatchObject({
+    status: "done",
+    messages: [{ text: "no, keep them" }, { text: "more", reply: "Will do: the new way" }],
+  });
   expect((await api.post("/v1/threads/feat/cancel")).thread.status).toBe("cancelled");
   expect((await api.post("/v1/threads/feat/cancel")).thread.status).toBe("cancelled");
   expect(w.gh().at(-1).args.slice(0, 2)).toEqual(["pr", "close"]);

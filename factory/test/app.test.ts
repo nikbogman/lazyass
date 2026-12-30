@@ -989,7 +989,7 @@ describe.skipIf(!installed)("the page", () => {
     expect(stuck).not.toMatch(/missing\.txt|ENOENT/);
     expect(stuck).toContain("Once it goes on, you can ask for a change here.");
     await page.click(/button "Resume"/);
-    await page.wait("so a change is a new request.");
+    await page.wait('textbox "Ask for a change"');
     expect(w.state().status).toBe("done");
   });
 
@@ -1038,12 +1038,15 @@ describe.skipIf(!installed)("the page", () => {
     expect(await page.wait('link "feat Done"')).toContain('link "Project: project"');
 
     await page.click(/link "feat/);
-    const done = await page.wait("so a change is a new request.");
-    expect(done).toContain('link "New request"');
-    expect(done).not.toContain("textbox");
+    await page.wait('textbox "Ask for a change"');
     await page.click(/"More"/);
     await page.click(/button "Update from main"/);
     expect(await page.wait("Not updated: main has not moved.")).not.toContain('button "Try again"');
+    const merged = { url: w.state().prUrl, state: "merged", mergedAt: 1 };
+    write(w.home, { "features/feat/pull-request.json": JSON.stringify(merged) });
+    const over = await page.wait("This is merged, so a change is a new thread.");
+    expect(over).toContain('link "New request"');
+    expect(over).not.toContain("textbox");
   });
 
   test("changes project from a list that closes with Escape, and goes back", async () => {
@@ -1151,6 +1154,70 @@ describe.skipIf(!installed)("the page", () => {
     write(dir, { "state.json": JSON.stringify(state) });
     return state;
   }
+
+  test("asks for a change to a finished thread, below what was finished", async () => {
+    const work = { gate: "g", write: { "feature.txt": "done", "more.txt": "x" }, commit: true };
+    const w = world({
+      scenario: { build: [{ ...work, gate: undefined }, work], reply: [{ gate: "r" }, "answer: On both."] },
+    });
+    await finished(w);
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.open("/threads/feat");
+    await page.wait("Ready to merge");
+    await page.type(/textbox "Ask for a change"/, "Also for a director", "phone", true);
+    await w.atGate("r");
+    const before = /Dates are written out[^]*Opened the list[^]*Also for a director[^]*/;
+    const reading = await page.wait("Reading your message");
+    expect(reading).toMatch(new RegExp(`${before.source}Nothing needed from you`));
+    expect(reading).not.toContain("This is read");
+    w.go("r");
+    await w.atGate("g");
+    const building = await page.wait('heading "Building"');
+    expect(building).toMatch(new RegExp(`${before.source}Will do: the new way[^]*Nothing needed from you`));
+    expect(building).toContain("Open screenshot: The list");
+    w.go("g");
+    const ready = await page.wait("Ready to merge");
+    expect(ready).toMatch(new RegExp(`${before.source}Will do: the new way[^]*The new way[^]*Open pull request`));
+    // Nothing newer was tried, so what was tried stays with the work it is of.
+    expect(ready.split("Opened the list")).toHaveLength(2);
+    expect(await page.open("/threads/feat")).toMatch(before);
+
+    await page.type(/textbox "Ask for a change"/, "Is it on both pages?", "phone", true);
+    expect(await page.wait("On both.")).toMatch(/Is it on both pages\?[^]*On both\./);
+    await until(() => w.state().status === "done");
+    expect(w.gh().filter((c) => c.args[1] === "create")).toHaveLength(1);
+  });
+
+  test("puts a refused change back into the field, and says what a merged pull request lacks", async () => {
+    const work = (gate?: string) => ({ gate, write: { "feature.txt": gate ? "more" : "bad" }, commit: true });
+    const w = world({
+      scenario: { build: [work(), work(), work(), { ...work("g"), write: { "feature.txt": "done" } }] },
+    });
+    expect(await w.feature()).toStartWith("[feat] stuck");
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.open("/threads/feat");
+    const field = /textbox "Tell it how to go on"/;
+    write(w.worktree(), { "mine.txt": "x" });
+    await page.type(field, "Try stars", "phone", true);
+    const refused = await page.wait("Not sent: there are uncommitted files in its worktree.");
+    expect(refused).toContain('value="Try stars"');
+    expect(w.state().messages).toBeUndefined();
+    rmSync(join(w.worktree(), "mine.txt"));
+    await page.press("Enter");
+    await w.atGate("g");
+    const pr = { state: "MERGED", headRefOid: "0".repeat(40), mergedAt: "2026-01-02T10:00:00Z" };
+    write(w.scenario, { "pr.json": JSON.stringify(pr) });
+    w.go("g");
+    const over = await page.wait("Merged without your change");
+    expect(over).toContain("Its pull request was merged without the last change");
+    expect(over).toContain("on the branch lazyass/feat.");
+    expect(over).toContain('link "Open pull request"');
+    expect(over).not.toMatch(/draft|textbox/);
+  });
 
   test("opens a screenshot and a document of a finished thread, and changes how many threads run at once", async () => {
     const w = world();

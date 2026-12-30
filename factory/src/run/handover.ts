@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { read } from "../agents/files.ts";
-import { checkSpec } from "../agents/parse.ts";
+import { sectionsOf } from "../agents/parse.ts";
 import { blocks, listFindings } from "../agents/prompt.ts";
 import { screensBehind } from "../app-checks/map.ts";
 import { appSection } from "../app-checks/verify.ts";
@@ -14,7 +14,7 @@ import { cleanupSections } from "../recipes/cleanup.ts";
 import { lastReview, load, recipeOf, type State, update } from "../state.ts";
 import { baseFor, parentOf } from "./base.ts";
 import { block, Halt, Redirect } from "./end.ts";
-import { gh, handoverFailure, textFile } from "./pull-request.ts";
+import { gh, handoverFailure, pullRequest, setDraft, textFile } from "./pull-request.ts";
 import { between, finishPublished } from "./steer.ts";
 
 async function updateSection(s: State) {
@@ -48,8 +48,7 @@ async function writePullRequest(s: State, target: string) {
   const file = textFile(s.name);
   // With `--from` the base may have changed since it was written.
   if (!s.from && existsSync(file)) return file;
-  const spec = checkSpec(s.spec ?? "", s.request);
-  const sections = "sections" in spec ? spec.sections : {};
+  const sections = sectionsOf(s);
   const log = ["log", "--reverse", "--no-merges", "--format=- %s", `${s.baseSha}..HEAD`, "--"];
   const commitList = (await git(worktreeDir(s.name), log)).trim();
   // Findings from before a change of direction say nothing about the work as it is now.
@@ -99,16 +98,34 @@ async function openPullRequest(s: State, target: string, bodyFile: string): Prom
   const run = (...args: string[]) => gh(worktreeDir(s.name), ["pr", ...args]);
   const urlIn = (r: { code: number; out: string }) => (r.code === 0 ? /https?:\/\/\S+/.exec(r.out)?.[0] : undefined);
   const text = ["--title", readFileSync(`${bodyFile}.title`, "utf8"), "--body-file", bodyFile];
-  const made = await run("create", "--head", branch, "--base", target, ...text, ...(s.blocked ? ["--draft"] : []));
-  const url = urlIn(made.code === 0 ? made : await run("view", branch, "--json", "url", "--jq", ".url"));
-  if (!url) throw new Error(`gh pr create failed: ${made.err.trim() || made.out.trim()}`);
-  if (made.code === 0) return url;
-  // Published before: bring the text up to date, and out of draft once nothing is stuck.
+  let url = s.prUrl; // then never `create`: once that one is merged, it would make a second one
+  if (!url) {
+    const made = await run("create", "--head", branch, "--base", target, ...text, ...(s.blocked ? ["--draft"] : []));
+    url = urlIn(made.code === 0 ? made : await run("view", branch, "--json", "url", "--jq", ".url"));
+    if (!url) throw new Error(`gh pr create failed: ${made.err.trim() || made.out.trim()}`);
+    if (made.code === 0) return url;
+  }
+  // Published before: bring the text up to date, and make it a draft only if something is stuck. With `--from` nothing
+  // else moves it to a new base: the state has that base already, so no later look would.
   const edit = await run("edit", url, ...text, ...(s.from ? ["--base", target] : []));
-  // Only this moves an open pull request to a new base. The state has that base already, so no later look would.
-  if (s.from && edit.code !== 0) throw new Error(`gh pr edit failed: ${edit.err.trim() || edit.out.trim()}`);
-  if (!s.blocked) await run("ready", url);
+  if (edit.code !== 0) throw new Error(`gh pr edit failed: ${edit.err.trim() || edit.out.trim()}`);
+  await setDraft(worktreeDir(s.name), url, !!s.blocked);
   return url;
+}
+
+/**
+ * Whether its pull request was merged or closed with all of the work in it. Without the last of it the feature is stuck:
+ * a push would reach nobody, or need a second pull request.
+ */
+async function isOver(s: State, url: string, sha: string): Promise<boolean> {
+  const { state, head } = await pullRequest(s.project, url);
+  if (state === "OPEN") return false;
+  if (head === sha && !s.blocked) return true;
+  const how = state === "MERGED" ? "merged" : "closed";
+  return block(
+    s,
+    `Its pull request was ${how} without the last change. What was done for it is on the branch ${branchOf(s.name)}.`,
+  );
 }
 
 async function publish(s: State): Promise<string> {
@@ -120,7 +137,14 @@ async function publish(s: State): Promise<string> {
   if (bad.size) block(s, `Forbidden files on the branch: ${listForbidden(bad)}. Nothing was pushed.`);
   // Push the exact commit that was just scanned.
   const sha = await headOf(s);
+  const { prUrl } = s;
+  if (prUrl) {
+    if (await isOver(s, prUrl, sha)) return prUrl;
+    if (s.blocked) await setDraft(worktreeDir(s.name), prUrl, true); // before anybody could merge what is stuck
+  }
   await git(worktreeDir(s.name), ["push", "--quiet", "origin", `${sha}:${refOf(s.name)}`]);
+  // It may have been merged just before the push came.
+  if (prUrl && (await isOver(s, prUrl, sha))) return prUrl;
   return openPullRequest(s, target, bodyFile);
 }
 

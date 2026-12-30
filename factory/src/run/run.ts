@@ -14,12 +14,12 @@ import { buildUntilGreen, limitsOf } from "../recipes/build.ts";
 import { cleanup } from "../recipes/cleanup.ts";
 import { feature, plan } from "../recipes/feature.ts";
 import { FAILED_INSIDE, leftNoise, load, RECIPES, type State, update } from "../state.ts";
-import { block, steered } from "./end.ts";
+import { block } from "./end.ts";
 import { handover } from "./handover.ts";
 import { pauseFile, pending } from "./mail.ts";
 import { enter, seemsFree } from "./queue.ts";
 import { setUp } from "./setup.ts";
-import { ask, between } from "./steer.ts";
+import { ask, between, finish, steered } from "./steer.ts";
 import { endFailedUpdate, updateFromMain } from "./update.ts";
 
 /** Writes the spec and picks the recipe. */
@@ -43,7 +43,7 @@ async function dispatch(s: State) {
     s.askedBy = "dispatch";
     return ask(s, out.stop.replace(/^question:\s*/i, ""));
   }
-  if ("stop" in out) block(s, `${out.stop}\nTo go on, start a new feature with your answer in --context.`);
+  if ("stop" in out) block(s, `${out.stop}\nTo go on, say what to do instead: lazyass steer ${s.name} <words>`);
   update(s, { spec: out.spec, recipe: out.recipe, why: out.why });
 }
 
@@ -55,6 +55,12 @@ async function quick(s: State) {
 
 async function recipe(s: State) {
   await clearIndexLock(worktreeDir(s.name));
+  if (s.ended) {
+    // A message woke it up. A change takes the recipe from the top; after anything else it ends as it was.
+    await between(s);
+    const { ended } = s;
+    return finish(s, () => ({ ...ended, ended: undefined }));
+  }
   if (s.question) await between(s); // the answer comes first
   // A failed `lazyass update` publishes nothing, also if it was killed before it could say so.
   if (s.phase === "handover") return s.onlyUpdate && s.updateFailed ? endFailedUpdate(s) : handover(s);
@@ -84,7 +90,7 @@ async function recipe(s: State) {
 /** The run itself, once the feature has its place. */
 async function work(s: State) {
   try {
-    await steered(() => recipe(s));
+    await steered(s, () => recipe(s));
   } catch (e) {
     console.error(e);
     // As it was saved last, like after a kill: `s` may hold half of a step, such as a message without its effect.

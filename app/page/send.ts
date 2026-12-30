@@ -69,12 +69,11 @@ const NOT: Record<Asked, string> = {
   update: "Not updated",
   cancel: "Not cancelled",
 };
-/** An update has many reasons, and the server says which. */
-const NOT_ALLOWED: Record<Exclude<Asked, "update">, string> = {
+/** An update and a message have many reasons, and the server says which. */
+const NOT_ALLOWED: Record<Exclude<Asked, "update" | "message">, string> = {
   start: "the thread it builds on can't be used.",
   clean: "nothing can be removed now.",
   settings: "it can't be changed now.",
-  message: "this thread took no messages then.",
   pause: "nothing is running.",
   resume: "there is nothing to resume.",
   cancel: "this thread is finished already.",
@@ -101,7 +100,10 @@ export function wordsFor(asked: Asked, { code, message }: Failure): string {
       case "name_taken":
         return "there is a thread with this name already.";
       case "not_allowed":
-        return asked === "update" ? said : NOT_ALLOWED[asked];
+        if (asked === "update") return said;
+        // It was stuck or had ended, and by the time this is shown it may take messages again.
+        if (asked === "message") return said.startsWith("this thread ") ? "this thread took no messages then." : said;
+        return NOT_ALLOWED[asked];
       case "project_problem":
       case "failed":
         return said;

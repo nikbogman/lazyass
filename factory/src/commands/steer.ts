@@ -27,7 +27,7 @@ export async function steer(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { wait: { type: "boolean" } } });
   const [first, ...rest] = positionals;
   const { name } = existing(first); // before stdin is read
-  const { id, kind } = steerFeature({ name, words: await userWords(rest) });
+  const { id, kind } = await steerFeature({ name, words: await userWords(rest) });
   console.log(`[${name}] ${said(name, kind)}`);
 
   if (!values.wait) return;

@@ -9,11 +9,11 @@ import { useLive } from "./live.ts";
 import { isWebAddress, Led, Markdown } from "./markdown.tsx";
 import { clearArrived, type Outgoing, remove, send, sendAgain, useOutbox } from "./outbox.ts";
 import { Chip, Composer, Mine, Modal, NewRequest, Notice, Offline, Says, Tasks } from "./parts.tsx";
-import { Listed, Papers, Results, Viewer } from "./results.tsx";
+import { Listed, Papers, Results, Tried, Viewer } from "./results.tsx";
 import { canTryAgain, type Failure, post, wordsFor } from "./send.ts";
 import { BLANK, draftKey, isDraft as isRequest } from "./starts.ts";
 import { store, stored, useStored } from "./storage.ts";
-import { type Agent, agentOf, stateOf, taskNow, timeOf } from "./view.ts";
+import { type Agent, agentOf, isOver, isReading, stateOf, taskNow, timeOf } from "./view.ts";
 
 const Lead = ({ children }: { children: ReactNode }) => <h2 className="heading">{children}</h2>;
 
@@ -45,7 +45,7 @@ function Working({ thread }: { thread: Thread }) {
   return (
     <>
       <Lead>{now ? `Building task ${now} of ${thread.tasks.length}` : stateOf(thread).text}</Lead>
-      <Tasks tasks={thread.tasks} now={now} />
+      {isReading(thread) ? null : <Tasks tasks={thread.tasks} now={now} />}
       <p>Nothing needed from you.{isReviewed ? " The Reviewer looks at it when I'm done." : ""}</p>
     </>
   );
@@ -71,7 +71,7 @@ function Stuck({ thread }: { thread: Thread }) {
   const isSaved = isWebAddress(thread.prUrl);
   const stands = [
     thread.tasks.length ? doneOf(thread, "is", "are") : "",
-    isSaved ? "saved as a draft pull request" : "",
+    isSaved && !thread.isLeftOut ? "saved as a draft pull request" : "",
   ]
     .filter(Boolean)
     .join(" and ");
@@ -87,7 +87,7 @@ function Stuck({ thread }: { thread: Thread }) {
       ) : null}
       <Results thread={thread} />
       <PullRequest url={thread.prUrl} kind="secondary">
-        Open the draft
+        {thread.isLeftOut ? "Open pull request" : "Open the draft"}
       </PullRequest>
       <Papers thread={thread} />
     </>
@@ -113,7 +113,6 @@ function Done({ thread }: { thread: Thread }) {
 
 /** What the agent that has it says about how it stands. */
 function Now({ thread, running }: { thread: Thread; running: number }) {
-  const isOver = thread.pullRequest === "merged" || thread.pullRequest === "closed";
   switch (thread.status) {
     case "waiting":
       return (
@@ -149,7 +148,7 @@ function Now({ thread, running }: { thread: Thread; running: number }) {
         </>
       );
     case "stuck":
-      return isOver ? <Done thread={thread} /> : <Stuck thread={thread} />;
+      return isOver(thread) && !thread.isLeftOut ? <Done thread={thread} /> : <Stuck thread={thread} />;
     case "done":
       return <Done thread={thread} />;
     case "cancelled":
@@ -313,6 +312,7 @@ function fieldLabel(thread: Thread): string {
   if (thread.status === "waiting")
     return thread.question?.options.length ? "Or type your own answer" : "Type your answer";
   if (thread.status === "paused") return "Add something for later";
+  if (thread.status === "stuck") return "Tell it how to go on";
   const hasBegun = thread.status !== "queued" && thread.step !== "dispatch";
   return hasBegun ? "Ask for a change" : "Add something to your request";
 }
@@ -322,15 +322,15 @@ function whyNoField(thread: Thread): string {
   if (thread.pullRequest === "merged") return "This is merged, so a change is a new thread.";
   if (thread.pullRequest === "closed") return "This is closed, so a change is a new request.";
   if (thread.actions.includes("resume")) return "This is stuck. Once it goes on, you can ask for a change here.";
-  return `This is ${thread.status === "stuck" ? "stuck" : "finished"}, so a change is a new request.`;
+  return "Its working copy is gone, so a change is a new request.";
 }
 
-/** For a message it can't take now, or could not take when that was sent. */
+/** It takes messages again once it goes on. */
+const canGoOn = (thread: Thread) => thread.actions.includes("resume") && !isOver(thread);
+
+/** For a message it can't take now. */
 function notTaken(thread: Thread): string {
-  if (thread.actions.includes("message")) return wordsFor("message", { code: "not_allowed", message: "" });
-  return thread.actions.includes("resume")
-    ? "Not sent: this thread is stuck. Resume it first."
-    : "Not sent: this thread has ended.";
+  return canGoOn(thread) ? "Not sent: this thread is stuck. Resume it first." : "Not sent: this thread has ended.";
 }
 
 /**
@@ -343,19 +343,26 @@ const NOTHING: Draft = { id: "", text: "" };
 
 const isTooLongNow = ({ progress: p }: Outgoing) => p.state === "failed" && p.why?.code === "too_long";
 
+/** GitHub or git was asked about finished or stuck work, and it can't take a change. */
+const isRefused = (thread: Thread, { progress: p }: Outgoing) =>
+  (thread.status === "done" || thread.status === "stuck") &&
+  !canGoOn(thread) &&
+  p.state === "failed" &&
+  p.why?.code === "not_allowed";
+
 /** What the user is writing to the thread, and what became of it while they did. */
 function useWriting(thread: Thread) {
   const [draft, setDraft] = useStored(`draft:${thread.name}`, isDraft, NOTHING);
   const clear = () => setDraft(NOTHING);
   const outbox = useOutbox(thread);
-  const [isTooLong, setTooLong] = useState(false);
+  const [problem, setProblem] = useState<Failure>();
   const canSend = thread.actions.includes("message");
   const isBlank = !draft.text.trim();
 
-  /** One that was too long goes back into the field, to be made shorter. */
+  /** One that was too long goes back into the field, to be made shorter, and so does one that was refused. */
   const takeBack = (message: Outgoing) => {
     setDraft({ id: message.id, text: message.text });
-    setTooLong(true);
+    setProblem(message.progress.state === "failed" ? message.progress.why : undefined);
     remove([message]);
   };
   // Not whenever the field is empty: a key that is held down would delete it. Once the thread has ended there is no field
@@ -367,13 +374,16 @@ function useWriting(thread: Thread) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- only when the screen opens, or the thread has ended
   }, [leftOver]);
 
+  const refused = outbox.find((message) => isRefused(thread, message));
+  useLayoutEffect(() => {
+    if (refused && isBlank) takeBack(refused);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- once, and not when the user empties the field
+  }, [refused?.id]);
+
   // The text of a thread that has ended goes along to a new request, unless something is in there already. One that can be
   // resumed keeps it.
   const isLeftOver = !canSend && !isBlank;
-  const request =
-    isLeftOver && !thread.actions.includes("resume")
-      ? (stored(draftKey(thread.projectId), isRequest) ?? BLANK)
-      : undefined;
+  const request = isLeftOver && !canGoOn(thread) ? (stored(draftKey(thread.projectId), isRequest) ?? BLANK) : undefined;
   const goesAlong = window.navigation && request && !request.request.trim();
   useEffect(() => {
     if (!goesAlong) return;
@@ -389,12 +399,12 @@ function useWriting(thread: Thread) {
   // Then the user has answered, and what comes next is something else.
   const hasAnswered = outbox.length > 0 || thread.messages.some((m) => m.reply === undefined);
   const type = (text: string) => {
-    setTooLong(false);
+    setProblem(undefined);
     const question = draft.text ? draft.question : hasAnswered ? undefined : asked;
     setDraft(text ? { id: crypto.randomUUID(), text, question } : NOTHING);
   };
   const sendNow = () => {
-    setTooLong(false);
+    setProblem(undefined);
     send(thread.name, { id: draft.id, text: draft.text.trim() });
     clear();
   };
@@ -404,7 +414,7 @@ function useWriting(thread: Thread) {
     canSend,
     isLeftOver,
     goesAlong,
-    isTooLong,
+    problem,
     isLate: !isBlank && draft.question !== undefined && draft.question !== asked,
     takeBack: canSend && isBlank ? takeBack : undefined,
     clear,
@@ -434,7 +444,7 @@ function Foot({ thread, controls, writing }: { thread: Thread; controls: Control
       ) : null}
       {writing.canSend ? (
         <>
-          {writing.isTooLong ? <Notice>{wordsFor("message", { code: "too_long", message: "" })}</Notice> : null}
+          {writing.problem ? <Notice>{wordsFor("message", writing.problem)}</Notice> : null}
           {writing.isLate ? (
             <Notice again={{ label: "Send anyway", onClick: writing.send, ref: anyway }}>
               {thread.status === "waiting"
@@ -475,7 +485,7 @@ function NotSent(props: { thread: Thread; message: Outgoing; why?: Failure; take
   const { thread, message, why, takeBack } = props;
   const canSend = thread.actions.includes("message");
   const reason: Failure | undefined = canSend ? why : { code: "not_allowed", message: "" };
-  const isRefused = reason && reason.code !== "offline";
+  const isFinal = reason && reason.code !== "offline";
   const bringBack = () => {
     takeBack?.(message);
     document.querySelector<HTMLElement>(".composer input")?.focus();
@@ -487,8 +497,8 @@ function NotSent(props: { thread: Thread; message: Outgoing; why?: Failure; take
         ? { label: "Bring it back", onClick: bringBack }
         : undefined;
   return (
-    <Notice again={again} onRemove={isRefused ? () => remove([message]) : undefined}>
-      {!isRefused ? "Not sent" : reason.code === "not_allowed" ? notTaken(thread) : wordsFor("message", reason)}
+    <Notice again={again} onRemove={isFinal ? () => remove([message]) : undefined}>
+      {!isFinal ? "Not sent" : !canSend ? notTaken(thread) : wordsFor("message", reason)}
     </Notice>
   );
 }
@@ -537,7 +547,7 @@ export function ThreadScreen(props: {
   const lastUnread = thread.messages.findLast((m) => m.reply === undefined)?.id;
   const whenRead = thread.actions.includes("resume")
     ? "This is read once you resume."
-    : thread.status === "running"
+    : thread.status === "running" && !isReading(thread)
       ? "This is read after the current step."
       : undefined;
   /** The question that ended with a message is above it. */
@@ -545,6 +555,28 @@ export function ThreadScreen(props: {
     question === undefined
       ? []
       : [{ key: `${id} question`, agent: "dispatcher" as const, what: <Markdown>{question}</Markdown> }];
+  /** So is the finished work that it wants to change. */
+  const finished = ({ id, result }: Thread["messages"][number]) =>
+    result === undefined
+      ? []
+      : [
+          {
+            key: `${id} result`,
+            agent: thread.runs.some((r) => r.agent === "verifier") ? ("verifier" as const) : ("builder" as const),
+            what: (
+              <>
+                <Led>{result.goal ?? "The work is done"}</Led>
+                {result.isLatest ? <Tried thread={thread} /> : null}
+              </>
+            ),
+          },
+        ];
+  // Not handled yet, so they come after how it stands, unless that is what is going on.
+  const unread = thread.messages.flatMap((message) =>
+    message.reply === undefined
+      ? [...finished(message), ...asked(message), { key: message.id, mine: message.text }]
+      : [],
+  );
   const said: { key: string; mine?: string; agent?: Agent; what?: ReactNode }[] = [
     { key: "request", mine: thread.request },
     ...thread.messages.flatMap((message) => {
@@ -552,6 +584,7 @@ export function ThreadScreen(props: {
       return reply === undefined
         ? []
         : [
+            ...finished(message),
             ...asked(message),
             { key: id, mine: text },
             // A question that is still open is shown below.
@@ -561,6 +594,7 @@ export function ThreadScreen(props: {
           ];
     }),
     ...asked({ id: "last", question: thread.status === "cancelled" ? thread.question?.text : undefined }),
+    ...(isReading(thread) ? unread : []),
     {
       key: "now",
       agent: agentOf(thread),
@@ -583,10 +617,7 @@ export function ThreadScreen(props: {
         </>
       ),
     },
-    // Not handled yet, so they come after how it stands.
-    ...thread.messages.flatMap((message) =>
-      message.reply === undefined ? [...asked(message), { key: message.id, mine: message.text }] : [],
-    ),
+    ...(isReading(thread) ? [] : unread),
   ];
   return (
     <main>

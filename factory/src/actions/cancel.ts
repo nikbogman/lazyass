@@ -45,7 +45,7 @@ export async function cancel(o: { name: string }): Promise<Cancelled> {
       ),
     );
     rmSync(pauseFile(name), { force: true });
-    update(s, { status: "cancelled" });
+    update(s, { status: "cancelled", ended: undefined });
     return { kind: "cancelled", branch: branchOf(name), pullRequest };
   } finally {
     held.close();
