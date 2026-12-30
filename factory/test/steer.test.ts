@@ -182,7 +182,6 @@ describe.concurrent("steer", () => {
     expect(w.files(w.origin, "lazyass/feat")).toContain("stars.txt");
     const edit = w.gh().find((c) => c.args[1] === "edit");
     expect(edit.body).toContain("## Goal\nThe new way");
-    expect((await w.cli(["steer", "feat", "more"])).err).toContain("[feat] is done and can't be steered");
     notPushed(w);
   });
 

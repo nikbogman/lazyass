@@ -10,7 +10,7 @@ A finished or stuck thread shows what was tried in the app, what was decided for
 - "Tried in the app" and "Decided for you" are a sentence, or a list if there are more.
 - Screenshots are small pictures with a name. One opens over the whole page, with its number such as "1 of 2", and with "Previous", "Next" and "Close". Escape closes it too.
 - "Open pull request" is the main button of a thread that is ready to merge, and under it stands that merging is up to the user.
-- A stuck thread says why it is stuck and where it stands, and has "Open the draft".
+- A stuck thread says why it is stuck and where it stands, and has "Open the draft". Where GitHub allows no drafts it says that the pull request is still marked ready, and has "Open pull request".
 - "Documents and cost" unfolds. It has the documents, how many agent runs there were with their time, and the cost. For a merged thread it is open at first.
 - A document opens on a screen of its own. "What will be built" doesn't repeat the user's request, and its points under "Done when" have a check mark if the thread is done.
 

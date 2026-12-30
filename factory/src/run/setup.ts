@@ -2,6 +2,7 @@
 import { cpSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
+import { discardNoise } from "../branch.ts";
 import { git, tracked, untracked } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import { commands } from "../recipes/build.ts";
@@ -51,6 +52,7 @@ export async function setUp(s: State) {
   update(s, { phase: "setup" });
   const broken = await prepare(s);
   if (broken) {
+    await discardNoise(s); // it is no work, and would keep a later message from being taken
     s.green = false;
     await stuck(s, `Setup failed. ${broken}`);
   }

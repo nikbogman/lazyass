@@ -7,7 +7,7 @@ import { stateFile } from "../agents/files.ts";
 import { asked, blocks, listFindings, mapNote } from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
 import { appHelp, verify } from "../app-checks/verify.ts";
-import { hasChanges, refOf } from "../branch.ts";
+import { hasNewWork, refOf } from "../branch.ts";
 import { git } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import { block, stuck } from "../run/end.ts";
@@ -55,7 +55,7 @@ export async function reviewLoop(s: State, o: Reviewing) {
   for (;;) {
     const last = s.reviews.at(-1);
     if (!last || s.reviews.length === s.fixed) {
-      if (!(await hasChanges(s))) block(s, "The Builders changed nothing.");
+      if (!(await hasNewWork(s))) block(s, "The Builders changed nothing.");
       await between(s);
       await review(s, o);
       continue;

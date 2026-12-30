@@ -94,7 +94,7 @@ async function stillOpen(s: State) {
 
 /** `lazyass update` has nothing to do after all: the feature ends as it was, and nothing is published. */
 async function endAsBefore(s: State): Promise<never> {
-  await finishPublished(s, s.prUrl!);
+  await finishPublished(s, s.prUrl);
   throw new Halt();
 }
 

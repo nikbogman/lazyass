@@ -129,6 +129,10 @@ export const headOf = (s: State) => revParse(worktreeDir(s.name), refOf(s.name))
 export const hasChanges = async (s: State, since = s.baseSha) =>
   (await gitTry(worktreeDir(s.name), ["diff", "--quiet", since, refOf(s.name), "--"])).code !== 0;
 
+/** Whether there is work on the branch, and with a change to finished work, some of it is new. */
+export const hasNewWork = async (s: State) =>
+  (await hasChanges(s)) && (!s.changedFrom || (await hasChanges(s, s.changedFrom)));
+
 export const filesBetween = async (s: State, from: string, to: string) =>
   zlist(await git(worktreeDir(s.name), ["diff", "-z", "--name-only", "--no-renames", from, to, "--"]));
 

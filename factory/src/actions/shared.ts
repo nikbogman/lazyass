@@ -146,14 +146,17 @@ export async function takeLock(name: string) {
   return held;
 }
 
-/** Call with the mail lock, for a feature that has no run. Says whether it runs or is queued, if either. */
-export function restart(name: string, from: State["status"]) {
+/**
+ * Call with the mail lock, for a feature that has no run. Says whether it runs or is queued, if either. `prepare` may
+ * change the state, in the same write, or refuse.
+ */
+export function restart(name: string, from: State["status"], prepare?: (s: State) => boolean) {
   const held = lock(name, 10_000);
   if (!held) return;
   let got: "running" | "queued";
   try {
     const s = load(name)!;
-    if (s.status !== from) return;
+    if (s.status !== from || prepare?.(s) === false) return;
     got = takePlace(s);
   } finally {
     held.close();

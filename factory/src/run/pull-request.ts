@@ -1,13 +1,14 @@
 // A feature's pull request: its text on this computer, and what GitHub says about it.
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { branchOf } from "../branch.ts";
 import { ActionError, messageOf } from "../errors.ts";
 import { isTable, isText } from "../guards.ts";
-import { featureDir } from "../paths.ts";
+import { featureDir, worktreeDir } from "../paths.ts";
 import { exec } from "../process.ts";
-import type { State } from "../state.ts";
+import { knownReason } from "../reason.ts";
+import { MAYBE_READY, type State, STILL_READY } from "../state.ts";
 
 /** Its text. The title is next to it, in `<file>.title`. */
 export const textFile = (name: string) => join(featureDir(name), "pr.md");
@@ -29,6 +30,50 @@ const failed = (full: string) =>
     "GitHub could not be asked about the pull request. Check your connection, or log in with: gh auth login",
     { full },
   );
+
+/** Makes it a draft, or ready to be merged. It may be so already. */
+export async function setDraft(cwd: string, url: string, isDraft: boolean) {
+  const r = await gh(cwd, ["pr", "ready", url, ...(isDraft ? ["--undo"] : [])]);
+  if (r.code !== 0) throw new Error(`gh pr ready failed: ${r.err.trim() || r.out.trim()}`);
+}
+
+/** Makes it a draft. Returns the line for the reason if that can't be: not every project on GitHub has drafts. */
+export async function makeDraft(cwd: string, url: string): Promise<string | undefined> {
+  try {
+    await setDraft(cwd, url, true);
+  } catch (e) {
+    console.error(e);
+    // Whether GitHub refused it, or never heard of it.
+    const { isDraft } = await view(cwd, url, "isDraft").catch(() => ({ isDraft: undefined }));
+    if (isDraft === true) return;
+    return isDraft === false ? STILL_READY : MAYBE_READY;
+  }
+}
+
+/** The reason when it was merged or closed before the last change was in it. `LEFT_OUT` knows it by its start. */
+export const leftOut = (s: State, state: string) =>
+  `Its pull request was ${state === "MERGED" ? "merged" : "closed"} without the last change. What was done for it is on the branch ${branchOf(s.name)}.`;
+
+/**
+ * A change to it got stuck, and nothing of that was pushed: its text says so above what it said before. Only words from
+ * reason.ts, as the reason may hold what must not be pushed. Returns the reason for the user.
+ */
+export async function markStuck(s: State, url: string, reason: string): Promise<string> {
+  const wt = worktreeDir(s.name);
+  const { state, body } = await view(wt, url, "state,body");
+  if (isText(state) && state !== "OPEN") return leftOut(s, state);
+  const line = await makeDraft(wt, url);
+  const all = line ? `${reason}\n${line}` : reason;
+  if (!isText(body)) return all; // GitHub gave no text to add to, and the one it has must not be lost
+  const why = knownReason(reason) ?? "The computer it ran on has the reason.";
+  const before = body.replace(/^## Stuck\r?\n.*(\r?\n)*/, "");
+  // Not `textFile`: that one is taken for the finished text if this is killed here.
+  const file = join(featureDir(s.name), "pr-stuck.md");
+  writeFileSync(file, `## Stuck\nThe last change is not in here. ${why}\n\n${before}`);
+  const r = await gh(wt, ["pr", "edit", url, "--body-file", file]);
+  if (r.code !== 0) console.error(`gh pr edit failed: ${r.err.trim() || r.out.trim()}`);
+  return all;
+}
 
 /** `gh pr view`. Without a usable answer it has no fields, which the caller refuses. */
 async function view(cwd: string, url: string, fields: string): Promise<Record<string, unknown>> {

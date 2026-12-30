@@ -8,7 +8,7 @@ import { git, gitTry } from "../git.ts";
 import { lock } from "../lock.ts";
 import { home, isWhole, worktreeDir } from "../paths.ts";
 import { pullRequest } from "../run/pull-request.ts";
-import { load, type State, update } from "../state.ts";
+import { dropQuestion, load, type State, update } from "../state.ts";
 import { isLive } from "./allowed.ts";
 import { revive, textOf } from "./shared.ts";
 import { removeWorktree } from "./worktree.ts";
@@ -77,7 +77,13 @@ function bytesIn(dir: string): number {
 async function cleanOne(name: string): Promise<{ outcome: Cleaned; freed: number } | undefined> {
   const eligible = () => {
     const s = load(name);
-    if (!s?.prUrl || !(s.status === "done" || s.status === "stuck") || !existsSync(worktreeDir(name))) return;
+    // One that waits may only have asked back about a change to finished work.
+    if (
+      !s?.prUrl ||
+      !(s.status === "done" || s.status === "stuck" || (s.status === "waiting" && s.ended)) ||
+      !existsSync(worktreeDir(name))
+    )
+      return;
     return { s, prUrl: s.prUrl };
   };
   if (!eligible()) return;
@@ -104,6 +110,10 @@ async function cleanOne(name: string): Promise<{ outcome: Cleaned; freed: number
     if (why) return skipped(why);
     // Merged is delivered. And a stuck feature could be run again, which needs the worktree.
     // `blocked` stays, or takes the reason: nobody checked that the work is complete.
+    if (s.status === "waiting" && s.ended) {
+      dropQuestion(s);
+      update(s, { ...s.ended, ended: undefined });
+    }
     if (s.status === "stuck") update(s, { status: "done", prUrl, blocked: s.blocked ?? s.reason });
     let freed = 0;
     try {

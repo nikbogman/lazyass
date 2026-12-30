@@ -218,12 +218,12 @@ describe.concurrent("queue", () => {
 
   test("status --wait and steer --wait bring a lost feature back", async () => {
     const w = world();
-    const d = w.own("d", interrupted());
-    const e = w.own("e", { ...interrupted(), reply: ["answer: Soon."] });
+    // The same for both: what a command brings back runs with that command's agents, and either may bring back e.
+    const agents = { ...interrupted(), reply: ["answer: Soon."] };
+    const [d, e] = [w.own("d", agents), w.own("e", agents)];
     await paused(d);
     await paused(e);
     const running = await full(w);
-    // One at a time: what a command brings back runs with that command's environment, here the feature's agents.
     lose(w, d);
     const ended = d.run("status", "d", "--wait");
     await until(() => w.state("d").spawnedAt > 0, 150_000);

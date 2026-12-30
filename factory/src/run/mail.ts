@@ -2,7 +2,7 @@
 //
 // The run owns state.json. "mail.db" is a second lock, held only for a moment: a command holds it while it looks
 // at the status and leaves its file, the run while it checks for files and ends. So nothing arrives unseen.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { ActionError } from "../errors.ts";
@@ -27,6 +27,9 @@ export function leave(name: string, words: string, sender: string = crypto.rando
   renameSync(join(mailDir(name), `${id}.tmp`), join(mailDir(name), id));
   return id;
 }
+
+/** For one that nobody has read, if it could not be delivered after all. */
+export const takeBack = (name: string, id: string) => rmSync(join(mailDir(name), id), { force: true });
 
 /** The id of the message that was left with this `sender`, handled or not. */
 export const sent = (name: string, sender: string): string | undefined =>

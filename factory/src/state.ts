@@ -36,8 +36,11 @@ export type Removals = { text: string; remove: string; unsure: string; noTests?:
 export type Tests = { sha: string; files: string[] };
 /** The test that was seen failing before the fix. */
 type FailingTest = Tests & { output: string };
-/** The last check in the app, of commit `sha`. `passed`: that code needs no new one. */
-type AppCheck = { sha: string; passed: boolean } & (
+/**
+ * The last check in the app, of commit `sha`. `passed`: that code needs no new one. `before`: the result it is of was
+ * finished before the message with this id, which asked for a change. The screenshots are of the same check.
+ */
+type AppCheck = { sha: string; passed: boolean; before?: string } & (
   { notChecked: string } | { report: { tried: string; broken: string; untested: string } }
 );
 
@@ -70,6 +73,10 @@ export type Status =
   | { status: "done"; prUrl: string }
   | { status: "stuck"; reason: string }
   | { status: "cancelled" };
+
+const isOver = oneOf(["done", "stuck"]);
+/** How a feature had ended before a message woke it up. An answer leaves it so. */
+type Ended = Extract<Status, { status: "done" | "stuck" }> & Pick<Common, "phase">;
 
 type Common = {
   name: string;
@@ -140,9 +147,14 @@ type Common = {
   // Steering. See steer.ts.
   /**
    * The messages handled so far: the user's exact words and the Dispatcher's reply. `question`: the open question that
-   * ended with this message. Missing in states of older versions.
+   * ended with this message. Missing in states of older versions. `goal`: that of the finished work which this message
+   * was the first to change, empty if there was none.
    */
-  messages?: { id: string; words: string; reply: string; question?: string }[];
+  messages?: { id: string; words: string; reply: string; question?: string; goal?: string }[];
+  /** A message woke it up and is being read. A change drops this. */
+  ended?: Ended;
+  /** The commit that a change to finished work started from, until some of that change is pushed as stuck. */
+  changedFrom?: string;
   /** The Dispatcher's open question. It stays while the run handles the answer. */
   question?: string;
   /**
@@ -165,7 +177,11 @@ const isNotChecked = shape<{ notChecked: string }>({ notChecked: isText });
 const isReport = shape<{ report: { tried: string; broken: string; untested: string } }>({
   report: shape({ tried: isText, broken: isText, untested: isText }),
 });
-const isAppBase = shape<{ sha: string; passed: boolean }>({ sha: isText, passed: isFlag });
+const isAppBase = shape<{ sha: string; passed: boolean; before?: string }>({
+  sha: isText,
+  passed: isFlag,
+  before: maybe(isText),
+});
 
 const isApp = maybe((v): v is AppCheck => isAppBase(v) && (isNotChecked(v) || isReport(v)));
 const areUndoable = {
@@ -197,6 +213,9 @@ const isStatus: { [K in Status["status"]]: Check<Extract<Status, { status: K }>>
   stuck: shape({ status: oneOf(["stuck"]), reason: isText }),
   cancelled: shape({ status: oneOf(["cancelled"]) }),
 };
+
+const isPhased = shape<Pick<Common, "phase">>({ phase: oneOf(PHASES) });
+const isEnded = (v: unknown): v is Ended => (isStatus.done(v) || isStatus.stuck(v)) && isPhased(v);
 
 const isCommon = shape<Common>({
   name: isText,
@@ -253,7 +272,11 @@ const isCommon = shape<Common>({
   updateFailed: maybe(isFlag),
   onlyUpdate: maybe(isFlag),
   mapDrift: maybe(isNumber),
-  messages: maybe(listOf(shape({ id: isText, words: isText, reply: isText, question: maybe(isText) }))),
+  messages: maybe(
+    listOf(shape({ id: isText, words: isText, reply: isText, question: maybe(isText), goal: maybe(isText) })),
+  ),
+  ended: maybe(isEnded),
+  changedFrom: maybe(isText),
   question: maybe(isText),
   askedBy: maybe(isText),
   replan: maybe(isFlag),
@@ -331,8 +354,32 @@ export const askedInReplyTo = (s: State): string | undefined =>
 /** The open question, unless a reply holds it: then the conversation has it already. */
 export const askedApart = (s: State): string | undefined => (askedInReplyTo(s) ? undefined : s.question);
 
+/** The change that the open question is about is not made: the feature that a message woke up is as before. */
+export function dropQuestion(s: State) {
+  // What was finished is the newest work again, so it is no longer shown above that message.
+  const asked =
+    s.question !== undefined && s.ended?.status === "done" && s.messages?.findLast((m) => m.goal !== undefined);
+  if (asked) asked.goal = undefined;
+  s.question = undefined;
+  s.askedBy = undefined;
+}
+
 /** How the reason starts when an error nobody expected ended the run. */
 export const FAILED_INSIDE = "lazyass failed:";
+
+/** How the reason starts when the pull request was merged or closed while a change to it was built. */
+export const LEFT_OUT = /^Its pull request was (?:merged|closed) without the last change\./;
+/** The last line of the reason when the pull request is not the draft it should be. */
+export const STILL_READY = "Its pull request could not be made a draft and is still marked ready.";
+export const MAYBE_READY = "GitHub could not be reached, so its pull request may still be marked ready.";
+export const NO_DRAFT = "GitHub allows no draft pull requests here, so none was opened. The work is on its branch.";
+/** Splits a reason into what it says without such a line, and that line. */
+export function withoutDraft(reason: string): { why: string; line?: string } {
+  const line = [STILL_READY, MAYBE_READY, NO_DRAFT].find((l) => reason.endsWith(`\n${l}`));
+  return { why: line ? reason.slice(0, -line.length - 1) : reason, line };
+}
+/** Its work is done, or it is stuck: a message wakes it up. */
+export const hasEnded = (s: State): s is Extract<State, { status: "done" | "stuck" }> => isOver(s.status);
 
 /** A Builder's next job starts from here: no attempt was made. */
 export const fresh = { attempts: 0, lastFailure: undefined, rejected: undefined };

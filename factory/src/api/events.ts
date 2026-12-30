@@ -32,8 +32,8 @@ export function liveUpdates(onLook: () => void) {
   let isLooping = false;
   let isAsking = false;
   let askedAt = -Infinity;
-  /** The addresses of pull requests. */
-  const askedAbout = new Set<string>();
+  /** By thread, the last change to it that GitHub was asked after. A change goes into the same pull request. */
+  const askedAbout = new Map<string, number>();
   // Starting git is slow on Windows, so a look without a change starts none.
   let names: { found: Awaited<ReturnType<typeof projectNames>>; at: number } | undefined;
   let shared: { found: Awaited<ReturnType<typeof overlaps>>; at: number; states: State[] } | undefined;
@@ -98,13 +98,16 @@ export function liveUpdates(onLook: () => void) {
     if (!known || isAsking) return;
     const isTime = performance.now() - askedAt >= ASK_MS;
     const due = [...known.values()].filter(
-      ({ status, prUrl, mergedAt }) =>
-        (status === "done" || status === "stuck") && prUrl && !mergedAt && (isTime || !askedAbout.has(prUrl)),
+      ({ name, status, prUrl, mergedAt, updatedAt }) =>
+        (status === "done" || status === "stuck") &&
+        prUrl &&
+        !mergedAt &&
+        (isTime || askedAbout.get(name) !== updatedAt),
     );
     if (isTime) askedAt = performance.now();
     if (!due.length) return;
     isAsking = true;
-    for (const { prUrl } of due) askedAbout.add(prUrl!);
+    for (const { name, updatedAt } of due) askedAbout.set(name, updatedAt);
     const queue = due.values();
     const askInTurn = async () => {
       for (const { name } of queue) {

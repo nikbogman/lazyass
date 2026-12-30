@@ -10,27 +10,17 @@ import { mailLock, pauseFile } from "./mail.ts";
 
 /** The run ends here: paused, waiting or blocked. The state is saved. */
 export class Halt extends Error {}
+/** The same, but stuck with nothing pushed. `steered` saves that, once no message is left to read. */
+export class Blocked extends Halt {}
 /** Take the recipe from the top: the direction changed, or only the handover is left. */
 export class Redirect extends Error {}
 /** An update from main can't be finished. It has to be undone, so nothing about the end is saved yet. */
 class UpdateFailed extends Error {}
 
-export async function steered(steps: () => Promise<unknown>) {
-  for (;;) {
-    try {
-      return await steps();
-    } catch (e) {
-      if (e instanceof Halt) return;
-      if (!(e instanceof Redirect)) throw e;
-    }
-  }
-}
-
 /** Ends the feature: stuck with nothing pushed. */
 export function block(s: State, reason: string): never {
   if (s.updating) throw new UpdateFailed(reason);
-  update(s, { status: "stuck", phase: "blocked", reason });
-  throw new Halt();
+  throw new Blocked(reason);
 }
 
 /** Ends the feature: stuck, with any work kept as a draft pull request. */

@@ -4,7 +4,7 @@ import { ActionError, messageOf } from "../errors.ts";
 
 const KEY = "setup|copy|check|quickCheck|preview|deploy|offLimits|level|verify(?:\\.(?:map|start|hosts))?";
 
-/** What `loadConfig` says may quote the file. Each of its messages is known here by how it starts, like in api/reason.ts. */
+/** What `loadConfig` says may quote the file. Each of its messages is known here by how it starts, like in reason.ts. */
 const KNOWN: [RegExp, string][] = [
   [/^No lazyass\.toml in /, 'The project has no lazyass.toml. Ask Claude to "connect this project to lazyass".'],
   [/^lazyass\.toml: not valid TOML/, "lazyass.toml is not valid TOML. Correct it in the project."],

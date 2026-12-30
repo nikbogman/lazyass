@@ -49,6 +49,12 @@ export function checkSpec(spec: string, request: string, forced?: Recipe): Inval
   return { spec, sections, recipe, why };
 }
 
+/** What a feature's spec says, by heading. Without a usable one there is nothing. */
+export function sectionsOf(s: Pick<State, "spec" | "request">): Record<string, string | undefined> {
+  const out = checkSpec(s.spec ?? "", s.request);
+  return "sections" in out ? out.sections : {};
+}
+
 /** The spec with a new line under `## Recipe`: the last one, as `checkSpec` reads it. */
 export function withRecipe(spec: string, line: string): string {
   const heading = [...spec.matchAll(/^## Recipe[ \t]*$/gm)].at(-1)!;

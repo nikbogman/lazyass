@@ -39,7 +39,7 @@ The Dispatcher picks one:
 - **cleanup**: an Explorer lists what to remove, a Builder adds missing tests and then removes it, and a Reviewer checks that behaviour didn't change. For what is unused.
 - **feature**: a Planner splits the work into tasks, a fresh Builder does each, then a Reviewer and a Builder go back and forth until nothing blocking is left.
 
-Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft.
+Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft, if GitHub allows drafts for the project. Until it is merged or closed you can ask for changes, and they go into the same one.
 
 If `main` has moved in a way that matters by then, lazyass merges it into the branch first and runs `setup` and the checks again. The pull request says that it was updated, and whether a Builder had to change something for it.
 
@@ -88,7 +88,7 @@ lazyass map check home.md                              # compare the map with th
 lazyass app                                            # the same in a page in your browser
 ```
 
-A message is read between two steps. If lazyass has a question, the status is `waiting for an answer` and `steer` answers it. At a Claude usage limit it waits and continues by itself.
+A message is read between two steps. Finished or stuck work takes one too, until its pull request is merged or closed: a question is answered, and a change is built in the same branch and pull request. [More about changing it](docs/spec.md#changing-finished-or-stuck-work). If lazyass has a question, the status is `waiting for an answer` and `steer` answers it. At a Claude usage limit it waits and continues by itself.
 
 At most 3 features run at a time, across all projects, unless you set another number in `config.toml` in `~/.lazyass` (`LAZYASS_HOME`); the file is optional:
 
@@ -96,9 +96,9 @@ At most 3 features run at a time, across all projects, unless you set another nu
 features = 5 # a whole number of 1 or more
 ```
 
-The 3 is a guess, not measured against usage limits. A change counts the next time a place is given out, also for features already queued; lowering it stops no running feature. With a wrong value, an unknown key or invalid TOML, `start`, `resume` and an answer are refused with a message, and queued features wait until the file is right.
+The 3 is a guess, not measured against usage limits. A change counts the next time a place is given out, also for features already queued; lowering it stops no running feature. With a wrong value, an unknown key or invalid TOML, `start`, `resume`, an answer and a message to finished or stuck work are refused with the reason, and queued features wait until the file is right.
 
-Another one is `queued`: it starts by itself, first come, first served, when a running one is done, stuck, paused, cancelled, waiting for an answer or killed. `resume` and an answer join the queue too, at the end. After a reboot, `lazyass status` gets the queued features waiting again. [More about the queue](docs/spec.md#commands).
+Another one is `queued`: it starts by itself, first come, first served, when a running one is done, stuck, paused, cancelled, waiting for an answer or killed. `resume`, an answer and a message to finished or stuck work join the queue too, at the end. After a reboot, `lazyass status` gets the queued features waiting again. [More about the queue](docs/spec.md#commands).
 
 `--project` is a path or the name of a folder next to lazyass. `-` as the request reads it from stdin.
 
@@ -134,7 +134,7 @@ lazyass app --port 8701  # if another program uses 8700
 - Programs use the API with the key in `~/.lazyass/key`, which only you can read. To change the key, stop the page, delete that file and start it again.
 - After `git pull`, run the install command again and restart the page.
 
-A change to finished or stuck work is a new request, as with the command.
+Finished or stuck work takes changes until its pull request is merged or closed. After that, a change is a new request.
 
 ## Checking in the app
 

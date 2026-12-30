@@ -2,8 +2,8 @@
 // a program or an agent said, and that can be anywhere in it, also on the first line. So nothing is cut out of it:
 // each reason that lazyass writes is known here by how it starts, and gives a sentence from this file.
 // A reason that is new or reworded elsewhere gets the general sentence until it is added.
-import { FAILED_INSIDE, type State } from "../state.ts";
-import { step } from "../step.ts";
+import { FAILED_INSIDE, LEFT_OUT, type State } from "./state.ts";
+import { step } from "./step.ts";
 
 const WHO = "The (Dispatcher|Planner|Explorer|Builder|Reviewer|Verifier)";
 
@@ -35,6 +35,7 @@ const KNOWN: [RegExp, string][] = [
   [/^Handover failed:/, "The pull request could not be made or brought up to date."],
   [/^The update from \S+ failed, and so did undoing it:/, "The update failed, and so did undoing it."],
   [/^The update from \S+ failed\./, "The update failed."],
+  [new RegExp(`${LEFT_OUT.source} What was done for it is on the branch lazyass/[a-z0-9-]+\\.`), "$&"],
   [/^Its worktree is incomplete: a cancel did not finish\./, "A cancel did not finish. Cancel it again."],
 ];
 

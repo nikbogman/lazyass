@@ -215,8 +215,8 @@ async function main() {
     writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as State), ...change }));
   }
   /** What the stub says about its pull request. */
-  function onGitHub(name: string, state: "OPEN" | "MERGED" | "CLOSED") {
-    const head = sh(join(w.home, "worktrees", name), "git", "rev-parse", "HEAD");
+  function onGitHub(name: string, state: "OPEN" | "MERGED" | "CLOSED", commit = "HEAD") {
+    const head = sh(join(w.home, "worktrees", name), "git", "rev-parse", commit);
     const answer = {
       state,
       headRefOid: head,
@@ -224,7 +224,10 @@ async function main() {
       mergeCommit: null,
       mergedAt: "2026-01-02T10:00:00Z",
     };
-    write(w.scenario, { [`pr-${load(name)?.prUrl?.split("/").at(-1)}.json`]: JSON.stringify(answer) });
+    const file = `pr-${load(name)?.prUrl?.split("/").at(-1)}.json`;
+    // For the page, and for a run that was started here.
+    for (const scenario of [w.scenario, join(w.root, `scenario-${name}`)])
+      write(scenario, { [file]: JSON.stringify(answer) });
   }
   const task = (file: string, gate?: string) => ({ gate, write: { [file]: "done" }, commit: true });
   const parts = [task("feature.txt"), task("list.ts", "g"), task("film.ts")];
@@ -265,6 +268,19 @@ async function main() {
       await start("film-posters", "Show the poster of each film.", { goal: "Each film shows its poster" });
       await is("film-posters", "done");
       onGitHub("film-posters", "CLOSED");
+    })(),
+    (async () => {
+      const build = [task("feature.txt"), task("count.txt", "g")];
+      const thread = await start("watch-later", "I want a list of films to watch later.", {
+        build,
+        goal: "Films can go on a list for later",
+      });
+      await is("watch-later", "done");
+      await thread.run("steer", "watch-later", "Show how many there are, too.");
+      await thread.atGate();
+      onGitHub("watch-later", "MERGED", "HEAD~"); // while the change is built, without its commit
+      thread.go();
+      await is("watch-later", "stuck");
     })(),
     (async () => {
       const half = { write: { "feature.txt": "half" }, commit: true };

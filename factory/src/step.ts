@@ -10,6 +10,7 @@ const WORDS: Partial<Record<State["phase"], string>> = {
 
 /** What a running feature is doing. */
 export function step(s: State): string {
+  if (s.ended) return "reading a message";
   const attempt = s.attempts ? `, attempt ${s.attempts + 1}` : "";
   // The phases of building and reviewing are used as usual while main is merged in.
   if (s.updating || s.phase === "update") {

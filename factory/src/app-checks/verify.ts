@@ -82,10 +82,10 @@ export async function verify(s: State, review: Finding[]) {
   await between(s);
   const sha = await headOf(s);
   const notChecked = cannotCheck(s, config.map);
-  if (notChecked) return update(s, { app: { sha, passed: true, notChecked } });
+  if (notChecked) return update(s, { app: { sha, passed: true, notChecked, before: s.app?.before } });
 
   rmSync(screenshotDir(s.name), { recursive: true, force: true });
-  update(s, { phase: "app", appFailure: undefined });
+  update(s, { phase: "app", appFailure: undefined, app: undefined });
   const app = await startApp(worktreeDir(s.name), join(featureDir(s.name), "app.log"), config.start);
   try {
     if ("failure" in app) {

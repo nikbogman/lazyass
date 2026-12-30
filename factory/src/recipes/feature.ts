@@ -5,7 +5,7 @@ import { produce } from "../agents/agents.ts";
 import { stateFile } from "../agents/files.ts";
 import { asked, blocks, checksPart, listFiles, offLimitsPart, visibleAsk } from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
-import { changedFiles } from "../branch.ts";
+import { changedFiles, hasChanges } from "../branch.ts";
 import { stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";
 import { type Plan, save, type State, update } from "../state.ts";
@@ -32,6 +32,15 @@ async function cleanupSoFar(s: State) {
   );
 }
 
+/** A quick that was finished, or had begun, when the user asked for a change that needs a plan. */
+async function workSoFar(s: State) {
+  if (s.plan || s.cause || s.removals || s.movedUp || !(await hasChanges(s))) return;
+  return blocks(
+    "## Work done before the last change of the spec\nIts commits are on the branch, and the checks may fail now. Plan only what is still missing or has to change.",
+    `### Files changed on the branch so far\n${await changedFiles(s)}`,
+  );
+}
+
 /** Afterwards there is a plan, or the spec has to be written again. */
 export async function plan(s: State) {
   await between(s);
@@ -44,6 +53,7 @@ export async function plan(s: State) {
       `## Work done before the change of direction\nThis started as a bug fix. Any commits so far are on the branch, and the checks may fail now.\n\n${s.cause.text}`,
     await cleanupSoFar(s),
     await movedUpSoFar(s),
+    await workSoFar(s),
     checksPart(s),
     offLimitsPart(s),
     visibleAsk(s, "between ## Depends on and ## Task 1"),

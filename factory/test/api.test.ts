@@ -127,7 +127,7 @@ test("a thread that asks, and is done after the answer", async () => {
   const done = await api.thread();
   expect(done).toMatchObject({
     status: "done",
-    actions: ["update", "cancel"],
+    actions: ["message", "update", "cancel"],
     messages: [{ text: "no, keep them", reply: "Will do: the new way" }],
   });
   expect(done.question).toBeUndefined();
@@ -267,7 +267,7 @@ test("a stuck thread says why, and nothing holds what the failed check said", as
   expect(stuck).toMatchObject({
     status: "stuck",
     reason: "Checks still fail after 3 attempts (task 1/2). The computer it runs on has the rest.",
-    actions: ["cancel"],
+    actions: ["message", "cancel"],
     tasks: [
       { title: "Write the feature", done: false },
       { title: "Add the second part", done: false },

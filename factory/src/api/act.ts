@@ -36,7 +36,7 @@ async function startThread(body: string): Promise<Changed> {
 const onThread: Record<string, (name: string, body: string) => Promise<Changed>> = {
   async messages(name, body) {
     const { id, text } = messageRequest(body);
-    steer({ name, words: tidy(text), id });
+    await steer({ name, words: tidy(text), id });
     return changed(name);
   },
   async pause(name, body) {

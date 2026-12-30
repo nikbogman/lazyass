@@ -46,6 +46,13 @@ export const timeOf = (ms: number) => {
 
 const isUpdating = (t: Thread) => t.step.startsWith("updating");
 
+/** A message woke up finished or stuck work, and is being read. */
+export const isReading = (t: Thread) => t.step.startsWith("reading");
+
+/** Its pull request can't be changed anymore. */
+export const isOver = (t: Thread) =>
+  (t.status === "done" || t.status === "stuck") && (t.pullRequest === "merged" || t.pullRequest === "closed");
+
 /** The task that is built now, from 1. */
 export function taskNow(t: Thread): number | undefined {
   if (isUpdating(t)) return;
@@ -57,7 +64,7 @@ function workText(t: Thread): string {
   if (isUpdating(t)) return "Updating from main";
   switch (t.agent) {
     case "dispatcher":
-      return "Getting started";
+      return isReading(t) ? "Reading your message" : "Getting started";
     case "planner":
       return "Planning the steps";
     case "explorer":
@@ -77,10 +84,16 @@ function workText(t: Thread): string {
 }
 
 export function stateOf(t: Thread): State {
-  if (t.status === "done" || t.status === "stuck") {
+  if (isOver(t)) {
+    if (t.isLeftOut)
+      return {
+        kind: "off",
+        group: "Finished",
+        text: `${t.pullRequest === "merged" ? "Merged" : "Closed"} without your change`,
+      };
     if (t.pullRequest === "merged")
       return { kind: "done", group: "Finished", text: t.mergedAt ? `Merged ${dateOf(t.mergedAt)}` : "Merged" };
-    if (t.pullRequest === "closed") return { kind: "off", group: "Finished", text: "Closed, not merged" };
+    return { kind: "off", group: "Finished", text: "Closed, not merged" };
   }
   switch (t.status) {
     case "waiting":

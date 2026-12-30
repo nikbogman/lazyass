@@ -3,12 +3,12 @@ import { runAgent } from "../agents/agents.ts";
 import { markdown, read } from "../agents/files.ts";
 import { builderPermissions } from "../agents/permissions.ts";
 import { blocks, checksPart, mapNote, offLimitsPart, quickCheckPart, specPart } from "../agents/prompt.ts";
-import { commitAll, discardNoise, hasChanges } from "../branch.ts";
+import { commitAll, discardNoise, hasNewWork } from "../branch.ts";
 import type { Level } from "../config.ts";
 import { worktreeDir } from "../paths.ts";
 import { exec, tail } from "../process.ts";
 import { block, stuck } from "../run/end.ts";
-import { between } from "../run/steer.ts";
+import { between, readMail } from "../run/steer.ts";
 import { log, type Recipe, save, type State, update } from "../state.ts";
 import { step } from "../step.ts";
 import { dropReport, moveUp, rejectedReport } from "./move-up.ts";
@@ -72,7 +72,7 @@ export async function runBuilder(s: State, o: Building & { retry?: string }): Pr
   if (!r.ok) await stuck(s, `The Builder failed: ${tail(r.text, 1000)}`);
   // Before the checks: a Builder that reports may leave them failing, or have changed nothing.
   if (o.mayMoveUp && (await moveUp(s))) return runBuilder(s, o);
-  if (o.mustChange && !(await hasChanges(s))) block(s, `The Builder changed nothing. It said: ${tail(r.text, 1000)}`);
+  if (o.mustChange && !(await hasNewWork(s))) block(s, `The Builder changed nothing. It said: ${tail(r.text, 1000)}`);
 }
 
 /**
@@ -85,7 +85,8 @@ export async function buildUntilGreen(
   o: Building & { attempts: number; beforeChecks?: () => Promise<string | undefined> },
 ) {
   while (s.attempts < o.attempts) {
-    if (!s.attempts) await between(s); // a task's retries belong to the task
+    // A task's retries belong to the task, so a pause waits for them. A message doesn't.
+    await (s.attempts ? readMail(s) : between(s));
     update(s, { phase: "build", green: false });
     const retry = s.lastFailure && `## The last attempt failed these checks\n${s.lastFailure}`;
     await runBuilder(s, { ...o, retry });

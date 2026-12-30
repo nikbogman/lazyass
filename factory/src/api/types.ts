@@ -37,7 +37,7 @@ export type Thread = {
   status: ThreadStatus;
   /** It finished all of its work. A stuck one is `done` too once its draft was merged, but nobody checked that work. */
   isComplete: boolean;
-  /** What it is doing, or was doing when it ended. */
+  /** What it is doing, or was doing when it ended. "reading a message": one that woke up finished or stuck work. */
   step: string;
   /** Who works now. */
   agent?: string;
@@ -64,9 +64,16 @@ export type Thread = {
   tasks: { title: string; done: boolean }[];
   /**
    * Oldest first. Without a reply it has not been handled yet. `question`: the one that was open until this message, if
-   * no earlier reply is that question.
+   * no earlier reply is that question. `result`: the finished work that this message was the first to be about since.
+   * `isLatest`: `tried` and `screenshots` are of that work, because nothing newer was tried.
    */
-  messages: { id: string; text: string; reply?: string; question?: string }[];
+  messages: {
+    id: string;
+    text: string;
+    reply?: string;
+    question?: string;
+    result?: { goal?: string; isLatest: boolean };
+  }[];
   /** Other unfinished threads that touch the same files. */
   overlaps: { thread: string; files: string[] }[];
   /** File names, for `/v1/threads/<name>/documents/<file>`: Markdown. */
@@ -78,6 +85,10 @@ export type Thread = {
   prUrl?: string;
   /** What GitHub said last about it. Missing until it was asked, which happens once the thread is done or stuck. */
   pullRequest?: "open" | "merged" | "closed";
+  /** It was merged or closed while a change to it was built, so it lacks that. `reason` says so. */
+  isLeftOut?: boolean;
+  /** The thread is stuck, but there is no draft of it, or nobody knows. One of the `notes` says why. */
+  isNoDraft?: boolean;
   /** When it was merged. */
   mergedAt?: number;
   /** Its working copy still takes up space on the computer. `POST /v1/clean` removes those of merged threads. */
