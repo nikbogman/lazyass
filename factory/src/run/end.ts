@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { discardNoise, hasChanges } from "../branch.ts";
 import { git } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
-import { type State, update } from "../state.ts";
+import { fresh, type State, undoable, update } from "../state.ts";
 import { mailLock, pauseFile } from "./mail.ts";
 
 /** The run ends here: paused, waiting or blocked. The state is saved. */
@@ -51,24 +51,15 @@ export async function undoUpdate(s: State, patch?: Parameters<typeof update>[1])
     if (patch) update(s, patch);
     return;
   }
-  const { before, base, baseSha, reviews, fixed, roundsFrom, app, test, addedTests, progress } = s.updating;
+  const { before, progress } = s.updating;
   const wt = worktreeDir(s.name);
   await git(wt, ["reset", "--quiet", "--hard", before]);
   await discardNoise(s);
   writeFileSync(join(wt, ".lazyass", "progress.md"), progress);
   update(s, {
-    base,
-    baseSha,
-    reviews,
-    fixed,
-    roundsFrom,
-    app,
-    test,
-    addedTests,
+    ...undoable(s.updating),
     green: true,
-    attempts: 0,
-    lastFailure: undefined,
-    rejected: undefined,
+    ...fresh,
     updating: undefined,
     ...patch,
   });

@@ -6,7 +6,7 @@ import { parseBigger, withRecipe } from "../agents/parse.ts";
 import { blocks } from "../agents/prompt.ts";
 import { changedFiles } from "../branch.ts";
 import { Redirect, stuck } from "../run/end.ts";
-import { type State, update } from "../state.ts";
+import { fresh, type State, update } from "../state.ts";
 
 const REPORT = "bigger.md";
 
@@ -41,9 +41,7 @@ export async function moveUp(s: State): Promise<boolean> {
     spec,
     movedUp: out.why,
     phase: "plan",
-    attempts: 0,
-    lastFailure: undefined,
-    rejected: undefined,
+    ...fresh,
     green: false,
   });
   throw new Redirect();

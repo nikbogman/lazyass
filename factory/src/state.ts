@@ -39,6 +39,8 @@ type AppCheck = { sha: string; passed: boolean } & (
   { notChecked: string } | { report: { tried: string; broken: string; untested: string } }
 );
 
+/** What an update from main changes of the state, and an undo restores. */
+type Undoable = Pick<Common, "base" | "baseSha" | "reviews" | "fixed" | "roundsFrom" | "app" | "test" | "addedTests">;
 /** An update from main that is going on. See run/update.ts. */
 type Updating = {
   /** The branch's commit before it. */
@@ -49,17 +51,9 @@ type Updating = {
   conflicted: string[];
   /** The review stage has begun. */
   reviewing: boolean;
-  /** `.lazyass/progress.md` and the rest, as an undo restores them. */
+  /** `.lazyass/progress.md`, as an undo restores it. */
   progress: string;
-  base: string;
-  baseSha: string;
-  reviews: Finding[][];
-  fixed: number;
-  roundsFrom?: number;
-  app?: AppCheck;
-  test?: FailingTest;
-  addedTests?: { sha: string; files: string[] };
-};
+} & Undoable;
 /** The last finished update. `movedApp`: the commit the app check was moved to. */
 type Updated = { main: string; base?: string; builder: boolean; movedApp?: string };
 
@@ -163,10 +157,17 @@ const isReport = shape<{ report: { tried: string; broken: string; untested: stri
 });
 const isAppBase = shape<{ sha: string; passed: boolean }>({ sha: isText, passed: isFlag });
 
-const isReviews = listOf(listOf(shape<Finding>({ id: isText, blocking: isFlag, title: isText, body: isText })));
 const isApp = maybe((v): v is AppCheck => isAppBase(v) && (isNotChecked(v) || isReport(v)));
-const isTest = maybe(shape<FailingTest>({ sha: isText, files: isTexts, output: isText }));
-const isAddedTests = maybe(shape({ sha: isText, files: isTexts }));
+const areUndoable = {
+  base: isText,
+  baseSha: isText,
+  reviews: listOf(listOf(shape<Finding>({ id: isText, blocking: isFlag, title: isText, body: isText }))),
+  fixed: isNumber,
+  roundsFrom: maybe(isNumber),
+  app: isApp,
+  test: maybe(shape<FailingTest>({ sha: isText, files: isTexts, output: isText })),
+  addedTests: maybe(shape({ sha: isText, files: isTexts })),
+};
 const isUpdating = shape<Updating>({
   before: isText,
   main: isText,
@@ -174,14 +175,7 @@ const isUpdating = shape<Updating>({
   conflicted: isTexts,
   reviewing: isFlag,
   progress: isText,
-  base: isText,
-  baseSha: isText,
-  reviews: isReviews,
-  fixed: isNumber,
-  roundsFrom: maybe(isNumber),
-  app: isApp,
-  test: isTest,
-  addedTests: isAddedTests,
+  ...areUndoable,
 });
 
 const isStatus: { [K in Status["status"]]: Check<Extract<Status, { status: K }>> } = {
@@ -211,8 +205,7 @@ const isCommon = shape<Common>({
   }),
   request: isText,
   context: isText,
-  base: isText,
-  baseSha: isText,
+  ...areUndoable,
   from: maybe(isText),
   phase: oneOf(PHASES),
   forced: maybe(isRecipe),
@@ -221,12 +214,9 @@ const isCommon = shape<Common>({
   movedUp: maybe(isText),
   spec: maybe(isText),
   plan: maybe(shape<Plan>({ text: isText, tasks: isTexts, visible: isVisible })),
-  reviews: isReviews,
-  app: isApp,
   appFailure: maybe(isText),
   cause: maybe(shape<Cause>({ text: isText, summary: isText, noTest: maybe(isText), visible: isVisible })),
   checkedBase: maybe(isFlag),
-  test: isTest,
   removals: maybe(
     shape<Removals & { sha: string }>({
       sha: isText,
@@ -236,9 +226,7 @@ const isCommon = shape<Common>({
       noTests: maybe(isText),
     }),
   ),
-  addedTests: isAddedTests,
   task: isNumber,
-  fixed: isNumber,
   rejected: maybe(isText),
   specProblem: maybe(isText),
   green: maybe(isFlag),
@@ -258,7 +246,6 @@ const isCommon = shape<Common>({
   messages: maybe(listOf(shape({ id: isText, words: isText, reply: isText }))),
   question: maybe(isText),
   replan: maybe(isFlag),
-  roundsFrom: maybe(isNumber),
 });
 
 const isState = (v: unknown): v is State => isCommon(v) && Object.values(isStatus).some((is) => is(v));
@@ -314,6 +301,20 @@ export function update(s: State, patch: Partial<Common> | (Status & Partial<Comm
   Object.assign(s, patch);
   save(s);
 }
+
+export const undoable = ({ base, baseSha, reviews, fixed, roundsFrom, app, test, addedTests }: Undoable): Undoable => ({
+  base,
+  baseSha,
+  reviews: [...reviews],
+  fixed,
+  roundsFrom,
+  app,
+  test,
+  addedTests,
+});
+
+/** A Builder's next job starts from here: no attempt was made. */
+export const fresh = { attempts: 0, lastFailure: undefined, rejected: undefined };
 
 /** The first version had only `quick` and saved no recipe. */
 export const recipeOf = (s: State): Recipe => s.recipe ?? "quick";

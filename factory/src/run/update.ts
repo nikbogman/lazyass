@@ -25,7 +25,7 @@ import { buildUntilGreen, runChecks } from "../recipes/build.ts";
 import { cleanupReviewing } from "../recipes/cleanup.ts";
 import { featureReviewing } from "../recipes/feature.ts";
 import { type Reviewing, reviewLoop } from "../recipes/review.ts";
-import { baseName, log, recipeOf, save, type State, update } from "../state.ts";
+import { baseName, fresh, log, recipeOf, save, type State, undoable, update } from "../state.ts";
 import { baseFor } from "./base.ts";
 import { Halt, Redirect, undoUpdate } from "./end.ts";
 import { pullRequest } from "./pull-request.ts";
@@ -122,7 +122,6 @@ async function merge(s: State, lookedUp: (name: string) => void) {
     if (!tests || conflicted.length || (await changesSince(s, tests.sha, tests.files))) return tests;
     return { ...tests, sha: commit };
   };
-  const { base, baseSha, reviews, fixed, roundsFrom, app, test, addedTests } = s;
   const updating: Updating = {
     before,
     main: main.baseSha,
@@ -130,26 +129,17 @@ async function merge(s: State, lookedUp: (name: string) => void) {
     conflicted,
     reviewing: false,
     progress: read(s, "progress.md"),
-    base,
-    baseSha,
-    reviews: [...reviews],
-    fixed,
-    roundsFrom,
-    app,
-    test,
-    addedTests,
+    ...undoable(s),
   };
   // Saved before the branch moves: continuing moves it, wherever the run was stopped.
   update(s, {
     updating,
     base: main.base,
     baseSha: main.baseSha,
-    test: await moved(test),
-    addedTests: await moved(addedTests),
+    test: await moved(s.test),
+    addedTests: await moved(s.addedTests),
     green: false,
-    attempts: 0,
-    lastFailure: undefined,
-    rejected: undefined,
+    ...fresh,
   });
 }
 
@@ -179,9 +169,7 @@ async function moveBranch(s: State, u: Updating) {
       roundsFrom: u.roundsFrom,
       app: u.app,
       green: resolved,
-      attempts: 0,
-      lastFailure: undefined,
-      rejected: undefined,
+      ...fresh,
     });
     await git(wt, ["reset", "--quiet", "--hard", u.merge]);
   }
