@@ -1,13 +1,13 @@
 // Where a project has its config and its feature map: in `.lazyass/`, or where older versions had them.
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 
 import { builderPermissions } from "../src/agents/permissions.ts";
 import { CONFIG_FILES, loadConfig } from "../src/config.ts";
 import type { State } from "../src/state.ts";
 import { PLAN } from "./fake.ts";
-import { cleanup, CONFIG, sh, toml, world, write } from "./helpers.ts";
+import { cleanup, commitToMain, CONFIG, sh, toml, world, write } from "./helpers.ts";
 
 setDefaultTimeout(120_000);
 afterAll(cleanup);
@@ -117,24 +117,78 @@ test("a thread of an older version goes on, also when main has moved the config 
   expect(builders[2].prompt).toContain("`.lazyass/map/` describes the app's screens");
 });
 
-test("a start is refused when git would leave the map out, or the project uses lazyass's own file", async () => {
+const RULES = ".env\nlocal/\n.lazyass/\n";
+/** Nothing is left of it: no worktree, branch, state or listing. */
+async function refused(w: World) {
+  const r = await w.cli(["start", "--name", "feat", "add it"]);
+  expect(r.code).toBe(1);
+  expect(existsSync(w.worktree())).toBe(false);
+  expect(sh(w.project, "git", "worktree", "list").split("\n")).toHaveLength(1);
+  expect(sh(w.project, "git", "branch", "--list", "lazyass/*")).toBe("");
+  expect(existsSync(join(w.home, "features", "feat", "feature-state"))).toBe(false);
+  expect((await w.cli(["status"])).out).toBe("No features yet.");
+  return r.err;
+}
+
+test("a start is refused when git would leave the first file of the map out", async () => {
+  const w = world({ config: { ...CONFIG, verify: { start: START } }, files: { ".gitignore": RULES } });
+  // The config was committed before the rule.
+  expect(await refused(w)).toBe(
+    '[feat] not started: git ignores .lazyass/map, so new files of the feature map would get lost. Take the rule ".lazyass/" out of .gitignore.',
+  );
+
+  // The rule may also be one that is not in git.
+  commitToMain(w.project, { ".gitignore": ".env\nlocal/\n" });
+  write(w.project, { ".git/info/exclude": ".lazyass\n" });
+  expect(await refused(w)).toMatch(/Take the rule "\.lazyass" out of \S*[\\/]info[\\/]exclude\.$/);
+  rmSync(join(w.project, ".git", "info", "exclude"));
+  expect(await w.feature()).toStartWith("[feat] done");
+});
+
+test("the rules of the commit that a feature starts from count, not those of the user's checkout", async () => {
   const w = world({
     config: { ...CONFIG, verify: { start: START } },
     files: { ".lazyass/map/README.md": "One screen.\n" },
   });
-  write(w.project, { ".gitignore": ".env\nlocal/\n.lazyass/\n" });
-  const lost = await w.cli(["start", "--name", "feat", "add it"]);
-  expect(lost.code).toBe(1);
-  expect(lost.err).toContain("[feat] not started: git ignores .lazyass/map, so new files of the feature map would get");
-  expect(existsSync(w.worktree())).toBe(false);
-  write(w.project, { ".gitignore": ".env\nlocal/\n", ".lazyass/.gitignore": "*\n" });
-  sh(w.project, "git", "add", "-f", ".lazyass/.gitignore");
-  expect((await w.cli(["start", "--name", "feat", "add it"])).err).toContain("Remove it from the project.");
+  const back = () => sh(w.project, "git", "reset", "-q", "--hard", "HEAD~");
+  commitToMain(w.project, { ".gitignore": RULES });
+  back();
+  expect(await refused(w)).toContain("out of .gitignore.");
+  sh(w.project, "git", "merge", "-q", "origin/main");
+  commitToMain(w.project, { ".gitignore": ".env\nlocal/\n", ".lazyass/.gitignore": "*\n" });
+  back();
+  expect(await refused(w)).toContain("lazyass needs .lazyass/.gitignore for itself. Remove it from the project.");
+});
 
-  // Ignoring the folder is fine without a map in git.
-  const plain = world();
-  write(plain.project, { ".gitignore": ".env\nlocal/\n.lazyass/\n" });
-  expect(await plain.feature()).toStartWith("[feat] done");
+test("ignoring .lazyass is fine when the map is elsewhere, or there is none", async () => {
+  const w = world({ files: { ".gitignore": RULES } });
+  expect(await w.feature()).toStartWith("[feat] done");
+});
+
+test("a project whose .lazyass is lazyass's own folder keeps lazyass.toml", async () => {
+  const w = world();
+  const old = toml({ ...CONFIG, preview: "bun old" });
+  sh(w.project, "git", "rm", "-q", ".lazyass/config.toml");
+  commitToMain(w.project, { "lazyass.toml": old, ".gitignore": RULES });
+  rmSync(join(w.project, ".lazyass"), { recursive: true, force: true });
+  renameSync(w.home, join(w.project, ".lazyass"));
+  symlinkSync(join(w.project, ".lazyass"), w.home, "junction"); // LAZYASS_HOME leads there through a link
+  write(w.home, { "config.toml": "features = 5\n" });
+  expect(await w.feature()).toStartWith("[feat] done");
+  expect(w.state().config.preview).toBe("bun old");
+  const fails = async (config: string, ...args: string[]) => {
+    write(w.project, { "lazyass.toml": config });
+    const r = await w.cli(args);
+    expect(r.code).toBe(1);
+    return r.err;
+  };
+  const verify = (table: object) => toml({ ...CONFIG, verify: { start: START, ...table } });
+  expect(await fails(toml(CONFIG), "map")).toContain('lazyass.toml has no "verify"');
+  expect(await fails(verify({}), "map")).toContain('lazyass.toml: "verify.map" must be');
+  expect(await fails(verify({ map: ".lazyass/map" }), "map")).toContain('"verify.map" must be outside .lazyass');
+  expect(await fails(verify({ map: "docs/features" }), "map")).toContain("There is no docs/features/README.md");
+  rmSync(join(w.project, "lazyass.toml"));
+  expect((await w.cli(["start", "add it"])).err).toContain(`No lazyass.toml in `);
 });
 
 test("agents can't open the config by its name in another case", () => {

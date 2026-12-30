@@ -5,7 +5,7 @@ description: Makes or checks a project's feature map, which lazyass uses to try 
 
 A feature map is a folder in the project that says what each screen does and how to see that it works. lazyass's Verifier knows nothing else about the app. A start script brings the app up with made-up data.
 
-The map is in `.lazyass/map`, or where `map` under `[verify]` in the config says.
+The map is in `.lazyass/map`, or where `map` under `[verify]` in the config says. In a project whose `.lazyass/` is lazyass's own folder, such as one in the home folder, it can't be there: use `docs/features`, and write `map = "docs/features"` in step 4.
 
 If there is no map yet, do "Make it". Otherwise do "Check it".
 

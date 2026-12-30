@@ -5,7 +5,13 @@ description: Connects a project to lazyass by writing and trying its .lazyass/co
 
 lazyass builds each request in a fresh git worktree. `.lazyass/config.toml`, in the project, says how to prepare and test that copy, and what to leave alone.
 
-If the file exists, change only what was asked or is wrong, then do steps 3 and 4. If there is an old `lazyass.json`, move its settings over and delete it. An old `lazyass.toml` in the root still works. To move it: `git mv` it to `.lazyass/config.toml`; a feature map can move too, to `.lazyass/map`, and then `map` under `[verify]` goes away.
+If the file exists, change only what was asked or is wrong, then do steps 3 and 4. If there is an old `lazyass.json`, move its settings over and delete it. An old `lazyass.toml` in the root still works. To move it, if the user wants that:
+
+1. `mkdir -p .lazyass`
+2. `git mv lazyass.toml .lazyass/config.toml`. If git says it is not under version control, use `mv`, and name the new file instead of the old one in `.git/info/exclude`.
+3. A feature map can move too: `git mv docs/features .lazyass/map`, or `mv` if it isn't in git. Then take `map` under `[verify]` out.
+
+**A project in the home folder**, or any whose `.lazyass/` is lazyass's own folder (`~/.lazyass`, or `LAZYASS_HOME`), keeps its config in `lazyass.toml` in the root: `.lazyass/config.toml` there has the settings of lazyass itself. Read `lazyass.toml` for `.lazyass/config.toml` below, and never move it.
 
 ## 1. Learn the project
 
@@ -15,7 +21,7 @@ Then ask the user, in one go, only what is left open. Usually that is what is of
 
 ## 2. Write `.lazyass/config.toml`
 
-If `git check-ignore .lazyass/config.toml` names it, take that rule out of `.gitignore`: the folder is committed.
+If `git check-ignore .lazyass/config.toml` names it, take that rule out: the folder is committed. `git check-ignore -v` says which file has it.
 
 Only `check` is required. Leave out what the project doesn't need. Above each setting, a short comment says why it is so in this project.
 

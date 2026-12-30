@@ -1,6 +1,6 @@
 // Starting a feature.
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 
 import { ignoreState } from "../agents/files.ts";
 import { branchOf } from "../branch.ts";
@@ -60,20 +60,29 @@ function recentLogin(...[gh, o]: Parameters<typeof githubLogin>): Promise<Github
   return asked.login;
 }
 
-/** What the project has in git that gets in the way of the feature state, or that keeps the map out of the work. */
-async function stateProblem(project: string): Promise<ActionError | undefined> {
-  const has = async (path: string) => (await git(project, ["ls-files", "--", path])) !== "";
-  if (await has(".lazyass/.gitignore"))
-    return new ActionError(
-      "project_problem",
-      "lazyass needs .lazyass/.gitignore for itself. Remove it from the project.",
-    );
-  const isLost = async () => (await gitTry(project, ["check-ignore", "-q", `${MAP}/new.md`])).code === 0;
-  if ((await has(`${MAP}/README.md`)) && (await isLost()))
-    return new ActionError(
-      "project_problem",
-      `git ignores ${MAP}, so new files of the feature map would get lost. Take the rule for it out of .gitignore.`,
-    );
+/**
+ * Makes the folder of the feature state in a new worktree. Refuses if the project's own ignore rules would let that be
+ * pushed, or would leave a new file of the map behind without a word. Those of the commit it starts from count.
+ */
+async function makeStateFolder(name: string, { verify }: Config) {
+  const wt = worktreeDir(name);
+  const problem = (text: string, full = text) => {
+    const not = `[${name}] not started: `;
+    return new ActionError("project_problem", not + text, { full: not + full });
+  };
+  if (await git(wt, ["ls-files", "--", ".lazyass/.gitignore"]))
+    throw problem("lazyass needs .lazyass/.gitignore for itself. Remove it from the project.");
+  ignoreState(name);
+  if (verify?.map !== MAP) return;
+  const path = `${MAP}/new.md`;
+  if ((await gitTry(wt, ["check-ignore", "-q", path])).code === 1) return;
+  // "<file>:<line>:<rule>", a tab, and the path.
+  const found = (await gitTry(wt, ["check-ignore", "-v", path])).out;
+  const [, file = "", rule = ""] = /^(.+?):\d+:(.*)\t/.exec(found) ?? [];
+  const why = (where: string) =>
+    `git ignores ${MAP}, so new files of the feature map would get lost. Take the rule "${rule}" out of ${where}.`;
+  const isOwn = /[\\/]info[\\/]exclude$/.test(file);
+  throw problem(why(isOwn ? ".git/info/exclude" : isAbsolute(file) ? "your own git ignore file" : file), why(file));
 }
 
 /** Why the finished work could not become a pull request. `isLook`: only to show it, so a recent login counts too. */
@@ -96,7 +105,7 @@ export async function cannotPublish(project: string, isLook = false): Promise<Ac
     host: known || undefined,
     timeoutMs: 60_000,
   });
-  if (login.isIn) return stateProblem(project);
+  if (login.isIn) return;
   const said = login.reason ?? login.said;
   const todo = "Check your connection, or log in with: gh auth login";
   return problem(
@@ -116,6 +125,7 @@ async function undo(name: string) {
   const [baseSha = "", project = ""] = readFileSync(unfinished(name), "utf8").split("\n");
   const there = existsSync(project); // else only the folder is left to remove
   await removeWorktree({ name, project: there ? project : featureDir(name) });
+  rmSync(join(featureDir(name), "feature-state"), { recursive: true, force: true });
   // Only while it has no commits: then nobody has used it.
   if (there) await gitTry(project, ["update-ref", "-d", `refs/heads/${branchOf(name)}`, baseSha]);
   rmSync(unfinished(name));
@@ -224,7 +234,7 @@ async function startAs(name: string, o: Checked): Promise<Started> {
       refuse("failed", `[${name}] not started: git could not make its worktree. A git hook or a full disk can be why.`),
     );
     const context = o.context?.trim() ?? "";
-    ignoreState(name);
+    await makeStateFolder(name, config);
     writeFileSync(
       join(wt, ".lazyass", "request.md"),
       `# Request\n\n${request}\n` + (context ? `\n# Context from the chat (not the user's words)\n\n${context}\n` : ""),

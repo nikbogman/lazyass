@@ -14,7 +14,7 @@ hosts = ["image.tmdb.org"]
 
 If the Planner or Explorer says the change can be seen, a clean review is followed by a Verifier that tries it in a headless Edge, Chrome or Chromium (`LAZYASS_BROWSER` picks one). What it finds broken goes back to a Builder. The pull request says what was checked, or why not. Screenshots stay in `~/.lazyass/features/<name>/screenshots`.
 
-`map` is optional, and `.lazyass/map` without it. It is a folder with `README.md` (how to sign in, the test account, the screens) and one Markdown file per feature. `hosts` are other sites the app may load from.
+`map` is optional, and `.lazyass/map` without it (not for a project in the home folder, where that is lazyass's own folder). It is a folder with `README.md` (how to sign in, the test account, the screens) and one Markdown file per feature. `hosts` are other sites the app may load from.
 
 The contract of `start`:
 

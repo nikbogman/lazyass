@@ -58,7 +58,7 @@ preview = "bun dev"
 deploy = "bun run deploy"
 ```
 
-Only `check` is required. A `lazyass.toml` in the project's root, the older place, still works if there is no `.lazyass/config.toml`.
+Only `check` is required. A `lazyass.toml` in the project's root, the older place, still works if there is no `.lazyass/config.toml`. A project in your home folder always uses `lazyass.toml`, because `~/.lazyass` is lazyass's own.
 
 - **check**: tests the code
 - **quickCheck**: optional, one fast command such as `"bunx eslint"` that the Builder may run on just the files it works on, adding their paths at the end. lazyass still runs every `check` after each task. Write it above any table such as `[verify]`

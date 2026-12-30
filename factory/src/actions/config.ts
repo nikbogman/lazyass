@@ -8,7 +8,7 @@ const KEY = "setup|copy|check|quickCheck|preview|deploy|offLimits|level|verify(?
 const FILE = "((?:\\.lazyass/config|lazyass)\\.toml)";
 const KNOWN: [RegExp, string][] = [
   [
-    /^No \.lazyass\/config\.toml in /,
+    new RegExp(`^No ${FILE} in `),
     'The project has no lazyass config. Ask Claude to "connect this project to lazyass".',
   ],
   [new RegExp(`^${FILE}: not valid TOML`), "$1 is not valid TOML. Correct it in the project."],
