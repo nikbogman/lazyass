@@ -3,7 +3,7 @@ import { runAgent } from "../agents/agents.ts";
 import { markdown, read } from "../agents/files.ts";
 import { builderPermissions } from "../agents/permissions.ts";
 import { blocks, checksPart, mapNote, offLimitsPart, quickCheckPart, specPart } from "../agents/prompt.ts";
-import { commitAll, discardNoise, hasChanges } from "../branch.ts";
+import { commitAll, discardNoise, hasNewWork } from "../branch.ts";
 import type { Level } from "../config.ts";
 import { worktreeDir } from "../paths.ts";
 import { exec, tail } from "../process.ts";
@@ -72,7 +72,7 @@ export async function runBuilder(s: State, o: Building & { retry?: string }): Pr
   if (!r.ok) await stuck(s, `The Builder failed: ${tail(r.text, 1000)}`);
   // Before the checks: a Builder that reports may leave them failing, or have changed nothing.
   if (o.mayMoveUp && (await moveUp(s))) return runBuilder(s, o);
-  if (o.mustChange && !(await hasChanges(s))) block(s, `The Builder changed nothing. It said: ${tail(r.text, 1000)}`);
+  if (o.mustChange && !(await hasNewWork(s))) block(s, `The Builder changed nothing. It said: ${tail(r.text, 1000)}`);
 }
 
 /**

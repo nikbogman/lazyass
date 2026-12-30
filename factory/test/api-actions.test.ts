@@ -91,7 +91,8 @@ const uuid = () => crypto.randomUUID();
 const gated = { gate: "g", write: { "feature.txt": "done" }, commit: true };
 
 test("over HTTP only: start, answer, pause, resume, pull request, cancel", async () => {
-  const w = world({ scenario: { dispatch: ["question"], build: [gated] } });
+  const change = { write: { "more.txt": "x" }, commit: true };
+  const w = world({ scenario: { dispatch: ["question"], build: [gated, change] } });
   const api = await serve(w);
   const project = await api.project();
   const started = await api.post("/v1/threads", {

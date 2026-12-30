@@ -3,6 +3,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { lockFile } from "../src/lock.ts";
 import { killTree } from "../src/process.ts";
 import { PLAN } from "./fake.ts";
 import { cleanup, CONFIG, sh, until, world, write } from "./helpers.ts";
@@ -71,7 +72,7 @@ function built(w: World) {
 
 describe.concurrent("a change to finished work", () => {
   test("goes into the same pull request, which is ready again", async () => {
-    const w = await finished();
+    const w = await finished({ build: [done, stars, commit({ "more.txt": "x" })] });
     expect(await steer(w)).toBe("[feat] message saved; continuing.");
     expect(await wait(w)).toStartWith(`[feat] done: ${URL}`);
     built(w);
@@ -153,17 +154,108 @@ describe.concurrent("a change to finished work", () => {
     await steer(w);
     expect(await wait(w)).toStartWith("[feat] stuck: The Builder touched forbidden files");
     expect(remote(w)).toBe(old);
-    expect(did(w)).toEqual(["create", "draft"]);
+    expect(did(w)).toEqual(["create", "draft", "edit"]);
+    // The reason in words of lazyass, above the text of what is there.
+    const { body } = asked(w, "edit")[0];
+    const text = asked(w, "create")[0].body;
+    expect(body).toBe(
+      `## Stuck\nThe last change is not in here. The Builder touched forbidden files. Nothing was pushed.\n\n${text}`,
+    );
+    expect(body).not.toContain("secrets");
     expect((await w.cli(["steer", "feat", "go on"])).err).toContain("forbidden files on its branch: secrets/key.txt");
+  });
+
+  test("that builds nothing is stuck, also when it is tried again; one that builds something is done", async () => {
+    const w = await finished({ build: [done, { steps: [] }, { steps: [] }, stars] });
+    const old = remote(w);
+    for (const words of ["add stars", "try again"]) {
+      await steer(w, words);
+      expect(await wait(w)).toStartWith("[feat] stuck: The Builder changed nothing.");
+      expect(remote(w)).toBe(old);
+    }
+    const { body } = asked(w, "edit")[1];
+    expect(body).toStartWith(
+      "## Stuck\nThe last change is not in here. The Builder changed nothing.\n\n## Goal\nAdd the feature",
+    );
+    await steer(w, "with stars.txt");
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(asked(w, "edit")[2].body).not.toContain("## Stuck");
+    expect(remote(w)).not.toBe(old);
+  });
+
+  test("a plan whose new task builds nothing is stuck too", async () => {
+    const plan3 = `${PLAN}\n## Task 3: Show stars\nWrite stars.txt.\n`;
+    const build = [done, commit({ "part.txt": "x" }), { steps: [] }];
+    const w = await finished({ dispatch: ["feature"], plan: [PLAN, plan3], build });
+    await steer(w);
+    expect(await wait(w)).toStartWith("[feat] stuck: The Builders changed nothing.");
+  });
+
+  test("stuck work may be done without a new commit", async () => {
+    const check = `if (!require("node:fs").existsSync(process.env.SCENARIO + "/works")) process.exit(1);`;
+    const w = world({
+      files: { "check.ts": check },
+      scenario: { build: [done, { steps: [] }, { steps: [] }, { steps: [] }] },
+    });
+    expect(await w.feature()).toStartWith("[feat] stuck: Checks still fail");
+    write(w.scenario, { works: "" });
+    await steer(w, "try again");
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(did(w)).toEqual(["create", "edit", "ready"]);
+  });
+});
+
+describe.concurrent("where GitHub has no drafts", () => {
+  const READY = "Its pull request could not be made a draft and is still marked ready.";
+
+  test("a change that gets stuck is published, the thread says that it is still ready, and goes on", async () => {
+    const w = await finished({ build: [done, bad, bad, bad, stars, commit({ "feature.txt": "done" })] });
+    write(w.scenario, { "gh-no-drafts": "" });
+    await steer(w);
+    expect(await wait(w)).toStartWith("[feat] stuck: Checks still fail after 3 attempts.");
+    expect(state(w).reason).toEndWith(`\n${READY}`);
+    expect(await out(w, "status", "feat")).toContain(READY);
+    expect(asked(w, "edit")[0].body).toStartWith("## Stuck\nChecks still fail after 3 attempts.");
+    expect(remote(w)).toBe(local(w));
+    await steer(w, "try again");
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(state(w).blocked).toBeUndefined();
+    expect(asked(w, "create")).toHaveLength(1);
+  });
+
+  test("the same with nothing pushed", async () => {
+    const w = await finished({ build: [done, { steps: [] }, stars] });
+    write(w.scenario, { "gh-no-drafts": "" });
+    await steer(w);
+    expect(await wait(w)).toStartWith("[feat] stuck: The Builder changed nothing.");
+    expect(state(w).reason).toEndWith(`\n${READY}`);
+    expect(asked(w, "edit")[0].body).toStartWith("## Stuck\n");
+    await steer(w, "try again");
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(remote(w)).toBe(local(w));
+  });
+
+  test("a first run that gets stuck opens none, and one for the finished work later", async () => {
+    const w = world({ scenario: { build: [bad, bad, bad, done] } });
+    write(w.scenario, { "gh-no-drafts": "" });
+    expect(await w.feature()).toStartWith("[feat] stuck: Checks still fail after 3 attempts.");
+    expect(state(w).reason).toEndWith(
+      "\nGitHub allows no draft pull requests here, so none was opened. The work is on its branch.",
+    );
+    expect(state(w).prUrl).toBeUndefined();
+    await steer(w, "try again");
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(asked(w, "create").map((c) => c.args.includes("--draft"))).toEqual([true, false]);
   });
 });
 
 describe.concurrent("a message that changes nothing", () => {
   /** All but the message and what every run writes about itself. */
-  const kept = (w: World) => {
+  const ownState = (w: World) => {
     const { messages: _, pid: __, spawnedAt: ___, ...rest } = state(w);
-    return { state: rest, remote: remote(w), local: local(w), did: did(w) };
+    return rest;
   };
+  const kept = (w: World) => ({ state: ownState(w), remote: remote(w), local: local(w), did: did(w) });
 
   test.each(["done", "stuck"])("a question: a %s feature is as before", async (status) => {
     const build = status === "done" ? [done] : [bad, bad, bad];
@@ -197,14 +289,41 @@ describe.concurrent("a message that changes nothing", () => {
     await steer(w);
     expect(await wait(w)).toStartWith("[feat] waiting for an answer: Gold ones?");
     expect(did(w)).toEqual(["create"]);
-    // It may be merged before the answer.
-    onGitHub(w, "MERGED");
-    expect((await w.cli(["steer", "feat", "yes"])).err).toBe("[feat] its pull request is merged.");
-    onGitHub(w, "OPEN");
     await steer(w, "yes");
     expect(await wait(w)).toStartWith("[feat] done");
     expect(state(w).messages.map((m: any) => m.goal)).toEqual(["Add the feature", undefined]);
     expect(did(w)).toEqual(["create", "edit", "ready"]);
+  });
+
+  test("a question back that the user drops, or can't be read: only the first ends it", async () => {
+    const question = "question: Gold ones? Recommended: yes";
+    const w = await finished({ reply: [question, null, null, "answer: Then it stays as it is."] });
+    const before = kept(w);
+    await steer(w);
+    await wait(w);
+    await steer(w, "hm");
+    expect(await wait(w)).toStartWith("[feat] waiting for an answer: Gold ones?");
+    await steer(w, "never mind");
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(kept(w)).toEqual(before);
+    expect(state(w).messages.map((m: any) => m.goal)).toEqual([undefined, undefined, undefined]);
+    expect(w.calls().at(-1).prompt).toContain("drops this question");
+  });
+
+  test.each(["steer", "clean"])("merged while a question back is open: %s ends it", async (command) => {
+    const w = await finished({ reply: ["question: Gold ones? Recommended: yes"] });
+    const before = ownState(w);
+    await steer(w);
+    expect(await wait(w)).toStartWith("[feat] waiting for an answer");
+    onGitHub(w, "MERGED");
+    if (command === "steer") {
+      expect((await w.cli(["steer", "feat", "yes"])).err).toBe("[feat] its pull request is merged.");
+      expect(ownState(w)).toEqual(before);
+      expect(readdirSync(join(w.home, "features", "feat", "messages"))).toHaveLength(1);
+    }
+    expect(await out(w, "clean")).toContain("[feat]");
+    expect(existsSync(w.worktree())).toBe(false);
+    expect(ownState(w)).toEqual(before);
   });
 });
 
@@ -276,6 +395,16 @@ describe.concurrent("a pull request that is over", () => {
     if (how === "MERGED")
       expect(await out(w, "clean")).toContain("has commits that are not in the merged pull request");
     expect(local(w)).not.toBe(old);
+  });
+
+  test("while a change is built that then gets stuck: that it lacks the change is what counts", async () => {
+    const w = await finished({ build: [done, { gate: "g", steps: [] }] });
+    await steer(w);
+    await w.atGate("g");
+    onGitHub(w, "MERGED");
+    w.go("g");
+    expect(await wait(w)).toStartWith("[feat] stuck: Its pull request was merged without the last change.");
+    expect(did(w)).toEqual(["create"]);
   });
 
   test("in the moment of the push: there is no second one either", async () => {
@@ -451,6 +580,31 @@ describe.concurrent("a message that comes at a bad moment", () => {
     expect(await wait(w)).toStartWith("[feat] done");
     expect(agents(w)).toEqual(["dispatcher", "builder", "reply", "builder"]);
     expect(w.calls()[3].prompt).toContain("The new way");
+  });
+
+  test("while something else has the feature: refused unsaved, and handled once when it is sent again", async () => {
+    const w = await finished();
+    const held = lockFile(join(w.home, "features", "feat", "lock.db"), 1000)!;
+    try {
+      expect(await refused(w)).toBe("[feat] is busy. Try again in a moment.");
+    } finally {
+      held.close();
+    }
+    await steer(w);
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(state(w).messages).toHaveLength(1);
+    built(w);
+  });
+
+  test("while git fetches elsewhere: looking at GitHub writes nothing that is shared", async () => {
+    const w = await finished();
+    // Any fetch in the worktree fails now, as one can when several write this file at once.
+    const dir = sh(w.worktree(), "git", "rev-parse", "--absolute-git-dir");
+    rmSync(join(dir, "FETCH_HEAD"), { force: true });
+    mkdirSync(join(dir, "FETCH_HEAD"));
+    expect(await steer(w)).toBe("[feat] message saved; continuing.");
+    await wait(w);
+    built(w);
   });
 
   test("a wrong config.toml refuses it unsaved", async () => {

@@ -39,7 +39,7 @@ The Dispatcher picks one:
 - **cleanup**: an Explorer lists what to remove, a Builder adds missing tests and then removes it, and a Reviewer checks that behaviour didn't change. For what is unused.
 - **feature**: a Planner splits the work into tasks, a fresh Builder does each, then a Reviewer and a Builder go back and forth until nothing blocking is left.
 
-Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft. Until it is merged or closed you can ask for changes, and they go into the same one.
+Each way the result is a pull request. If lazyass gets stuck after writing code, it is a draft, if GitHub allows drafts for the project. Until it is merged or closed you can ask for changes, and they go into the same one.
 
 If `main` has moved in a way that matters by then, lazyass merges it into the branch first and runs `setup` and the checks again. The pull request says that it was updated, and whether a Builder had to change something for it.
 

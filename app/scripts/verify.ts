@@ -215,8 +215,8 @@ async function main() {
     writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as State), ...change }));
   }
   /** What the stub says about its pull request. */
-  function onGitHub(name: string, state: "OPEN" | "MERGED" | "CLOSED") {
-    const head = sh(join(w.home, "worktrees", name), "git", "rev-parse", "HEAD");
+  function onGitHub(name: string, state: "OPEN" | "MERGED" | "CLOSED", commit = "HEAD") {
+    const head = sh(join(w.home, "worktrees", name), "git", "rev-parse", commit);
     const answer = {
       state,
       headRefOid: head,
@@ -270,8 +270,7 @@ async function main() {
       onGitHub("film-posters", "CLOSED");
     })(),
     (async () => {
-      const build = [task("feature.txt"), task("feature.txt", "g")];
-      build[1]!.write = { "feature.txt": "more" };
+      const build = [task("feature.txt"), task("count.txt", "g")];
       const thread = await start("watch-later", "I want a list of films to watch later.", {
         build,
         goal: "Films can go on a list for later",
@@ -279,7 +278,7 @@ async function main() {
       await is("watch-later", "done");
       await thread.run("steer", "watch-later", "Show how many there are, too.");
       await thread.atGate();
-      onGitHub("watch-later", "MERGED"); // while the change is built
+      onGitHub("watch-later", "MERGED", "HEAD~"); // while the change is built, without its commit
       thread.go();
       await is("watch-later", "stuck");
     })(),

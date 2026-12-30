@@ -16,7 +16,9 @@ if (args[0] === "auth") {
   process.exit(args.includes("--json") ? 0 : 1);
 }
 const at = args.indexOf("--body-file");
-const published = existsSync(join(dir, "gh.jsonl")) && readFileSync(join(dir, "gh.jsonl"), "utf8").includes('"create"');
+const noDrafts = existsSync(join(dir, "gh-no-drafts")); // as GitHub has none for some projects
+const earlier = existsSync(join(dir, "gh.jsonl")) ? readFileSync(join(dir, "gh.jsonl"), "utf8").trim().split("\n") : [];
+const published = earlier.some((l) => l.includes('"create"') && !(noDrafts && l.includes('"--draft"')));
 appendFileSync(
   join(dir, "gh.jsonl"),
   JSON.stringify({ args, body: at < 0 ? undefined : readFileSync(args[at + 1]!, "utf8") }) + "\n",
@@ -29,8 +31,14 @@ if (args.includes("mergedAt") && existsSync(join(dir, "gh-time-fails"))) {
   console.error("gh: server error");
   process.exit(1);
 }
+if (noDrafts && (args.includes("--draft") || args.includes("--undo"))) {
+  console.error("GraphQL: Draft pull requests are not supported in this repository. (createPullRequest)");
+  process.exit(1);
+}
 // Asking about a pull request, not making one.
-const query = ["state,headRefOid", "baseRefName,mergeCommit", "mergedAt"].some((fields) => args.includes(fields));
+const query = ["state,headRefOid", "state,body", "baseRefName,mergeCommit", "mergedAt"].some((fields) =>
+  args.includes(fields),
+);
 // No pull request can be made, and the branch has none. Asking about another one still works.
 const making = (args[1] === "create" || args[1] === "view") && !query;
 if (making && existsSync(join(dir, "gh-create-fails"))) {
@@ -39,6 +47,10 @@ if (making && existsSync(join(dir, "gh-create-fails"))) {
 }
 if (args[1] === "edit" && existsSync(join(dir, "gh-edit-fails"))) {
   console.error("gh: can't change the base");
+  process.exit(1);
+}
+if (noDrafts && args[1] === "view" && !query && !published) {
+  console.error("no pull requests found for branch");
   process.exit(1);
 }
 // The test holds the handover open here: at the call that "gh-gate" names, or where the pull request is made.
@@ -63,6 +75,13 @@ const pr = existsSync(own) ? own : join(dir, "pr.json");
 // "gh-number": the number of this feature's pull request.
 const number = join(dir, "gh-number");
 const url = `https://github.example/pr/${existsSync(number) ? readFileSync(number, "utf8").trim() : 1}`;
+if (args.includes("state,body")) {
+  const calls = readFileSync(join(dir, "gh.jsonl"), "utf8").trim().split("\n");
+  const { body } = calls.map((l) => JSON.parse(l)).findLast((c) => c.body !== undefined);
+  const { state } = existsSync(pr) ? JSON.parse(readFileSync(pr, "utf8")) : { state: "OPEN" };
+  console.log(JSON.stringify({ state, body }));
+  process.exit(0);
+}
 // One that was made here is open, unless the test says more.
 if (query && published && !existsSync(pr)) console.log(JSON.stringify({ state: "OPEN", headRefOid: "0".repeat(40) }));
 else if (query) console.log(readFileSync(pr, "utf8"));

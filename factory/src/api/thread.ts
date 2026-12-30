@@ -10,10 +10,20 @@ import { sectionsOf } from "../agents/parse.ts";
 import { listFindings } from "../agents/prompt.ts";
 import { hasCode } from "../errors.ts";
 import { featureDir, screenshotDir, worktreeDir } from "../paths.ts";
-import { askedApart, askedInReplyTo, hasEnded, lastReview, LEFT_OUT, load, type State } from "../state.ts";
+import { knownReason, reasonOf } from "../reason.ts";
+import {
+  askedApart,
+  askedInReplyTo,
+  hasEnded,
+  lastReview,
+  LEFT_OUT,
+  load,
+  type State,
+  STILL_READY,
+  withoutDraft,
+} from "../state.ts";
 import { step } from "../step.ts";
 import { pullRequestOf } from "./pull-requests.ts";
-import { knownReason, reasonOf } from "./reason.ts";
 import type { Question, Thread } from "./types.ts";
 
 /** The agent of each phase that has one. */
@@ -47,7 +57,9 @@ function stuckness(s: State, lastStep: string | undefined): { reason?: string; n
   // The other documents say what to build, and the findings of a review say nothing about any other reason.
   const isReview = current && /^(Still blocking after|The same finding was blocking)/.test(s.reason);
   const more = isReview ? "review" : isBoth ? "notes" : undefined;
-  return { reason: reasonOf(s, { lastStep, more }), notes };
+  const { why, line } = withoutDraft(s.reason);
+  if (line) notes.push(line);
+  return { reason: reasonOf({ ...s, reason: why }, { lastStep, more }), notes };
 }
 
 /** An older version may have left one that was answered, so of those a cancelled thread shows none. */
@@ -144,6 +156,7 @@ export function threadOf({ state, overlaps, pending, runs }: Details, project: P
     prUrl: s.prUrl || undefined, // the first version saved an empty one
     ...onGitHub,
     isLeftOut: (s.status === "stuck" && LEFT_OUT.test(s.reason)) || undefined,
+    isStillReady: (s.status === "stuck" && withoutDraft(s.reason).line === STILL_READY) || undefined,
     hasCopy: existsSync(worktreeDir(s.name)),
     updatedAt: Math.round(statSync(join(featureDir(s.name), "state.json")).mtimeMs),
   };

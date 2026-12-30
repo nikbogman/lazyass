@@ -1,6 +1,6 @@
 // Whether the branch and the pull request of a feature are as its last run left them. Going on with them would lose
 // something otherwise, or reach nobody.
-import { branchOf, uncommitted } from "../branch.ts";
+import { branchOf, refOf, uncommitted } from "../branch.ts";
 import { git, gitTry } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import { pullRequest } from "../run/pull-request.ts";
@@ -37,7 +37,9 @@ export async function notCommitted(s: State): Promise<Why | undefined> {
 export async function behindGitHub(s: State): Promise<Why | undefined> {
   const wt = worktreeDir(s.name);
   const branch = branchOf(s.name);
-  await git(wt, ["fetch", "--quiet", "origin", `refs/heads/${branch}`]);
-  if ((await git(wt, ["rev-list", "--count", "HEAD..FETCH_HEAD", "--"])).trim() !== "0")
+  // Fetches nothing: several may look at once, without the lock. A commit that is not here is one it lacks.
+  const [sha] = (await git(wt, ["ls-remote", "origin", refOf(s.name)])).split("\t");
+  if (!sha) throw new Error(`${branch} is not on GitHub.`);
+  if ((await gitTry(wt, ["merge-base", "--is-ancestor", sha, "HEAD"])).code !== 0)
     return plain(`${branch} on GitHub has commits that the local branch lacks.`);
 }

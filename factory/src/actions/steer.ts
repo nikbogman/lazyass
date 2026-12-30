@@ -2,10 +2,10 @@
 import { rmSync } from "node:fs";
 
 import { forbidden, listForbidden } from "../branch.ts";
-import { alive } from "../lock.ts";
-import { leave, mailLock, messageText, pauseFile, pending, sent } from "../run/mail.ts";
+import { alive, lock } from "../lock.ts";
+import { leave, mailLock, messageText, pauseFile, pending, sent, takeBack } from "../run/mail.ts";
 import { places } from "../run/queue.ts";
-import { hasEnded, type State } from "../state.ts";
+import { dropQuestion, hasEnded, load, type State, update } from "../state.ts";
 import { whyNoMessage } from "./allowed.ts";
 import { ActionError, existing, refuse, relaunch, restart, SENT_OTHER } from "./shared.ts";
 import { behindGitHub, notCheckedOut, notCommitted, notOpen, type Why } from "./untouched.ts";
@@ -28,6 +28,7 @@ const wakesUp = (s: State) => hasEnded(s) || (s.status === "waiting" && !!s.ende
 /** Why a change to finished or stuck work would lose something, or could never be published. */
 async function cannotGoOn(s: State): Promise<Why | undefined> {
   const gone = s.prUrl ? await notOpen(s, s.prUrl) : undefined;
+  if (gone) stopWaiting(s.name);
   const found = gone ?? (await notCheckedOut(s)) ?? (await notCommitted(s));
   if (found) return found;
   const bad = await forbidden(s);
@@ -48,6 +49,38 @@ function wake(s: State): boolean {
   if (s.askedBy === undefined) s.question = undefined; // an older version may have left one that was answered
   rmSync(pauseFile(s.name), { force: true }); // it was for the run that ended
   return true;
+}
+
+/** Leaves the message only once it is sure that the feature goes on: something else may be at it, such as an update. */
+function goOn({ name, status }: State, before: string | undefined, leaveIt: () => string): Steered {
+  let id = before;
+  let got: ReturnType<typeof restart>;
+  try {
+    got = restart(name, status, (s) => {
+      if (hasEnded(s) && !wake(s)) return false;
+      id ??= leaveIt();
+      return true;
+    });
+  } catch (e) {
+    if (id && !before && load(name)?.status === status) takeBack(name, id);
+    throw e;
+  }
+  if (!got || !id) throw new ActionError("failed", `[${name}] is busy. Try again in a moment.`);
+  return { id, kind: got === "queued" ? "queued" : "continuing" };
+}
+
+/** The pull request is over, so the change that a question was asked about can't be made anymore. */
+function stopWaiting(name: string) {
+  const held = lock(name, 1000);
+  if (!held) return; // something else is at it
+  try {
+    const s = load(name);
+    if (s?.status !== "waiting" || !s.ended) return;
+    dropQuestion(s);
+    update(s, { ...s.ended, ended: undefined });
+  } finally {
+    held.close();
+  }
 }
 
 type Message = { name: string; words: string; id?: string };
@@ -73,15 +106,10 @@ function deliver({ name, words, id: sender }: Message, isLookedAt: boolean): Out
     if (wakesUp(s) && !isLookedAt) return "look_first";
     if (wakesUp(s) || s.status === "waiting") places(); // it needs a place: a wrong config.toml refuses it unsaved
     // One that was left before and not handled goes on from here: whoever left it may have been killed.
+    if (hasEnded(s) || s.status === "waiting") return goOn(s, before, () => leave(name, words, sender));
     const id = before ?? leave(name, words, sender);
     if (before) relaunch(name);
-    if (hasEnded(s)) {
-      const got = restart(name, s.status, wake);
-      if (!got) throw new ActionError("failed", `[${name}] is busy. Try again in a moment.`);
-      return { id, kind: got === "queued" ? "queued" : "continuing" };
-    }
     if (s.status === "paused") return { id, kind: "paused" };
-    if (s.status === "waiting") return { id, kind: restart(name, "waiting") === "queued" ? "queued" : "continuing" };
     if (s.status === "queued") return { id, kind: "in_queue" };
     return { id, kind: alive(s) ? "running" : "dead" };
   } finally {

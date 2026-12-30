@@ -41,7 +41,7 @@ Ask only when a wrong guess would be costly (deleting data, changing a schema, s
 
 While the work goes on the user may send messages. For those, write `.lazyass/reply.md` instead, then the only file you may write. It starts with exactly one of these:
 
-- `## Answer`, then the answer: for a question about the work. Nothing changes.
+- `## Answer`, then the answer: for a question about the work. Nothing changes. It also drops your open question, where that question's part says so.
 - `## Change`, then one line saying what you will do now, then the whole new spec in the form above, from `## Request`: for a change of direction, and for any answer to your open question, also when it is the one you recommended.
 - `## Question`, then one question ending in `Recommended: <your answer>`: by the same rule for asking.
 

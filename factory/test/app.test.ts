@@ -996,7 +996,8 @@ describe.skipIf(!installed)("the page", () => {
     expect(stuck).not.toMatch(/missing\.txt|ENOENT/);
     expect(stuck).toContain("Once it goes on, you can ask for a change here.");
     await page.click(/button "Resume"/);
-    await page.wait('textbox "Ask for a change"');
+    // Only once it is done: the text field is there while it runs, too.
+    await page.wait('link "Open pull request"');
     expect(w.state().status).toBe("done");
   });
 
@@ -1165,7 +1166,10 @@ describe.skipIf(!installed)("the page", () => {
   test("asks for a change to a finished thread, below what was finished", async () => {
     const work = { gate: "g", write: { "feature.txt": "done", "more.txt": "x" }, commit: true };
     const w = world({
-      scenario: { build: [{ ...work, gate: undefined }, work], reply: [{ gate: "r" }, "answer: On both."] },
+      scenario: {
+        build: [{ ...work, gate: undefined, write: { "feature.txt": "done" } }, work],
+        reply: [{ gate: "r" }, "answer: On both."],
+      },
     });
     await finished(w);
     const { link, port } = await app(w, copyOf(w, { packages: true }));
@@ -1195,6 +1199,23 @@ describe.skipIf(!installed)("the page", () => {
     expect(await page.wait("On both.")).toMatch(/Is it on both pages\?[^]*On both\./);
     await until(() => w.state().status === "done");
     expect(w.gh().filter((c) => c.args[1] === "create")).toHaveLength(1);
+  });
+
+  test("says that stuck work is still marked ready where GitHub has no drafts", async () => {
+    const bad = { write: { "feature.txt": "bad" }, commit: true };
+    const w = world({ scenario: { build: [{ write: { "feature.txt": "done" }, commit: true }, bad, bad, bad] } });
+    expect(await w.feature()).toStartWith("[feat] done");
+    write(w.scenario, { "gh-no-drafts": "" });
+    await w.cli(["steer", "feat", "add stars"]);
+    await w.cli(["status", "feat", "--wait"]);
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.open("/threads/feat");
+    const stuck = await page.wait("Its pull request could not be made a draft and is still marked ready.");
+    expect(stuck).toContain('link "Open pull request"');
+    expect(stuck).toContain('textbox "Tell it how to go on"');
+    expect(stuck).not.toMatch(/draft pull request|Open the draft/);
   });
 
   test("puts a refused change back into the field, and says what a merged pull request lacks", async () => {

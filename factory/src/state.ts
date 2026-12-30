@@ -153,6 +153,8 @@ type Common = {
   messages?: { id: string; words: string; reply: string; question?: string; goal?: string }[];
   /** A message woke it up and is being read. A change drops this. */
   ended?: Ended;
+  /** The commit that the last change to finished work started from. */
+  changedFrom?: string;
   /** The Dispatcher's open question. It stays while the run handles the answer. */
   question?: string;
   /**
@@ -274,6 +276,7 @@ const isCommon = shape<Common>({
     listOf(shape({ id: isText, words: isText, reply: isText, question: maybe(isText), goal: maybe(isText) })),
   ),
   ended: maybe(isEnded),
+  changedFrom: maybe(isText),
   question: maybe(isText),
   askedBy: maybe(isText),
   replan: maybe(isFlag),
@@ -351,11 +354,29 @@ export const askedInReplyTo = (s: State): string | undefined =>
 /** The open question, unless a reply holds it: then the conversation has it already. */
 export const askedApart = (s: State): string | undefined => (askedInReplyTo(s) ? undefined : s.question);
 
+/** The change that the open question is about is not made: the feature that a message woke up is as before. */
+export function dropQuestion(s: State) {
+  // What was finished is the newest work again, so it is no longer shown above that message.
+  const asked =
+    s.question !== undefined && s.ended?.status === "done" && s.messages?.findLast((m) => m.goal !== undefined);
+  if (asked) asked.goal = undefined;
+  s.question = undefined;
+  s.askedBy = undefined;
+}
+
 /** How the reason starts when an error nobody expected ended the run. */
 export const FAILED_INSIDE = "lazyass failed:";
 
 /** How the reason starts when the pull request was merged or closed while a change to it was built. */
 export const LEFT_OUT = /^Its pull request was (?:merged|closed) without the last change\./;
+/** The last line of the reason when the pull request is not the draft it should be. */
+export const STILL_READY = "Its pull request could not be made a draft and is still marked ready.";
+export const NO_DRAFT = "GitHub allows no draft pull requests here, so none was opened. The work is on its branch.";
+/** Splits a reason into what it says without such a line, and that line. */
+export function withoutDraft(reason: string): { why: string; line?: string } {
+  const line = [STILL_READY, NO_DRAFT].find((l) => reason.endsWith(`\n${l}`));
+  return { why: line ? reason.slice(0, -line.length - 1) : reason, line };
+}
 /** Its work is done, or it is stuck: a message wakes it up. */
 export const hasEnded = (s: State): s is Extract<State, { status: "done" | "stuck" }> => isOver(s.status);
 

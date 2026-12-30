@@ -6,12 +6,21 @@ import { stateFile } from "../agents/files.ts";
 import { sectionsOf, withRecipe } from "../agents/parse.ts";
 import { blocks, contextPart, requestPart } from "../agents/prompt.ts";
 import { AGENTS, changedRecipe } from "../agents/roles.ts";
-import { hasChanges } from "../branch.ts";
-import { worktreeDir } from "../paths.ts";
-import { askedApart, fresh, LEFT_OUT, save, type State, type Status, update } from "../state.ts";
+import { hasChanges, headOf } from "../branch.ts";
+import {
+  askedApart,
+  dropQuestion,
+  fresh,
+  LEFT_OUT,
+  save,
+  type State,
+  type Status,
+  STILL_READY,
+  update,
+} from "../state.ts";
 import { block, Blocked, Halt, pauseIfAsked, Redirect, undoUpdate } from "./end.ts";
 import { mailLock, messageText, pauseFile, pending } from "./mail.ts";
-import { dropText, setDraft } from "./pull-request.ts";
+import { dropText, markStuck } from "./pull-request.ts";
 
 // Set while the Dispatcher reads a message, and left set if that ends the feature: don't start on messages again.
 let handling = false;
@@ -35,7 +44,11 @@ async function handle(s: State, id: string) {
     s.spec ? `## Current spec\n${s.spec}` : "## Current spec\nNone yet.",
     s.plan &&
       `## Current plan\n${s.plan.text}\n\n## Progress\n${tasks}${s.reviews.length ? `\nReview rounds so far: ${s.reviews.length}.` : ""}`,
-    s.question && `## Your open question to the user\n${s.question}`,
+    s.question &&
+      `## Your open question to the user\n${s.question}` +
+        (s.ended
+          ? "\n\nAn answer from you drops this question and the change it is about: use that when the user no longer wants the change. If they only ask what you mean, use a question again: explain, then ask."
+          : ""),
     forced && `## Chosen recipe\nA changed spec uses \`${forced}\`.`,
     `## The new message (the user's exact words)\n${words}`,
   );
@@ -44,7 +57,11 @@ async function handle(s: State, id: string) {
   handling = true;
   const { ended } = s;
   // An ended one stays as it is when its message can't be read, and when the change can't be made.
-  const failed = (why: string) => ({ answer: `I could not read this: ${why}. Nothing changed. Send it again.` });
+  let isUnread = false;
+  const failed = (why: string) => {
+    isUnread = true;
+    return { answer: `I could not read this: ${why}. Nothing changed. Send it again.` };
+  };
   const read = await produce(s, { ...AGENTS.dispatcherReply, ...(ended && { failed }) }, prompt);
   handling = false;
   const isRefused = ended && "stop" in read;
@@ -57,8 +74,9 @@ async function handle(s: State, id: string) {
   const question = "answer" in out ? undefined : askedApart(s); // an answer leaves the question open
   // With an open question the message before this one has it.
   const goal = wasDone && !("answer" in out) && !s.question ? (sectionsOf(s)["Goal"] ?? "") : undefined;
+  // Except here: it ends as it had before.
+  if (ended && "answer" in out && !isUnread) dropQuestion(s);
   (s.messages ??= []).push({ id, words, reply, question, goal });
-  if (isRefused) Object.assign(s, { question: undefined, askedBy: undefined });
   if ("question" in out) Object.assign(s, { question: out.question, askedBy: id });
   if ("answer" in out || "question" in out) return save(s);
   s.question = undefined;
@@ -80,6 +98,7 @@ async function handle(s: State, id: string) {
   dropText(s.name);
   update(s, {
     ended: undefined,
+    changedFrom: wasDone ? await headOf(s) : s.changedFrom,
     spec,
     why,
     recipe,
@@ -135,7 +154,7 @@ export async function finish(s: State, end: () => End) {
 }
 
 /** How it ends once its pull request is up to date: as done, or as stuck with a draft. */
-export const finishPublished = (s: State, prUrl: string) =>
+export const finishPublished = (s: State, prUrl = "") =>
   finish(s, () => (s.blocked ? { status: "stuck", reason: s.blocked } : { status: "done", prUrl }));
 
 export async function ask(s: State, question: string): Promise<never> {
@@ -146,9 +165,13 @@ export async function ask(s: State, question: string): Promise<never> {
 
 /** Stuck with nothing pushed. A pull request from before is no longer ready: the change to it is not done. */
 async function endBlocked(s: State, reason: string) {
+  let all = reason;
   if (s.prUrl && !LEFT_OUT.test(reason))
-    await setDraft(worktreeDir(s.name), s.prUrl, true).catch((e: unknown) => console.error(e));
-  await finish(s, () => ({ status: "stuck", phase: "blocked", reason, ended: undefined }));
+    all = await markStuck(s, s.prUrl, reason).catch((e: unknown) => {
+      console.error(e);
+      return `${reason}\n${STILL_READY}`;
+    });
+  await finish(s, () => ({ status: "stuck", phase: "blocked", reason: all, ended: undefined }));
 }
 
 /** Runs the steps to their end, from the top again after each change of direction. */

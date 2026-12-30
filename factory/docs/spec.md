@@ -89,13 +89,15 @@ Every update, by a run or by `lazyass update`, works like this:
 
 A message to a finished or stuck feature wakes it up, in the same branch, worktree and pull request, until that pull request is merged or closed. The Dispatcher reads it as any other message:
 
-- **An answer** changes nothing: the feature ends exactly as it had before.
+- **An answer** changes nothing: the feature ends exactly as it had before, also when the user drops a change that the Dispatcher asked back about.
 - **A question back** waits for the user.
 - **A change** goes on from the commits that are there, with fresh attempts and rounds, then the checks, the update from `main` and the handover as always. The pull request gets the new commits and a new text. A bugfix or cleanup continues as a `feature` once there is work on the branch.
 - **A message that can't be read, or that is too big,** gets that as its reply, and nothing changes.
-- **Draft or ready:** a draft becomes ready when the change succeeds. If the change gets stuck, a ready pull request becomes a draft.
+- **Draft or ready:** a draft becomes ready when the change succeeds. If the change gets stuck, a ready pull request becomes a draft, and its text starts with the reason. If nothing was pushed, that is a fixed sentence above the old text.
+- **Without drafts on GitHub:** some projects have none. Then a pull request stays ready, and the feature says so. For work that gets stuck before it has a pull request, the branch is pushed and none is opened. Either way the feature takes messages.
+- **A change to finished work that builds nothing** is stuck, also when it is tried again. Work that was stuck may be done without a new commit, once it passes the checks and reviews.
 - **What is refused,** with the reason and before the message is saved: the pull request is merged or closed, or GitHub can't be asked; the worktree is gone, has another branch checked out or uncommitted files; the branch on GitHub has commits the local one lacks; or there are forbidden files on the branch. A cancelled feature is refused too, and so is one that needs `resume`: its handover failed, or lazyass itself did.
-- **If the pull request is merged or closed while the change is built,** nothing is pushed and no second one is opened. The feature is stuck and says that it was merged or closed without the change, which stays on the branch.
+- **If the pull request is merged or closed while the change is built,** nothing is pushed and no second one is opened. The feature is stuck and says that it was merged or closed without the change, which stays on the branch. If it is merged while the Dispatcher waits for an answer about the change, `clean` or the answer ends the feature as it was before.
 
 ### Building on another feature
 
