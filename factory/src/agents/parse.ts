@@ -128,6 +128,17 @@ function split(text: string): Invalid | { head: string; parts: { title: string; 
   };
 }
 
+/** The texts of exactly these sections. `otherwise`: how the file starts when there is nothing to put in them. */
+function exactly(text: string, titles: string[], otherwise: string): Invalid | string[] {
+  const doc = split(text);
+  if ("error" in doc) return doc;
+  const list = titles.map((t) => `## ${t}`).join(", ");
+  if (doc.head || doc.parts.map((p) => p.title).join() !== titles.join())
+    return { error: `Write exactly the sections ${list}, in that order, or make the file "${otherwise}: ...".` };
+  const empty = doc.parts.find((p) => !p.body);
+  return empty ? { error: `Section ## ${empty.title} is empty.` } : doc.parts.map((p) => p.body);
+}
+
 /**
  * The paths a saved plan lists under `## Files` and `## Depends on`, one per list line. Read from its
  * text each time, so that plans saved by earlier versions have them too: without the second section.
@@ -206,21 +217,14 @@ export function parseCause(cause: string, visible = false): Invalid | { notFound
   if (!text) return { error: "`.lazyass/cause.md` is missing or empty." };
   const notFound = /^not found:\s*(\S[\s\S]*)/i.exec(text)?.[1];
   if (notFound) return { notFound };
-  const doc = split(text);
-  if ("error" in doc) return doc;
-  const titles = ["Cause", "Effect", "Test", "Shared by", ...(visible ? ["Visible"] : [])];
-  if (doc.head || doc.parts.map((p) => p.title).join() !== titles.join())
-    return {
-      error: `Write exactly the sections ${titles.map((t) => `## ${t}`).join(", ")}, in that order, or make the file "not found: ...".`,
-    };
-  const empty = doc.parts.find((p) => !p.body);
-  if (empty) return { error: `Section ## ${empty.title} is empty.` };
-  const [summary = "", , test = ""] = doc.parts.map((p) => p.body);
+  const bodies = exactly(text, ["Cause", "Effect", "Test", "Shared by", ...(visible ? ["Visible"] : [])], "not found");
+  if ("error" in bodies) return bodies;
+  const [summary = "", , test = "", , toSee = ""] = bodies;
   if (!/[a-z_\])][^\s:]*:\d+/i.test(summary))
     return { error: '## Cause must name the file and line, such as "src/list.ts:12".' };
   let seen: Visible | undefined;
   if (visible) {
-    const parsed = parseVisible(doc.parts[4]!.body);
+    const parsed = parseVisible(toSee);
     if ("error" in parsed) return parsed;
     seen = parsed;
   }
@@ -235,16 +239,9 @@ export function parseRemovals(removals: string): Invalid | { nothing: string } |
   if (!text) return { error: "`.lazyass/removals.md` is missing or empty." };
   const nothing = /^nothing to remove:\s*(\S[\s\S]*)/i.exec(text)?.[1];
   if (nothing) return { nothing };
-  const doc = split(text);
-  if ("error" in doc) return doc;
-  const titles = ["Remove", "Unsure", "Missing tests"];
-  if (doc.head || doc.parts.map((p) => p.title).join() !== titles.join())
-    return {
-      error: `Write exactly the sections ${titles.map((t) => `## ${t}`).join(", ")}, in that order, or make the file "nothing to remove: ...".`,
-    };
-  const empty = doc.parts.find((p) => !p.body);
-  if (empty) return { error: `Section ## ${empty.title} is empty.` };
-  const [remove = "", unsure = "", missing = ""] = doc.parts.map((p) => p.body);
+  const bodies = exactly(text, ["Remove", "Unsure", "Missing tests"], "nothing to remove");
+  if ("error" in bodies) return bodies;
+  const [remove = "", unsure = "", missing = ""] = bodies;
   // An item goes on until the next line that starts with "- ".
   if (!remove.startsWith("- ")) return { error: '## Remove must be a list of "- " items.' };
   const items = remove.split(/^(?=- )/m);
