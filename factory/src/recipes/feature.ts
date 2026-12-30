@@ -2,7 +2,8 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { AGENTS, markdown, produce, stateFile } from "../agents/agents.ts";
+import { produce } from "../agents/agents.ts";
+import { markdown, stateFile } from "../agents/files.ts";
 import {
   blocks,
   checksPart,
@@ -15,6 +16,7 @@ import {
   specPart,
   visibleAsk,
 } from "../agents/prompt.ts";
+import { AGENTS } from "../agents/roles.ts";
 import { appHelp, verify } from "../app-checks/verify.ts";
 import { branchOf, changedFiles, hasChanges } from "../branch.ts";
 import { git } from "../git.ts";

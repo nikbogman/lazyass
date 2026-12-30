@@ -3,9 +3,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync,
 import { basename, join } from "node:path";
 
 import type { Permissions } from "../agents/adapter.ts";
-import { callAgent, NEVER, secretRules, tail } from "../agents/agents.ts";
+import { callAgent } from "../agents/agents.ts";
 import { parseMapReport } from "../agents/parse.ts";
-import { blocks } from "../agents/prompt.ts";
+import { NEVER, secretRules } from "../agents/permissions.ts";
+import { blocks, tail } from "../agents/prompt.ts";
 import { type Config, loadConfig } from "../config.ts";
 import { git, zlist } from "../git.ts";
 import { lockFile } from "../lock.ts";

@@ -155,3 +155,9 @@ export async function changesSince(s: State, sha: string, files: string[]): Prom
   ];
   return (await git(worktreeDir(s.name), args)).trim();
 }
+
+export const describe = (bad: Map<string, string>) =>
+  [...bad]
+    .slice(0, 20)
+    .map(([path, why]) => `${path} (${why})`)
+    .join(", ");

@@ -2,12 +2,12 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, read } from "../agents/agents.ts";
+import { read } from "../agents/files.ts";
 import { checkSpec } from "../agents/parse.ts";
 import { blocks, listFindings } from "../agents/prompt.ts";
 import { screensBehind } from "../app-checks/map.ts";
 import { appSection } from "../app-checks/verify.ts";
-import { branchOf, forbidden, headOf } from "../branch.ts";
+import { branchOf, describe, forbidden, headOf } from "../branch.ts";
 import { messageOf } from "../errors.ts";
 import { git } from "../git.ts";
 import { featureDir, worktreeDir } from "../paths.ts";

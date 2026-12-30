@@ -1,5 +1,6 @@
 // The bugfix recipe: an Explorer finds the cause, a Builder writes a failing test and then the fix, then review.
-import { AGENTS, markdown, produce } from "../agents/agents.ts";
+import { produce } from "../agents/agents.ts";
+import { markdown } from "../agents/files.ts";
 import {
   blocks,
   checksPart,
@@ -10,6 +11,7 @@ import {
   specPart,
   visibleAsk,
 } from "../agents/prompt.ts";
+import { AGENTS } from "../agents/roles.ts";
 import { changesSince, filesBetween, hasChanges, headOf } from "../branch.ts";
 import { block, stuck } from "../run/end.ts";
 import { between } from "../run/steer.ts";

@@ -1,0 +1,66 @@
+// What agents may do.
+import { denyRules, offLimits } from "../patterns.ts";
+import type { State } from "../state.ts";
+import type { Permissions } from "./adapter.ts";
+import { AGENTS } from "./roles.ts";
+
+export const secretRules = (s: Pick<State, "config">) => denyRules(offLimits(s));
+export const NEVER = ["Bash(git push:*)"];
+
+// Tested against the real CLI, 2026-12-27. `Read(./**)` also covers Glob and Grep; allowing those by
+// name lets them search outside the worktree. `git commit` must start with -m, because
+// `git commit -F ../.env` would put a secret in a commit message. `git diff` takes no paths for the same reason.
+const BUILDER_GIT = [
+  "git status:*",
+  "git log:*",
+  "git diff",
+  "git diff HEAD",
+  "git diff --cached",
+  "git add:*",
+  "git commit -m:*",
+];
+
+/** What a Builder must not change in `.lazyass/`: what the other agents hand back, and the script's own files. */
+const NOT_THE_BUILDERS = [...Object.values(AGENTS).map((a) => a.file), ".gitignore", "request.md", "diff.patch"];
+
+/**
+ * The quick check takes paths the Builder chooses, so its arguments are refused for off-limits and copied files and
+ * for paths outside the worktree. In these rules `*` matches any text, spaces and "/" included, and deny wins over
+ * allow. They only see the command's text: a folder that holds such a file gets through.
+ */
+function quickCheckDenies(s: State): string[] {
+  const command = s.config.quickCheck;
+  if (!command) return [];
+  // One short rule per pattern, because the Windows command line has a length limit. It refuses a bit too much, such
+  // as `src/backups.ts` for `backups/**`, to err on the safe side. A "\" in place of a "/" is caught too.
+  const files = offLimits(s).map((p) => {
+    const text = p.replace(/(?:\[[^\]]*\]|[*?/()])+/g, "*").replace(/^\*|\*$/g, "");
+    return text ? `*${text}*` : "*";
+  });
+  // Up and out, home and variables, and absolute paths, the last two for `C:/x` and `C:\x`. None may end in ":*",
+  // which would make the rule a prefix.
+  const outside = ["*..*", "*~*", "*$*", "/*", "* /*", '*"/*', "*'/*", "*=/*", "*:/*", "*:**"];
+  return [...files, ...outside].map((args) => `Bash(${command} ${args})`);
+}
+
+export const builderPermissions = (s: State): Permissions => ({
+  tools: ["Read", "Edit", "Write", "Glob", "Grep", "Bash"],
+  allow: [
+    "Read(./**)",
+    "Edit(./**)",
+    ...BUILDER_GIT.map((c) => `Bash(${c})`),
+    ...s.config.check.map((c) => `Bash(${c})`),
+    ...(s.config.quickCheck ? [`Bash(${s.config.quickCheck}:*)`] : []),
+  ],
+  deny: [
+    ...NEVER,
+    // --output writes and --pathspec-from-file reads outside the worktree. git takes shortened option names too.
+    "Bash(git *--ou*)",
+    "Bash(git *--pa*)",
+    "Edit(./.git)",
+    "Edit(./.git/**)",
+    ...NOT_THE_BUILDERS.map((f) => `Edit(./.lazyass/${f})`),
+    ...secretRules(s),
+    ...quickCheckDenies(s),
+  ],
+});

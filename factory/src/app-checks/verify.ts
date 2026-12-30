@@ -3,8 +3,9 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Mcp } from "../agents/adapter.ts";
-import { AGENTS, produce, tail } from "../agents/agents.ts";
-import { blocks, requestPart, said, specPart } from "../agents/prompt.ts";
+import { produce } from "../agents/agents.ts";
+import { blocks, requestPart, said, specPart, tail } from "../agents/prompt.ts";
+import { AGENTS } from "../agents/roles.ts";
 import { discardNoise, headOf } from "../branch.ts";
 import { messageOf } from "../errors.ts";
 import { featureDir, ROOT, screenshotDir, worktreeDir } from "../paths.ts";

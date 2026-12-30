@@ -3,10 +3,19 @@
 import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, markdown, read } from "../agents/agents.ts";
+import { markdown, read } from "../agents/files.ts";
 import { planPaths } from "../agents/parse.ts";
 import { blocks } from "../agents/prompt.ts";
-import { branchOf, changesSince, discardNoise, filesBetween, forbidden, hasChanges, headOf } from "../branch.ts";
+import {
+  branchOf,
+  changesSince,
+  describe,
+  discardNoise,
+  filesBetween,
+  forbidden,
+  hasChanges,
+  headOf,
+} from "../branch.ts";
 import { messageOf } from "../errors.ts";
 import { git, isAncestor, mergeTree, zlist } from "../git.ts";
 import { featureDir, worktreeDir } from "../paths.ts";

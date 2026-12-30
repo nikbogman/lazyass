@@ -2,8 +2,10 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { AGENTS, changedRecipe, produce, stateFile } from "../agents/agents.ts";
+import { produce } from "../agents/agents.ts";
+import { stateFile } from "../agents/files.ts";
 import { blocks, contextPart, requestPart } from "../agents/prompt.ts";
+import { AGENTS, changedRecipe } from "../agents/roles.ts";
 import { featureDir } from "../paths.ts";
 import { save, type State, type Status, update } from "../state.ts";
 import { block, Halt, pauseIfAsked, Redirect, undoUpdate } from "./end.ts";

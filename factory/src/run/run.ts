@@ -1,8 +1,10 @@
 // `lazyass run`: takes a feature from where it is to its end.
 import { rmSync } from "node:fs";
 
-import { AGENTS, chosenRecipe, markdown, produce, stateFile } from "../agents/agents.ts";
+import { produce } from "../agents/agents.ts";
+import { markdown, stateFile } from "../agents/files.ts";
 import { blocks, contextPart, offLimitsPart, requestPart, said } from "../agents/prompt.ts";
+import { AGENTS, chosenRecipe } from "../agents/roles.ts";
 import { clearIndexLock, commitAll, discardNoise } from "../branch.ts";
 import { messageOf } from "../errors.ts";
 import { lock } from "../lock.ts";

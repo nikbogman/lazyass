@@ -1,7 +1,9 @@
 // The step every recipe shares: a Builder, then the checks.
-import { builderPermissions, describe, read, runAgent, tail } from "../agents/agents.ts";
-import { blocks, checksPart, mapNote, offLimitsPart, quickCheckPart, specPart } from "../agents/prompt.ts";
-import { commitAll, discardNoise, forbidden, hasChanges } from "../branch.ts";
+import { runAgent } from "../agents/agents.ts";
+import { read } from "../agents/files.ts";
+import { builderPermissions } from "../agents/permissions.ts";
+import { blocks, checksPart, mapNote, offLimitsPart, quickCheckPart, specPart, tail } from "../agents/prompt.ts";
+import { commitAll, describe, discardNoise, forbidden, hasChanges } from "../branch.ts";
 import type { Level } from "../config.ts";
 import { worktreeDir } from "../paths.ts";
 import { exec } from "../process.ts";

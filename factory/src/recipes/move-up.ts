@@ -1,7 +1,7 @@
 // Moving up: a quick whose Builder finds it too big continues as a feature.
 import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
-import { stateFile } from "../agents/agents.ts";
+import { stateFile } from "../agents/files.ts";
 import { parseBigger, withRecipe } from "../agents/parse.ts";
 import { blocks } from "../agents/prompt.ts";
 import { changedFiles } from "../branch.ts";

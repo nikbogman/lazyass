@@ -44,3 +44,5 @@ export const mapNote = (s: State, forReviewer = false) =>
 
 export const listFindings = (findings: Finding[]) =>
   findings.map((f) => `### ${f.id}: ${f.title}\n${f.body}`).join("\n\n");
+
+export const tail = (t: string, n = 6000) => (t.length > n ? "[...]\n" + t.slice(-n) : t);
