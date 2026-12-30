@@ -155,8 +155,11 @@ function browse(w: World, port: number) {
     });
   };
   return {
-    open: (path: string, on: object = { screen: "phone", width: 390, height: 844, touch: true }) =>
-      call("open", { ...on, path }),
+    /** The threads come on their own, after the page has loaded. */
+    open: async (path: string, on: { screen: string; [more: string]: unknown } = PHONE) => {
+      await call("open", { ...on, path });
+      return call("wait", { screen: on.screen, text: "Loading your threads", seconds: 30, gone: true });
+    },
     wait: (text: string, screen = "phone", more: object = {}) => call("wait", { screen, text, seconds: 30, ...more }),
     press: (key: string, screen = "phone") => call("press", { screen, key }),
     problems: () => call("problems"),
@@ -324,6 +327,7 @@ async function tabs(w: World, port: number) {
   };
 }
 const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const PHONE = { screen: "phone", width: 390, height: 844, touch: true };
 const pathOf = (link: URL) => link.pathname + link.search;
 
 describe.skipIf(!installed)("the page", () => {
@@ -864,7 +868,8 @@ describe.skipIf(!installed)("the page", () => {
     await w.cli(["steer", "feat", "No, keep them"]);
     await page.wait("The question was answered already. This would ask for a change.");
     expect(await page.press("Enter")).toMatch(/button "Send anyway" focused/);
-    expect(w.state().messages ?? []).toHaveLength(1);
+    // Only the one of the command, whether it is handled yet or not.
+    expect(readdirSync(join(w.home, "features", "feat", "messages"))).toHaveLength(1);
     await page.press("Enter");
     await page.wait("answered already", "phone", { gone: true });
     await w.atGate("g");
@@ -1465,7 +1470,8 @@ describe.skipIf(!installed)("the page", () => {
 
     await page.click(/link "Project: project/);
     expect(await page.click(/link "Settings"/)).toMatch(/path: \/settings\n/);
-    expect(await page.wait("0 of 3 running. New ones start right away.")).toContain("Connected");
+    await page.wait("0 of 3 running. New ones start right away.");
+    await page.wait("Connected");
     // Several quick taps end at the last one.
     for (let i = 0; i < 2; i++) await page.click(/button "More threads at once"/);
     await page.click(/button "Fewer threads at once"/);
