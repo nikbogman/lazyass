@@ -179,14 +179,10 @@ export function parsePlan(plan: string, visible = false): Invalid | { problem: s
   if (depends?.title !== "Depends on") return { error: "After ## Files comes ## Depends on." };
   if (!/^\s*([-*]|\d+\.) \S/m.test(depends.body) && !/^none\.?$/i.test(depends.body))
     return { error: '## Depends on must be a list of files, or "None".' };
-  let seen: Visible | undefined;
-  if (visible) {
-    const part = rest.shift();
-    if (part?.title !== "Visible") return { error: "After ## Depends on comes ## Visible." };
-    const parsed = parseVisible(part.body);
-    if ("error" in parsed) return parsed;
-    seen = parsed;
-  }
+  const part = visible ? rest.shift() : undefined;
+  if (visible && part?.title !== "Visible") return { error: "After ## Depends on comes ## Visible." };
+  const seen = part && parseVisible(part.body);
+  if (seen && "error" in seen) return seen;
   if (!rest.length) return { error: "It has no tasks." };
   const tasks: string[] = [];
   for (const [i, part] of rest.entries()) {
@@ -222,12 +218,8 @@ export function parseCause(cause: string, visible = false): Invalid | { notFound
   const [summary = "", , test = "", , toSee = ""] = bodies;
   if (!/[a-z_\])][^\s:]*:\d+/i.test(summary))
     return { error: '## Cause must name the file and line, such as "src/list.ts:12".' };
-  let seen: Visible | undefined;
-  if (visible) {
-    const parsed = parseVisible(toSee);
-    if ("error" in parsed) return parsed;
-    seen = parsed;
-  }
+  const seen = visible ? parseVisible(toSee) : undefined;
+  if (seen && "error" in seen) return seen;
   if (!/^no test\b/i.test(test)) return { text, summary, visible: seen };
   const noTest = /^no test:\s*(\S[\s\S]*)/i.exec(test)?.[1];
   return noTest ? { text, summary, noTest, visible: seen } : { error: '## Test must say why: "no test: <why>".' };
