@@ -35,12 +35,13 @@ function bad(why: string): never {
   throw new Error(`lazyass.toml: ${why}. Example:\n${EXAMPLE}`);
 }
 
-function parse(file: string): Record<string, unknown> {
+/** `wrong` is told why it is no valid TOML. */
+export function readToml(file: string, wrong: (why: string) => never): Record<string, unknown> {
   try {
     const parsed: unknown = Bun.TOML.parse(readFileSync(file, "utf8"));
     return isTable(parsed) ? parsed : {};
   } catch (e) {
-    return bad(`not valid TOML (${messageOf(e)})`);
+    return wrong(`not valid TOML (${messageOf(e)})`);
   }
 }
 
@@ -100,7 +101,7 @@ export function loadConfig(root: string): Config {
     throw new Error(
       `No lazyass.toml in ${root}. Ask Claude to "connect this project to lazyass", or write one. Only "check" is required:\n${EXAMPLE}`,
     );
-  const raw = parse(file);
+  const raw = readToml(file, bad);
   checkKeys(raw, ["setup", "copy", "check", "quickCheck", "preview", "deploy", "offLimits", "level", "verify"]);
   const config = {
     setup: list("setup", raw.setup),

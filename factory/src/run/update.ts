@@ -26,7 +26,7 @@ import { buildUntilGreen, runChecks } from "../recipes/build.ts";
 import { cleanupReviewing } from "../recipes/cleanup.ts";
 import { featureReviewing } from "../recipes/feature.ts";
 import { type Reviewing, reviewLoop } from "../recipes/review.ts";
-import { baseName, fresh, log, recipeOf, save, type State, undoable, update } from "../state.ts";
+import { baseName, fresh, log, recipeOf, save, type State, type Tests, undoable, update } from "../state.ts";
 import { baseFor } from "./base.ts";
 import { Halt, handoverFailure, Redirect, undoUpdate } from "./end.ts";
 import { dropText, pullRequest } from "./pull-request.ts";
@@ -117,7 +117,7 @@ async function merge(s: State, lookedUp: (name: string) => void) {
   const { tree, conflicted } = await mergeTree(wt, before, main.baseSha);
   const commit = await mergeCommit(s, tree, before, main.baseSha, main.base);
   // Main's own edits of a test are no weakening of it: what was unchanged counts from the merge on.
-  const moved = async <T extends { sha: string; files: string[] }>(tests: T | undefined) => {
+  const moved = async <T extends Tests>(tests: T | undefined) => {
     if (!tests || conflicted.length || (await changesSince(s, tests))) return tests;
     return { ...tests, sha: commit };
   };

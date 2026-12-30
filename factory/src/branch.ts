@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { git, gitTry, isAncestor, untracked, zlist } from "./git.ts";
 import { worktreeDir } from "./paths.ts";
 import { matches } from "./patterns.ts";
-import type { State } from "./state.ts";
+import type { State, Tests } from "./state.ts";
 
 const PREFIX = "lazyass/";
 export const branchOf = (name: string) => PREFIX + name;
@@ -139,7 +139,7 @@ const nameStatus = async (s: State, since: string, files: string[] = []) => {
 export const changedFiles = (s: State) => nameStatus(s, s.baseSha);
 
 /** Which of the files of these tests were changed or deleted on the branch after them, in the same form. */
-export const changesSince = async (s: State, tests: { sha: string; files: string[] } | undefined) =>
+export const changesSince = async (s: State, tests: Tests | undefined) =>
   tests?.files.length ? nameStatus(s, tests.sha, tests.files) : ""; // without paths, git would list every file
 
 export const describe = (bad: Map<string, string>) =>

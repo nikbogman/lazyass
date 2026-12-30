@@ -2,11 +2,11 @@
 //
 // "queue.db" is a lock for all features, held only for a moment: every decision about a place, and the state write
 // that follows from it, happens under it. Lock order: mail lock, feature lock, queue lock.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { ActionError, messageOf } from "../errors.ts";
-import { isTable } from "../guards.ts";
+import { readToml } from "../config.ts";
+import { ActionError } from "../errors.ts";
 import { alive, lockFile } from "../lock.ts";
 import { home } from "../paths.ts";
 import { load, type State, update } from "../state.ts";
@@ -23,15 +23,7 @@ export function places(): number {
       full: `${file}: ${why.replace(/\s+/g, " ")}. Example: features = 5`,
     });
   };
-  const parse = (): unknown => {
-    try {
-      return Bun.TOML.parse(readFileSync(file, "utf8"));
-    } catch (e) {
-      return bad(`not valid TOML (${messageOf(e)})`, "not valid TOML");
-    }
-  };
-  const parsed = existsSync(file) ? parse() : {};
-  const raw = isTable(parsed) ? parsed : {};
+  const raw = existsSync(file) ? readToml(file, (why) => bad(why, "not valid TOML")) : {};
   for (const key of Object.keys(raw))
     if (key !== "features") bad(`unknown key "${key}"`, `it may only have the key "features"`);
   const n = raw.features ?? 3;

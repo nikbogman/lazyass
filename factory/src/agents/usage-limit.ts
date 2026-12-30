@@ -13,19 +13,8 @@ const RETRY = 30 * 60_000;
 
 /** A wall clock time in a zone, as an instant. */
 function instant(wall: number, zone: string): number {
-  const format = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "numeric",
-  });
-  const shown = (t: number) => {
-    const p = Object.fromEntries(format.formatToParts(t).map((x) => [x.type, Number(x.value)]));
-    return Date.UTC(p.year!, p.month! - 1, p.day, p.hour, p.minute);
-  };
+  // Swedish writes it as 2026-01-31 15:42:10.
+  const shown = (t: number) => Date.parse(`${new Date(t).toLocaleString("sv", { timeZone: zone })}Z`);
   const guess = wall - (shown(wall) - wall);
   return wall - (shown(guess) - guess); // twice, for a change of summer time in between
 }

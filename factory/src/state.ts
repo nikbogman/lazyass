@@ -32,8 +32,10 @@ export type Plan = { text: string; tasks: string[]; visible?: Visible };
 export type Cause = { text: string; summary: string; noTest?: string; visible?: Visible };
 /** What a cleanup may remove. `noTests`: why no test has to be written first. */
 export type Removals = { text: string; remove: string; unsure: string; noTests?: string };
+/** Tests that were committed, with the last commit. */
+export type Tests = { sha: string; files: string[] };
 /** The test that was seen failing before the fix. */
-export type FailingTest = { sha: string; files: string[]; output: string };
+type FailingTest = Tests & { output: string };
 /** The last check in the app, of commit `sha`. `passed`: that code needs no new one. */
 type AppCheck = { sha: string; passed: boolean } & (
   { notChecked: string } | { report: { tried: string; broken: string; untested: string } }
@@ -105,7 +107,7 @@ type Common = {
   test?: FailingTest;
   // cleanup: what the Explorer listed, with the commit the branch was at then, and the tests added before removing.
   removals?: Removals & { sha: string };
-  addedTests?: { sha: string; files: string[] };
+  addedTests?: Tests;
   /** Tasks done, and reviews whose findings are fixed. */
   task: number;
   fixed: number;
@@ -166,7 +168,7 @@ const areUndoable = {
   roundsFrom: maybe(isNumber),
   app: isApp,
   test: maybe(shape<FailingTest>({ sha: isText, files: isTexts, output: isText })),
-  addedTests: maybe(shape({ sha: isText, files: isTexts })),
+  addedTests: maybe(shape<Tests>({ sha: isText, files: isTexts })),
 };
 const isUpdating = shape<Updating>({
   before: isText,
