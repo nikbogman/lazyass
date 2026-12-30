@@ -7,11 +7,15 @@ checked: 2026-12-30
 A conversation: what the user asked, what was said since, and how it stands now. The user answers, asks for changes, pauses, resumes and cancels here.
 
 ## What it does
-- The title is the thread's name, with its state under it. On a phone the project's name is there too.
+- At the top is the title that the Dispatcher gave the thread, with its state under it. It is in the browser's tab too, and in the question before cancelling. Without a title the name of the thread stands there. A change may bring a new title. On a phone the project's name is there too.
 - What the user wrote is on the right. Agents are on the left, each with its name. What an agent does, such as "writes the code", is only said the first time.
 - A thread that is being built says which task it is at, such as "Building task 2 of 3", with a list of all tasks.
-- If another unfinished thread changes some of the same files, it says so.
-- A question from an agent is shown large. The text field under it says "Type your answer".
+- If another unfinished thread changes some of the same files, it says so, with a link to that thread. If two have the same title, the name is behind it.
+- A question from an agent is shown large, with what was found and why it asks.
+- Most questions have 2 to 4 answers to tap. Each says what it leads to, and maybe an example. The first is recommended, in purple. The text field says "Or type your own answer".
+- A tapped answer stands in the text field, which then says "Add a note, if you like". Nothing is sent until the arrow or Enter. Tapping another answer takes its place and keeps the note, and tapping the same one again takes it out. An own answer can be typed instead.
+- A question without answers to tap, or whose answers can't be read, is shown as text. The text field says "Type your answer".
+- If another question came meanwhile, or it was answered elsewhere, what was tapped or typed is not sent without asking: "Send anyway" sends it, and "Remove" takes out a tapped answer.
 - After the answer the question stays in the conversation, above the answer and as said by the Dispatcher. The reply is below the answer. A question that was still open when the thread was cancelled stays too.
 - The text field sends with Enter or with its arrow. The message shows at once. The reply comes when the agents have read it, between two steps. Until then "This is read after the current step." is under it, or "This is read once you resume." if the thread is paused, pausing or stopped.
 - While a thread runs or waits its turn, "More" at the top has "Pause" and "Cancel thread". One that waits for something else, is paused, stuck or not merged yet can be cancelled there too.
@@ -23,7 +27,7 @@ A conversation: what the user asked, what was said since, and how it stands now.
 - A finished thread takes changes and questions until its pull request is merged or closed: the text field says "Ask for a change". On a stuck one it says "Tell it how to go on". While the message is read the thread says "Reading your message".
 - A question is answered, and the thread is as it was. A change goes on in the same thread and ends in the same pull request. What was finished before, with its screenshots, stays above the change, and the new result is below.
 - A change that can't start, say because there are uncommitted files or the pull request was just merged, says "Not sent" with the reason, and the text is back in the field.
-- If the pull request was merged or closed while the change was built, the thread says so and names the branch that has the change. Nothing is added to the pull request.
+- If the pull request was merged or closed while the change was built, the thread says so. If something was built, it names the branch that has it. Nothing is added to the pull request.
 - A thread that is merged, closed or cancelled takes no messages, nor does one whose working copy was removed. In place of the text field it has "New request" and says why. One that is stuck because the factory itself failed, or because its pull request could not be opened, has "Resume" first.
 - What was not sent to a thread that is stuck and has "Resume" stays there, and can be sent once it goes on.
 - "Update from main" in "More" of a finished thread brings in what is new on main, or says the one reason why it did not, such as "Not updated: main has not moved."
@@ -34,7 +38,8 @@ A conversation: what the user asked, what was said since, and how it stands now.
 - desktop: click a thread in the sidebar
 
 ## Proof it works
-- Answer `sort-by-rating`: the question, the answer and the reply are in the conversation in that order, also after a reload, the thread goes on, and it ends as "Ready to merge".
+- Tap "Only convert while sorting" at `sort-by-rating`, type a note, then tap "Turn them all into stars": that one is in the text field and the note is still there. Reload: both are still there.
+- Send that answer to `sort-by-rating`: the question, the answer and the reply are in the conversation in that order, also after a reload, the thread goes on, and it ends as "Ready to merge".
 - Ask `readable-dates` for a change: it says "Reading your message", then goes on. "Dates are written out everywhere" and its screenshots are above the change all the time, "The new way" is below it at the end, and it is "Ready to merge" again.
 - Tell `csv-import` how to go on: it goes on and ends as "Ready to merge".
 - Open `watch-later`: it says "Merged without your change" and that the change is on the branch `lazyass/watch-later`, and has "New request" in place of the text field.
@@ -46,6 +51,5 @@ A conversation: what the user asked, what was said since, and how it stands now.
 
 ## Traps
 - A thread that was answered in an older version has only the answer and the reply, without the question.
-- The name of a thread stands in for its title.
 - An answer shows below "This one waits its turn" if all places are taken.
 - "Cancelling" is there for about a second, so it is usually gone before the browser tools read the page.

@@ -101,6 +101,8 @@ type Common = {
   movedUp?: string;
   // Accepted agent output. The script reads these, never the files in the worktree again.
   spec?: string;
+  /** What the Dispatcher calls it, for people. Missing until it has, and in states of older versions. */
+  title?: string;
   /** Only a `feature` has one. */
   plan?: Plan;
   /** One per round. What the Verifier finds after a clean review is added to that round. */
@@ -242,6 +244,7 @@ const isCommon = shape<Common>({
   why: maybe(isText),
   movedUp: maybe(isText),
   spec: maybe(isText),
+  title: maybe(isText),
   plan: maybe(shape<Plan>({ text: isText, tasks: isTexts, visible: isVisible })),
   appFailure: maybe(isText),
   cause: maybe(shape<Cause>({ text: isText, summary: isText, noTest: maybe(isText), visible: isVisible })),

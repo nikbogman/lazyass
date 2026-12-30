@@ -1,4 +1,5 @@
 // Scripted agents. SCENARIO is a folder: scenario.json says what each call does, calls.jsonl records them.
+// `title` in it is what the Dispatcher calls the work (`newTitle`: after a change), and `question` is what it asks in a spec.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -118,8 +119,8 @@ export default async function fake(r: Request): Promise<Response> {
     return done;
   }
 
-  const spec = (request: string, verdict: string, goal = "Add the feature") =>
-    `## Request\n${request}\n\n## Recipe\n${verdict}\n\n## Goal\n${goal}\n\n## Out of scope\nNothing else\n\n## Assumptions\nNone\n\n## Done when\n- [ ] feature.txt says done\n`;
+  const spec = (request: string, verdict: string, goal = "Add the feature", title?: string) =>
+    `## Request\n${request}\n\n## Recipe\n${verdict}\n\n${title === undefined ? "" : `## Title\n${title}\n\n`}## Goal\n${goal}\n\n## Out of scope\nNothing else\n\n## Assumptions\nNone\n\n## Done when\n- [ ] feature.txt says done\n`;
 
   // `reply`: "change", "answer: ...", "question: ...", or the whole file.
   if (replying) {
@@ -135,7 +136,7 @@ export default async function fake(r: Request): Promise<Response> {
     const recipe = /A changed spec uses `(\w+)`/.exec(r.prompt)?.[1] ?? "quick";
     const text =
       kind === "change"
-        ? `## Change\nWill do: ${rest ?? "the new way"}\n\n${spec(request, recipe, rest ?? "The new way")}`
+        ? `## Change\nWill do: ${rest ?? "the new way"}\n\n${spec(request, recipe, rest ?? "The new way", scenario.newTitle)}`
         : kind === "answer"
           ? `## Answer\n${rest}\n`
           : kind === "question"
@@ -154,7 +155,7 @@ export default async function fake(r: Request): Promise<Response> {
     const request = /## Request \(the user's exact words\)\n([\s\S]*?)(\n\n## |$)/.exec(r.prompt)![1];
     const verdict =
       kind === "question"
-        ? "question: Delete the old scores too? Recommended: no"
+        ? `question: ${scenario.question ?? "Delete the old scores too? Recommended: no"}`
         : kind === "feature"
           ? "feature: it has two parts"
           : kind === "bugfix"
@@ -168,8 +169,12 @@ export default async function fake(r: Request): Promise<Response> {
       kind === "ok" || kind === "feature" || kind === "bugfix" || kind === "cleanup"
         ? "## Goal\nAdd the feature\n\n## Out of scope\nNothing else\n\n## Assumptions\nNone\n\n## Done when\n- [ ] feature.txt says done\n"
         : "";
+    const title = scenario.title === undefined ? "" : `## Title\n${scenario.title}\n\n`;
     mkdirSync(join(r.cwd, ".lazyass"), { recursive: true });
-    writeFileSync(join(r.cwd, ".lazyass", "spec.md"), `## Request\n${request}\n\n## Recipe\n${verdict}\n\n${rest}`);
+    writeFileSync(
+      join(r.cwd, ".lazyass", "spec.md"),
+      `## Request\n${request}\n\n## Recipe\n${verdict}\n\n${title}${rest}`,
+    );
     return done;
   }
 

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { allowed, handoverFailed, isStopped } from "../actions/allowed.ts";
 import type { Project } from "../actions/projects.ts";
 import type { Details } from "../actions/status.ts";
-import { sectionsOf } from "../agents/parse.ts";
+import { parseQuestion, sectionsOf } from "../agents/parse.ts";
 import { listFindings } from "../agents/prompt.ts";
 import { hasCode } from "../errors.ts";
 import { featureDir, screenshotDir, worktreeDir } from "../paths.ts";
@@ -63,7 +63,7 @@ function stuckness(s: State, lastStep: string | undefined): { reason?: string; n
 
 /** An older version may have left one that was answered, so of those a cancelled thread shows none. */
 function questionOf(s: State, isBeingAnswered: boolean): Question | undefined {
-  if (s.status === "waiting") return { text: s.question, options: [], message: askedInReplyTo(s) };
+  if (s.status === "waiting") return { ...parseQuestion(s.question), message: askedInReplyTo(s) };
   const left = s.status === "cancelled" && s.askedBy !== undefined && !isBeingAnswered ? askedApart(s) : undefined;
   return left === undefined ? undefined : { text: left, options: [] };
 }
@@ -113,7 +113,7 @@ export function threadOf({ state, overlaps, pending, runs }: Details, project: P
   const isOver = hasEnded(s) && (onGitHub.pullRequest === "merged" || onGitHub.pullRequest === "closed");
   return {
     name: s.name,
-    title: s.name,
+    title: s.title ?? s.name,
     project: project.name,
     projectId: project.id,
     request: s.request,

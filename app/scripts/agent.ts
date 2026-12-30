@@ -6,11 +6,10 @@ import type { Request, Response } from "../../factory/src/agents/adapter.ts";
 import { isTable, isText } from "../../factory/src/guards.ts";
 import fake from "../../factory/test/fake.ts";
 
-/** `goal` and `question` in the scenario of a thread take the place of what the tests say. */
-function words(): { goal: string; question?: string } {
+/** `goal` in the scenario of a thread takes the place of what the tests say. */
+function goalOf(): string {
   const scenario: unknown = JSON.parse(readFileSync(join(process.env.SCENARIO ?? "", "scenario.json"), "utf8"));
-  const { goal, question } = isTable(scenario) ? scenario : {};
-  return { goal: isText(goal) ? goal : "It works as you asked", question: isText(question) ? question : undefined };
+  return isTable(scenario) && isText(scenario.goal) ? scenario.goal : "It works as you asked";
 }
 
 export default async function agent(r: Request): Promise<Response> {
@@ -27,11 +26,12 @@ export default async function agent(r: Request): Promise<Response> {
     writeFileSync(join(r.cwd, `${basename(r.cwd)}.txt`), `Built at ${Date.now()}.\n`);
   if (r.agent !== "dispatcher" || r.permissions.allow.includes("Edit(./.lazyass/reply.md)")) return answer;
   const file = join(r.cwd, ".lazyass", "spec.md");
-  const { goal, question } = words();
   const chosen = /Use `(\w+)`\. It was chosen/.exec(r.prompt)?.[1];
-  let spec = readFileSync(file, "utf8").replace("## Goal\nAdd the feature", () => `## Goal\n${goal}`);
-  if (question) spec = spec.replace(/^question: .*$/m, () => `question: ${question}`);
+  let spec = readFileSync(file, "utf8").replace("## Goal\nAdd the feature", () => `## Goal\n${goalOf()}`);
   if (chosen && chosen !== "quick") spec = spec.replace("## Recipe\nquick", `## Recipe\n${chosen}: you chose it`);
+  // What is started from the page is called what was asked for, if that is short enough for a title.
+  const request = /^## Request\n([^]*?)\n+## Recipe$/m.exec(spec)?.[1] ?? "";
+  if (!spec.includes("\n## Title\n")) spec = `${spec.trimEnd()}\n\n## Title\n${request.replace(/\.$/, "")}\n`;
   writeFileSync(file, spec);
   return answer;
 }

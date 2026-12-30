@@ -93,6 +93,10 @@ describe.concurrent("start", () => {
     expect(name).toBeDefined();
     expect(w.state(name).request).toBe(words);
     expect((await w.cli(["status", name!, "--wait"])).out).toStartWith(`[${name}] done`);
+    // Digits alone name nothing, and Windows has no files with a name such as "con".
+    const { out: digits } = await w.cli(["start", "добави 2 бутона"]);
+    const { out: kept } = await w.cli(["start", "Con"]);
+    for (const out of [digits, kept]) expect(out).toMatch(/^\[request-\d{8}-\d{6}(-\d)?\] started in /);
     // Only a missing name is made up.
     expect((await w.cli(["start", "--name", "", words])).err).toStartWith('Invalid feature name ""');
     expect((await w.cli(["start", "--name", "сортиране", words])).err).toStartWith("Invalid feature name");

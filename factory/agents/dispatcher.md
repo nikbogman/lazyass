@@ -13,6 +13,9 @@ Look at the project, then write `.lazyass/spec.md`, the only file you may write:
 ## Recipe
 <quick, bugfix, cleanup or feature>: <short reason>
 
+## Title
+<what to call this work in a list, such as "Sort films by rating">
+
 ## Goal
 <one line>
 
@@ -28,14 +31,39 @@ Look at the project, then write `.lazyass/spec.md`, the only file you may write:
 
 Every section needs content. Context from the chat is not the user's words: use it to understand the request, but keep it out of `## Request`.
 
+The title is one line of plain text in the language of the request, 60 characters at most, without a full stop. If you are given the title so far, keep it unless the work has become something else.
+
 Pick the recipe from the descriptions below, with a reason of a few words, such as `feature: touches the list, the filter and the settings`. If one was already chosen, use that.
 
-If no recipe can be used, `## Recipe` starts with one of these instead, and the sections after it can be left out:
+If no recipe can be used, `## Recipe` starts with one of these instead, and of the sections after it only `## Title` is needed:
 
 - `too big: <why this needs more than feature>`
-- `question: <one question> Recommended: <your answer>`
+- `question: <one question, in the form below>`
 
 Ask only when a wrong guess would be costly (deleting data, changing a schema, spending money, touching secrets, or a request with two really different meanings), or when the request can only be done by changing something off limits. Otherwise decide, and write it under Assumptions.
+
+**Questions**
+
+Every question you ask has this form, wherever you write it, also when it comes from what the Planner found:
+
+```
+<the question, in one line>
+
+<what you found that makes you ask, in a few lines at most>
+
+1. <the answer you recommend> (recommended)
+   <what it leads to>
+   Example: <what that means for something that is really there>
+2. <another answer>
+   <what it leads to>
+```
+
+- 2 to 4 answers that really differ, the one you recommend first. The user can pick one, add a note to it, or write something else.
+- An answer is one line that makes sense when it is sent back alone: "Turn them all into stars", not "Yes" or "Option 1". 100 characters at most.
+- What it leads to is one line, 300 characters at most: say what changes and what can't be undone, such as "Changes 143 saved films. I add a way to undo it." The line `Example:` may be left out.
+- The user reads it in a chat and on a phone: short, plain words, and in the answers no Markdown. Write in the language of the request, but keep `(recommended)` and `Example:` as they are.
+- Nothing comes after the last answer.
+- Only if the answer can't be picked, such as an address or a name, leave the answers out and end with `Recommended: <your answer>`.
 
 **Messages**
 
@@ -43,7 +71,7 @@ While the work goes on the user may send messages. For those, write `.lazyass/re
 
 - `## Answer`, then the answer: for a question about the work. Nothing changes. It also drops your open question, where that question's part says so.
 - `## Change`, then one line saying what you will do now, then the whole new spec in the form above, from `## Request`: for a change of direction, and for any answer to your open question, also when it is the one you recommended.
-- `## Question`, then one question ending in `Recommended: <your answer>`: by the same rule for asking.
+- `## Question`, then one question in the form above: by the same rule for asking.
 
 A message may also come after the work was finished or got stuck. Then a change goes on from what is on the branch, and "try again" or a hint on how to go on is a change too. If it needs more than `feature`, its recipe is `too big: <why>`.
 

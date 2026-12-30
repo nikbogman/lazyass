@@ -65,6 +65,12 @@ body {
   background: var(--message);
 }
 
+/* which of two threads with the same title it is: only the title is cut */
+.side .row .own {
+  display: block;
+  white-space: normal;
+}
+
 /* all projects: a menu under the name on a wide screen, a sheet from below on a narrow one */
 .la .sheet {
   position: fixed;
@@ -148,20 +154,21 @@ body {
   outline: 3px solid var(--action);
   outline-offset: 2px;
 }
+/* a long name stays clear of the tick */
+.option .name {
+  padding-right: 32px;
+}
 .la .option {
   cursor: pointer;
 }
 .la .picker {
   position: relative;
 }
+.picker > .strong {
+  flex: none;
+}
 .picker .val {
   min-width: 0;
-}
-.picker .val .name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .la .picker select {
   position: absolute;
@@ -390,6 +397,10 @@ body {
   margin: 0;
   padding-left: 24px;
 }
+/* the answers of an earlier question: each says on a line of its own what it leads to */
+.msgs .md li {
+  white-space: pre-line;
+}
 .la .md .check {
   display: flex;
   align-items: flex-start;
@@ -415,6 +426,7 @@ body {
   font-weight: 600;
 }
 .la .md a,
+.la .msgs p a,
 .la .heading a {
   color: var(--action);
   text-decoration: underline;

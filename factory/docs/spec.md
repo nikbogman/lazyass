@@ -46,11 +46,13 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 
 ## The spec of a feature
 
-- Sections: the user's exact words, recipe, goal, out of scope, assumptions, and "done when" points that can be checked.
+- Sections: the user's exact words, recipe, title, goal, out of scope, assumptions, and "done when" points that can be checked.
+- **The title** is a short line in the language of the request, for people. The [page](../README.md#the-page) shows it; the command, the branch and the API's addresses use the name. A change of direction may change it. If it is missing, longer than 80 characters or not one plain line, the last good one stays, or else the name stands in. That is never a reason to refuse the spec. It stays on the machine.
 - An agent's file that is incomplete or in the wrong form is sent back once. The second time the feature is stuck. The Verifier is the exception: the change then counts as not checked.
 - The Planner can send the spec back once, if it doesn't match the user's words or the code.
 - The Reviewer also sees the user's words, so a tidy spec for the wrong thing is caught.
 - Work starts without approval, with its assumptions in the spec and the pull request. The Dispatcher asks first only when a wrong guess would be costly (deleting data, changing a schema, spending money, touching secrets, two really different meanings), or when the request needs a change to something off limits. Each question has a recommended answer.
+- **A question offers 2 to 4 answers,** the recommended one first, each with what it leads to and maybe an example. It is saved as plain text, which `status` prints without control characters, and the API reads the answers from that text. If they can't be read, or the answer can't be picked, the question is only text. The user picks one, adds a note, or answers in their own words: the Dispatcher gets those words as any message.
 - Waiting for an answer ends the run. The answer starts it again, or [queues](#commands) it, so nothing sits open.
 
 ## The loop
@@ -97,7 +99,7 @@ A message to a finished or stuck feature wakes it up, in the same branch, worktr
 - **Without drafts on GitHub:** some projects have none. Then a pull request stays ready, and the feature says so. If GitHub could not be reached, it says that it may be. For work that gets stuck before it has a pull request, the branch is pushed and none is opened. Either way the feature takes messages.
 - **A change to finished work that builds nothing** is stuck, also when it is tried again. Once work of a change was pushed as stuck, putting it back as it was counts as work. Work that was stuck may be done without a new commit, once it passes the checks and reviews.
 - **What is refused,** with the reason and before the message is saved: the pull request is merged or closed, or GitHub can't be asked; the worktree is gone, has another branch checked out or uncommitted files; the branch on GitHub has commits the local one lacks; or there are forbidden files on the branch. A cancelled feature is refused too, and so is one that needs `resume`: its handover failed, or lazyass itself did.
-- **If the pull request is merged or closed while the change is built,** nothing is pushed and no second one is opened. The feature is stuck and says that it was merged or closed without the change, which stays on the branch. If it is merged while the Dispatcher waits for an answer about the change, `clean` or the answer ends the feature as it was before.
+- **If the pull request is merged or closed while the change is built,** nothing is pushed and no second one is opened. The feature is stuck and says that it was merged or closed without the change. What was built of it, if anything, stays on the branch. If it is merged while the Dispatcher waits for an answer about the change, `clean` or the answer ends the feature as it was before.
 
 ### Building on another feature
 

@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 
 import { produce } from "../agents/agents.ts";
 import { markdown, stateFile } from "../agents/files.ts";
-import { blocks, contextPart, offLimitsPart, requestPart, said } from "../agents/prompt.ts";
+import { blocks, contextPart, offLimitsPart, requestPart, said, titlePart } from "../agents/prompt.ts";
 import { AGENTS, chosenRecipe } from "../agents/roles.ts";
 import { clearIndexLock, commitAll, discardNoise } from "../branch.ts";
 import { messageOf } from "../errors.ts";
@@ -33,11 +33,13 @@ async function dispatch(s: State) {
       "## Chosen level\nHow strong a model the agents use is settled. If the request asks for that too, it is done: leave it out of the work.",
     requestPart(s),
     contextPart(s),
+    titlePart(s),
     said(s),
     offLimitsPart(s, ["lazyass.toml", ...s.config.offLimits]),
     s.specProblem && `## Correct your last spec\nThe Planner read the code and says: ${s.specProblem}`,
   );
   const out = await produce(s, AGENTS.dispatcher, prompt);
+  s.title = out.title ?? s.title;
   if ("stop" in out && /^question:/i.test(out.stop)) {
     rmSync(stateFile(s, "spec.md"), { force: true }); // or the next Dispatcher step would keep it
     s.askedBy = "dispatch";

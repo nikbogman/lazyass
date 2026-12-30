@@ -9,6 +9,9 @@ export const requestPart = (s: State) => `## Request (the user's exact words)\n$
 
 export const contextPart = (s: State) => s.context && `## Context from the chat (not the user's words)\n${s.context}`;
 
+/** For the Dispatcher, which may have to write its spec again. */
+export const titlePart = (s: State) => s.title && `## The title so far\n${s.title}`;
+
 /** For every agent that is shown the request. */
 export const said = (s: State) =>
   s.messages?.length

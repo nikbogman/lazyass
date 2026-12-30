@@ -14,7 +14,10 @@ function forPeople(spec: string, isComplete: boolean): string {
   const after = spec.slice(recipe.index + recipe[0].length);
   const first = after.search(/^## /m);
   if (first < 0) return spec;
-  const text = after.slice(first).replace(/^## Assumptions[ \t]*$/m, "## Decided for you");
+  const text = after
+    .slice(first)
+    .replace(/^## Title[ \t]*\r?\n(?:(?!## ).*\n?)*/m, "") // it stands above the document
+    .replace(/^## Assumptions[ \t]*$/m, "## Decided for you");
   // Nobody ticks them off, but no thread is complete before all of it is.
   return isComplete ? text.replace(/^(\s*- )\[ \]/gm, "$1[x]") : text;
 }

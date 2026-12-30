@@ -15,18 +15,20 @@ export type ThreadStatus =
 export type ThreadAction = "message" | "pause" | "resume" | "update" | "cancel";
 
 export type Question = {
+  /** All of it, unless there are `options`: then only what is asked. */
   text: string;
+  /** Markdown. */
   why?: string;
   /** The first is recommended. Empty: the answer is typed. */
   options: { label: string; effect: string; example?: string }[];
-  /** The `id` of the message whose reply is this question. Missing if it is no reply. */
+  /** The `id` of the message whose reply is this question, as its whole text. Missing if it is no reply. */
   message?: string;
 };
 
 /** A thread is what the code calls a feature: one request and all work for it. */
 export type Thread = {
   name: string;
-  /** Short, for people. */
+  /** Short, for people, and plain text of one line. The name, if it has no title yet. Two threads can have the same one. */
   title: string;
   /** The name of its project. Two projects can have the same one. */
   project: string;

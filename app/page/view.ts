@@ -133,6 +133,15 @@ export function agentOf(t: Thread): Agent {
   return isAgent(last) ? last : "dispatcher";
 }
 
+/** What to call each thread beside others, by name: its title, with the name behind it if another has the same title. */
+export function labelsOf(threads: Thread[]): Map<string, string> {
+  const same = Map.groupBy(threads, (t) => t.title.toLowerCase().replace(/\s+/g, " "));
+  const isAlone = new Set([...same.values()].flatMap((own) => (own.length === 1 ? own : [])));
+  return new Map(
+    threads.map((t) => [t.name, isAlone.has(t) || t.title === t.name ? t.title : `${t.title} (${t.name})`]),
+  );
+}
+
 const KINDS = Object.keys(ICONS);
 /** The threads of each group. What needs the user is sorted by what it is, and what is over by when that was. */
 export function grouped(threads: Thread[]): { group: Group; threads: Thread[] }[] {
