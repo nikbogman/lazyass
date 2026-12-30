@@ -4,12 +4,14 @@ import {
   closeSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
 } from "node:fs";
 import { join } from "node:path";
 
@@ -536,6 +538,25 @@ test("threads at once is changed in the file, which keeps its comments", async (
   expect(readFileSync(file, "utf8")).toBe("featurs = 5 # oops");
   expect(readdirSync(w.home).filter((f) => f.endsWith(".tmp"))).toEqual([]);
 });
+
+// Windows makes a link to a file only for an administrator.
+test.skipIf(process.platform === "win32")(
+  "a config.toml that is a link stays one, also with changes at once",
+  async () => {
+    const w = world();
+    const api = await serve(w);
+    const set = async (threads: number) =>
+      (await api.send("PATCH", "/v1/settings", JSON.stringify({ threads }))).status;
+    write(w.root, { "dotfiles/real.toml": "features = 3 # mine\n" });
+    symlinkSync("real.toml", join(w.root, "dotfiles", "config.toml"));
+    symlinkSync("../dotfiles/config.toml", join(w.home, "config.toml"));
+    for (let i = 0; i < 10; i++) expect(await Promise.all([set(6), set(7)])).toEqual([200, 200]);
+    expect(await set(4)).toBe(200);
+    expect(readFileSync(join(w.root, "dotfiles", "real.toml"), "utf8")).toBe("features = 4 # mine\n");
+    expect(lstatSync(join(w.home, "config.toml")).isSymbolicLink()).toBe(true);
+    expect(readdirSync(join(w.root, "dotfiles")).sort()).toEqual(["config.toml", "real.toml"]);
+  },
+);
 
 test("a config.toml that another program has open is changed once it is free, and nothing is left behind", async () => {
   const w = world();

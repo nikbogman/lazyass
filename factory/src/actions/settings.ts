@@ -1,6 +1,6 @@
 // Changing config.toml.
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 import { ActionError } from "../errors.ts";
 import { home } from "../paths.ts";
@@ -15,7 +15,10 @@ export function setPlaces(features: number) {
   places(); // a file that is wrong already is refused, not replaced
   const link = join(home(), "config.toml");
   const there = existsSync(link);
-  const file = there ? realpathSync.native(link) : link;
+  let file = link;
+  // Not the real path of the file itself: Linux can't tell it while another change replaces the file.
+  while (there && lstatSync(file).isSymbolicLink())
+    file = resolve(realpathSync.native(dirname(file)), readlinkSync(file));
   const old = there ? readFileSync(file, "utf8") : "";
   // The file is right and holds nothing but this one number, so such a line can't be part of anything else.
   const line = /^(\s*(?:features|"features"|'features')[ \t]*=[ \t]*)[^\s#]+/m;
