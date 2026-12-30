@@ -2,7 +2,8 @@
 import { parseArgs } from "node:util";
 
 import { projectOf } from "../actions/start.ts";
-import { mapCheck, mapStatus } from "../app-checks/map.ts";
+import { mapCheck } from "../app-checks/map-check.ts";
+import { mapStatus } from "../app-checks/map.ts";
 import { projectFolder, USAGE } from "./shared.ts";
 
 export async function map(args: string[]) {

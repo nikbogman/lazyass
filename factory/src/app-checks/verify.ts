@@ -1,19 +1,18 @@
 // The Verifier's step: start the app, let the agent try the change in a browser, and say what came of it.
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import type { Mcp } from "../agents/adapter.ts";
 import { produce } from "../agents/agents.ts";
-import { blocks, requestPart, said, specPart, tail } from "../agents/prompt.ts";
+import { blocks, requestPart, said, specPart } from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
 import { discardNoise, headOf } from "../branch.ts";
 import { messageOf } from "../errors.ts";
-import { featureDir, ROOT, screenshotDir, worktreeDir } from "../paths.ts";
+import { featureDir, screenshotDir, worktreeDir } from "../paths.ts";
 import { between } from "../run/steer.ts";
 import { type Finding, log, type State, update } from "../state.ts";
-import { findBrowser, type Options, TOOLS } from "./browser.ts";
+import { findBrowser } from "./browser.ts";
+import { browserMcp, removeProfile, startApp } from "./start-app.ts";
 
-const START_TIMEOUT = 3 * 60_000;
 /** The finding for an app that did not start. The Verifier numbers from V1. */
 const NO_START = "V0";
 
@@ -30,60 +29,6 @@ export function appHelp(s: State, blocking: Finding[]): string | undefined {
       blocking.some((f) => f.id === NO_START) &&
       `The app did not start with \`${s.config.verify.start}\`. It said (don't copy this into your notes):\n${s.appFailure}`,
   );
-}
-
-export const browserMcp = (o: Options): Mcp => ({
-  name: "browser",
-  command: [process.execPath, join(ROOT, "src", "app-checks", "browser.ts"), JSON.stringify(o)],
-  tools: TOOLS.map((t) => t.name),
-});
-
-export function removeProfile(profile: string) {
-  try {
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-  } catch {
-    // Still held: the next check removes it.
-  }
-}
-
-/** Starts `verify.start` in `cwd`, its output in `file`, and waits for its ready line. */
-export async function startApp(
-  cwd: string,
-  file: string,
-  command: string,
-): Promise<{ stop: () => Promise<unknown> } & ({ url: string } | { failure: string })> {
-  rmSync(file, { force: true });
-  // Detached, so that it outlives us for the moment it needs to stop the app.
-  const holder = Bun.spawn([process.execPath, join(ROOT, "src", "app-checks", "keep-app.ts"), file, command], {
-    cwd,
-    detached: true,
-    stdio: ["pipe", "ignore", "ignore"],
-    windowsHide: true,
-  });
-  let exited = false;
-  const gone = holder.exited.then(() => (exited = true));
-  const stop = () => {
-    void holder.stdin.end();
-    return gone;
-  };
-  const end = Date.now() + START_TIMEOUT;
-  for (;;) {
-    const over = exited; // read before the log, so a last line isn't missed
-    const out = existsSync(file) ? readFileSync(file, "utf8") : "";
-    const line = /^ready (\S+)[ \t]*\r?\n/m.exec(out)?.[1];
-    const url = /^http:\/\/127\.0\.0\.1:\d{1,5}\/?$/.exec(line ?? "")?.[0];
-    if (url && URL.canParse(url) && !over) return { stop, url };
-    const why =
-      line && !url
-        ? `It printed "ready ${line}": only http://127.0.0.1:<port> is accepted.`
-        : over
-          ? "It ended before the app was ready."
-          : Date.now() > end
-            ? `No "ready http://127.0.0.1:<port>" line within ${START_TIMEOUT / 1000}s.`
-            : undefined;
-    if (why) return { stop, failure: `${why}\n${tail(out.trim())}` };
-    await Bun.sleep(100);
-  }
 }
 
 /** Adds what blocks to `review`, the last one. */

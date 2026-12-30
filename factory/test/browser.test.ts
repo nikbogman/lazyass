@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { findBrowser, resolverRules } from "../src/app-checks/browser.ts";
-import { removeProfile } from "../src/app-checks/verify.ts";
+import { removeProfile } from "../src/app-checks/start-app.ts";
 import { killTree } from "../src/process.ts";
 import { REPO, until } from "./helpers.ts";
 
