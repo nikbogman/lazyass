@@ -3,7 +3,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { usageLimit } from "../src/agents/adapter.ts";
+import { usageLimit } from "../src/agents/usage-limit.ts";
 import { cleanup, until, world } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
