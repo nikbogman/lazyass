@@ -44,12 +44,16 @@ async function shown(s: State, named: string): Promise<string | undefined> {
   if (own === undefined || real === undefined) return;
   const both = [own, real];
   // Also what would break out of the backticks, or fill the screen.
-  if (both.some((p) => p.length > 200 || /[`:\p{Cc}\p{Cf}]|[. ](\/|$)/u.test(p))) return;
+  if (both.some((p) => p.length > 200 || /[`:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|[. ](\/|$)/u.test(p))) return;
   const kept = new Set([...s.copied, ...s.setupFiles].map((p) => p.toLowerCase()));
   const hidden = [".git", ...offLimits(s)];
   if (both.some((p) => kept.has(p.toLowerCase()) || hidden.some((pattern) => matches(p, pattern)))) return;
-  // The rules of the main checkout too: an agent can edit the worktree's .gitignore.
-  if ((await ignored(s.project, both)).length || (await ignored(wt, both)).length) return;
+  try {
+    // The rules of the main checkout too: an agent can edit the worktree's .gitignore.
+    if ((await ignored(s.project, both)).length || (await ignored(wt, both)).length) return;
+  } catch {
+    return; // git can't answer for a path behind a linked folder
+  }
   return own;
 }
 
@@ -71,6 +75,20 @@ async function words(s: State, call: ToolCall): Promise<string> {
 /** When a line was last written, by any of them. */
 let wrote = 0;
 
+/** Never fails: it runs where a failure would stop the work, or lose what an agent answered. */
+function remove(file: string) {
+  try {
+    rmSync(file, { force: true });
+  } catch {
+    // Another program may hold it, as a virus scanner does on Windows. Emptied, it shows nothing.
+    try {
+      writeFileSync(file, "");
+    } catch {
+      // the next line replaces it
+    }
+  }
+}
+
 /** The line of one agent or command, from now until `end`. */
 export function liveLine(s: State) {
   // ponytail: one file per feature. Two agents of one feature at once need a line each, or one that says whose it is.
@@ -79,6 +97,7 @@ export function liveLine(s: State) {
   let latest: ToolCall;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let isOver = false;
+  remove(file); // one that was left behind says nothing about this one
   async function write() {
     timer = undefined;
     wrote = Date.now();
@@ -99,7 +118,7 @@ export function liveLine(s: State) {
     end() {
       isOver = true;
       clearTimeout(timer);
-      rmSync(file, { force: true });
+      remove(file);
     },
   };
 }

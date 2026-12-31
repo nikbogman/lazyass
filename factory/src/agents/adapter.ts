@@ -90,21 +90,27 @@ function toolCall(name: unknown, input: unknown): ToolCall {
 export const toolCallsIn = (line: string): ToolCall[] =>
   contentOf(parsed(line)).flatMap((c) => (c.type === "tool_use" ? [toolCall(c.name, c.input)] : []));
 
+/**
+ * Whether a line that could not be read may be part of an event. A line that was cut off has its start, and the rest of
+ * one has its end. An event may hold a file or what a check printed, and an error can reach the pull request.
+ */
+const isPartOfEvent = (line: string) => line.startsWith("{") || line.endsWith("}");
+
 /** What a run of the CLI came to, from its `stream-json` output. */
 export function claudeAnswer(run: { code: number; out: string; err: string }, level: Level): Response {
   let answer: Record<string, unknown> | undefined;
-  /** Lines that are no events, such as an error in plain words or a line that was cut off. */
+  /** Lines that are no events, nor part of one, such as an error in plain words. */
   const stray: string[] = [];
   /** What the CLI itself said in place of an answer of the model, such as that a limit is reached. */
   let said = "";
   for (const line of run.out.split("\n")) {
     const event = parsed(line);
-    if (!event) stray.push(line);
-    else if (event.type === "result") answer = event;
-    else if (event.error)
+    if (event?.type === "result") answer = event;
+    else if (event?.type === "assistant" && event.error)
       said = contentOf(event)
         .map((c) => (isText(c.text) ? c.text : ""))
         .join("");
+    else if (!event && !isPartOfEvent(line.trim())) stray.push(line);
   }
   if (!answer) {
     const why = run.err.trim() || stray.join("\n").trim() || said;
