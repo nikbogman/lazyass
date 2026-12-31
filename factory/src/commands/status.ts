@@ -13,7 +13,7 @@ import { pauseFile } from "../run/mail.ts";
 import type { State } from "../state.ts";
 import { step } from "../step.ts";
 import { queuedText, reviveApart } from "./shared.ts";
-import { usage } from "./usage.ts";
+import { duration, usage } from "./usage.ts";
 
 export function summary(s: State): string {
   if (s.status === "done") return `[${s.name}] done: ${s.prUrl}`;
@@ -39,12 +39,13 @@ function warning(s: State, { other, files }: Overlap): string {
   return `Overlap: [${other.name}] also touches ${files.join(", ")}. Run one after the other: ${advice}`;
 }
 
-const details = ({ state: s, overlaps: others, pending, runs }: Details) =>
+const details = ({ state: s, overlaps: others, pending, runs, live }: Details) =>
   [
     // Its answers are lines of their own.
     s.status === "waiting" && s.question.includes("\n")
       ? `[${s.name}] waiting for an answer: ${s.question}\n`
       : summary(s),
+    live && `Now: ${live.text} (${duration(Date.now() - live.since)})`,
     ...others.map((o) => warning(s, o)),
     s.status === "stuck" && s.reason,
     ...pending.map((m) => `Message not handled yet: ${m.words}`),

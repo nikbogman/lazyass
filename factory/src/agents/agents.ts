@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 
 import { forbidden, listForbidden } from "../branch.ts";
 import { isLevel, type Level, LEVELS } from "../config.ts";
+import { liveLine } from "../live.ts";
 import { worktreeDir } from "../paths.ts";
 import { tail } from "../process.ts";
 import { block, stuck, waitForLimit } from "../run/end.ts";
@@ -34,6 +35,7 @@ export async function callAgent(
   { level, min, part, ...job }: Job,
   record: (call: object) => void,
   wait: (until: number) => Promise<void>,
+  watch?: () => ReturnType<typeof liveLine>,
 ): Promise<Response> {
   const { meta, body } = markdown(`agents/${agent}.md`);
   if (!isLevel(meta.level) || !meta.effort) throw new Error(`agents/${agent}.md needs a level and an effort.`);
@@ -50,7 +52,8 @@ export async function callAgent(
   const run = await adapter();
   for (;;) {
     const began = Date.now();
-    const r = await run(request);
+    const live = watch?.();
+    const r = await run({ ...request, onTool: live && ((call) => live.tool(call)) }).finally(() => live?.end());
     record({
       agent,
       level: request.level,
@@ -74,7 +77,8 @@ const titled = (agent: Name) => agent[0]!.toUpperCase() + agent.slice(1);
 export async function runAgent(s: State, agent: Name, job: Omit<Job, "cwd" | "min">): Promise<Response> {
   const own = { ...job, cwd: worktreeDir(s.name), min: s.config.level };
   const record = (call: object) => log(s.name, { step: step(s), ...call });
-  const r = await callAgent(agent, own, record, (until) => waitForLimit(s, until));
+  const wait = (until: number) => waitForLimit(s, until);
+  const r = await callAgent(agent, own, record, wait, () => liveLine(s));
   const bad = await forbidden(s);
   if (bad.size) block(s, `The ${titled(agent)} touched forbidden files: ${listForbidden(bad)}. Nothing was pushed.`);
   return r;

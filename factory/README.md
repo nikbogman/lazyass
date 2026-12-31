@@ -90,6 +90,8 @@ lazyass app                                            # the same in a page in y
 
 A message is read between two steps. Finished or stuck work takes one too, until its pull request is merged or closed: a question is answered, and a change is built in the same branch and pull request. [More about changing it](docs/spec.md#changing-finished-or-stuck-work). If lazyass has a question, the status is `waiting for an answer`, and `lazyass status <name>` shows it with the answers to pick from. Answer with `steer`, in your own words or with those of an answer. At a Claude usage limit it waits and continues by itself.
 
+`lazyass status <name>` of a running feature also says [what its agent does now](docs/spec.md#the-live-line), and for how long. The page shows the same.
+
 At most 3 features run at a time, across all projects, unless you set another number in `config.toml` in `~/.lazyass` (`LAZYASS_HOME`); the file is optional:
 
 ```toml

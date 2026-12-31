@@ -28,7 +28,7 @@ The page shows the title of a thread, and its address has the name. The project 
 | `bigger-letters` | None that can be shown, so its name | Stuck because the factory itself failed |
 | `yearly-overview` | Films seen each year | Stopped unexpectedly |
 | `readable-dates` | Readable dates | Ready to merge, with two screenshots and three documents |
-| `star-filter` | Show only films with 4 stars or more | Building task 2 of 3 |
+| `star-filter` | Show only films with 4 stars or more | Building task 2 of 3, with a line that says it changes a file with a long path |
 | `person-page` | None yet, so its name | Getting started |
 | `offline-mode` | Work without a connection | Waits for a usage limit |
 | `dark-covers` | Darker covers at night | Paused by the user, and changes the same files as `star-filter` |

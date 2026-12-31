@@ -43,6 +43,11 @@ export type Thread = {
   step: string;
   /** Who works now. */
   agent?: string;
+  /**
+   * What the agent, `setup` or `check` does right now, and since when it works. `text` is Markdown: fixed words, with a
+   * path or a command of the project in backticks. Missing if nothing is known.
+   */
+  live?: { text: string; since: number };
   /** What can be done now. The page shows a button for each and has no rules of its own. */
   actions: ThreadAction[];
   /** While `waiting`. A `cancelled` thread has the one that was still open, if nothing else in the thread has it. */

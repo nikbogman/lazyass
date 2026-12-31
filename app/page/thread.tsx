@@ -32,11 +32,29 @@ function doneOf({ tasks }: Thread, one: string, more: string): string {
   return `${done} of ${tasks.length} tasks ${done === 1 ? one : more} done`;
 }
 
+/** What the agent does right now. The time counts here. A screen reader isn't told of it: it changes all the time. */
+function Live({ text, since }: NonNullable<Thread["live"]>) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - since) / 1000));
+  const time = seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+  return (
+    <div className="live">
+      <Markdown>{text}</Markdown>
+      <span className="note muted">{time}</span>
+    </div>
+  );
+}
+
 function Working({ thread }: { thread: Thread }) {
   if (thread.agent === "dispatcher" && thread.step === "dispatch")
     return (
       <>
         <Lead>I'm working out who should take this</Lead>
+        {thread.live ? <Live {...thread.live} /> : null}
         <p>You don't need to do anything. If something is unclear, I ask here.</p>
       </>
     );
@@ -45,6 +63,7 @@ function Working({ thread }: { thread: Thread }) {
   return (
     <>
       <Lead>{now ? `Building task ${now} of ${thread.tasks.length}` : stateOf(thread).text}</Lead>
+      {thread.live ? <Live {...thread.live} /> : null}
       {isReading(thread) ? null : <Tasks tasks={thread.tasks} now={now} />}
       <p>Nothing needed from you.{isReviewed ? " The Reviewer looks at it when I'm done." : ""}</p>
     </>

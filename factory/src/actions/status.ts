@@ -3,6 +3,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
+import { type LiveLine, readLive } from "../live.ts";
 import { featureDir, home } from "../paths.ts";
 import { messageText, pending } from "../run/mail.ts";
 import { load, type State } from "../state.ts";
@@ -22,6 +23,8 @@ export type Details = {
   /** The messages not handled yet, oldest first. */
   pending: { id: string; words: string }[];
   runs: AgentRun[];
+  /** What it does now, if that is known. */
+  live?: LiveLine;
 };
 
 /** Every feature, by name. A folder without a state is a start that has not finished. */
@@ -45,6 +48,7 @@ export const detailsOf = (state: State, others: Overlap[]): Details => ({
   overlaps: others,
   pending: pending(state).map((id) => ({ id, words: messageText(state.name, id) })),
   runs: agentRuns(state.name),
+  live: readLive(state),
 });
 
 /** `find`: for a caller that asks again and again, and need not have git look each time. */

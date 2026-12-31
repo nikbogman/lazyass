@@ -37,7 +37,7 @@ Run it in the background, show the reply word for word, then `lazyass status <na
 
 **Pause and resume**: `lazyass pause <name>` (`--now` to stop mid-task), `lazyass resume <name>`. `resume` also continues a feature that is `dead` (after a crash or reboot), stuck with `Handover failed` once that problem is fixed, or stuck with `lazyass failed`: that one goes on from the step where it failed. After resuming, wait with `status --wait` again.
 
-**Ask**: `lazyass status` for everything, `lazyass status <name>` for one. Screenshots of a checked change are in the folder on its `Screenshots:` line. What it cost is on its `Used:` line; with a subscription, nothing extra is paid.
+**Ask**: `lazyass status` for everything, `lazyass status <name>` for one. A running one has a `Now:` line with what it does right now. Screenshots of a checked change are in the folder on its `Screenshots:` line. What it cost is on its `Used:` line; with a subscription, nothing extra is paid.
 
 **Overlap**: an `Overlap:` line, or `(overlaps with ...)`, means that two unfinished features touch the same files. Show the warning to the user. Don't pause anything unless they ask.
 

@@ -360,7 +360,10 @@ async function main() {
     // These three hold the three places.
     (async () => {
       const request = "Let me see only the films with 4 stars or more.";
-      await (await start("star-filter", request, { ...planned, plan: [PLAN, PLAN, PLAN] })).atGate();
+      // With the live line, on a path that is long.
+      const long = `src/${"films-with-many-stars/".repeat(4)}list.ts`;
+      const build = [parts[0], { ...parts[1], tools: [{ kind: "change", path: long }] }, parts[2]];
+      await (await start("star-filter", request, { ...planned, build, plan: [PLAN, PLAN, PLAN] })).atGate();
     })(),
     (async () => {
       const agents = { dispatch: [{ gate: "g", kind: "ok" }] };

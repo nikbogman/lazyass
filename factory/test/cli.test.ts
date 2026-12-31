@@ -37,7 +37,8 @@ test("the claude argv", () => {
     "Bash(git push:*)",
     "Read(./secret.txt)",
     "--output-format",
-    "json",
+    "stream-json",
+    "--verbose",
   ]);
   expect(claudeArgs("strong", "high", permissions)).toContain("opus");
   expect(claudeArgs("max", "high", permissions)).toContain("fable");

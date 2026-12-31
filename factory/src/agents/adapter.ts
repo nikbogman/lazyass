@@ -7,7 +7,14 @@ import { usageLimit } from "./usage-limit.ts";
 export type Permissions = { tools: string[]; allow: string[]; deny: string[] };
 /** An MCP server over stdio for this agent, and the tools of it that the agent may use. */
 export type Mcp = { name: string; command: string[]; tools: string[] };
+/** What an agent is doing, in kinds of our own. `path` and `command` are as the agent wrote them: untrusted. */
+export type ToolCall =
+  | { kind: "read" | "change"; path?: string }
+  | { kind: "run"; command?: string }
+  | { kind: "search" | "browse" | "other" };
 export type Request = {
+  /** Told of each tool call while the agent works. */
+  onTool?: (call: ToolCall) => void;
   mcp?: Mcp;
   agent: string;
   instructions: string;
@@ -49,8 +56,74 @@ export function claudeArgs(level: Level, effort: string, p: Permissions, mcp?: M
     ["--tools", p.tools.join(",")],
     ["--allowedTools", ...p.allow, ...tools],
     ["--disallowedTools", ...p.deny],
-    ["--output-format", "json"],
+    ["--output-format", "stream-json"], // one line per event, so that tool calls are seen as they happen
+    ["--verbose"], // which stream-json needs with -p
   ].flat();
+}
+
+function parsed(line: string): Record<string, unknown> | undefined {
+  try {
+    const v: unknown = JSON.parse(line);
+    return isTable(v) ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The blocks of a message of the agent. */
+function contentOf(event: Record<string, unknown> | undefined): Record<string, unknown>[] {
+  if (event?.type !== "assistant" || !isTable(event.message) || !Array.isArray(event.message.content)) return [];
+  return event.message.content.filter(isTable);
+}
+
+function toolCall(name: unknown, input: unknown): ToolCall {
+  const given = isTable(input) ? input : {};
+  const text = (v: unknown) => (isText(v) ? v : undefined);
+  if (name === "Read") return { kind: "read", path: text(given.file_path) };
+  if (name === "Edit" || name === "Write") return { kind: "change", path: text(given.file_path) };
+  if (name === "Bash") return { kind: "run", command: text(given.command) };
+  if (name === "Glob" || name === "Grep") return { kind: "search" };
+  return { kind: isText(name) && name.startsWith("mcp__") ? "browse" : "other" };
+}
+
+/** The tool calls in one line of the CLI's `stream-json` output. */
+export const toolCallsIn = (line: string): ToolCall[] =>
+  contentOf(parsed(line)).flatMap((c) => (c.type === "tool_use" ? [toolCall(c.name, c.input)] : []));
+
+/** What a run of the CLI came to, from its `stream-json` output. */
+export function claudeAnswer(run: { code: number; out: string; err: string }, level: Level): Response {
+  let answer: Record<string, unknown> | undefined;
+  /** What the CLI itself said in place of an answer of the model, such as that a limit is reached. */
+  let said = "";
+  for (const line of run.out.split("\n")) {
+    const event = parsed(line);
+    if (event?.type === "result") answer = event;
+    else if (event?.type === "assistant" && event.error)
+      said = contentOf(event)
+        .map((c) => (isText(c.text) ? c.text : ""))
+        .join("");
+  }
+  if (!answer) {
+    // Only what stands before the first event is plain text, such as an error in words. All from there on may be an
+    // event, or a piece of one: it may hold a file or what a check printed, and an error can reach the pull request.
+    const at = run.out.indexOf('{"');
+    const plain = at < 0 ? run.out : run.out.slice(0, at);
+    const why = run.err.trim() || plain.trim() || said;
+    const text = why.slice(-2000) || `claude exited with ${run.code}`;
+    return { ok: false, text, resetsAt: usageLimit(text) ?? usageLimit(said), model: MODELS[level], denials: [] };
+  }
+  const { modelUsage, total_cost_usd: cost, permission_denials: denials } = answer;
+  const ok = run.code === 0 && !answer.is_error;
+  const text = [answer.result, answer.subtype].find(isText) ?? "";
+  return {
+    ok,
+    text,
+    resetsAt: ok ? undefined : usageLimit(text),
+    model: (isTable(modelUsage) && Object.keys(modelUsage).join(",")) || MODELS[level],
+    usage: answer.usage,
+    costUsd: isNumber(cost) ? cost : undefined,
+    denials: Array.isArray(denials) ? denials : [],
+  };
 }
 
 const claude: Adapter = async (r) => {
@@ -64,29 +137,9 @@ const claude: Adapter = async (r) => {
     input: `${r.instructions}\n\n${r.prompt}`,
     timeoutMs: 30 * 60_000,
     env,
+    onLine: r.onTool && ((line) => toolCallsIn(line).forEach(r.onTool!)),
   });
-  let answer: unknown;
-  try {
-    answer = JSON.parse(run.out);
-  } catch {
-    // Not JSON: it failed before it got to an answer.
-  }
-  if (!isTable(answer)) {
-    const text = (run.err || run.out).trim().slice(-2000) || `claude exited with ${run.code}`;
-    return { ok: false, text, resetsAt: usageLimit(text), model: MODELS[r.level], denials: [] };
-  }
-  const { modelUsage, total_cost_usd: cost, permission_denials: denials } = answer;
-  const ok = run.code === 0 && !answer.is_error;
-  const text = [answer.result, answer.subtype].find(isText) ?? "";
-  return {
-    ok,
-    text,
-    resetsAt: ok ? undefined : usageLimit(text),
-    model: (isTable(modelUsage) && Object.keys(modelUsage).join(",")) || MODELS[r.level],
-    usage: answer.usage,
-    costUsd: isNumber(cost) ? cost : undefined,
-    denials: Array.isArray(denials) ? denials : [],
-  };
+  return claudeAnswer(run, r.level);
 };
 
 export type Login = "connected" | "logged_out" | "not_installed";

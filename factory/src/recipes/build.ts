@@ -5,6 +5,7 @@ import { builderPermissions } from "../agents/permissions.ts";
 import { blocks, checksPart, mapNote, offLimitsPart, quickCheckPart, specPart } from "../agents/prompt.ts";
 import { commitAll, discardNoise, hasNewWork } from "../branch.ts";
 import type { Level } from "../config.ts";
+import { liveLine } from "../live.ts";
 import { worktreeDir } from "../paths.ts";
 import { exec, tail } from "../process.ts";
 import { block, stuck } from "../run/end.ts";
@@ -24,7 +25,10 @@ const CHECK_TIMEOUT = 15 * 60_000;
 /** Returns what failed, or nothing. */
 export async function commands(s: State, list: string[]): Promise<string | undefined> {
   for (const command of list) {
-    const r = await exec(command, { cwd: worktreeDir(s.name), timeoutMs: CHECK_TIMEOUT });
+    const live = liveLine(s);
+    live.tool({ kind: "run", command });
+    const run = exec(command, { cwd: worktreeDir(s.name), timeoutMs: CHECK_TIMEOUT });
+    const r = await run.finally(() => live.end());
     log(s.name, { command, code: r.code });
     if (r.code !== 0) return `\`${command}\` exited with ${r.code}:\n${tail(`${r.out}\n${r.err}`.trim())}`;
   }

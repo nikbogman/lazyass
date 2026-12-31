@@ -3,7 +3,7 @@ import type { AgentRun } from "../actions/usage.ts";
 
 const dollars = (n: number) => `$${n.toFixed(2)}`;
 
-function duration(ms: number): string {
+export function duration(ms: number): string {
   const seconds = Math.round(ms / 1000);
   if (seconds < 60) return `${seconds} s`;
   const minutes = Math.round(seconds / 60);
