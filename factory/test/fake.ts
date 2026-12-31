@@ -3,11 +3,14 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import type { Request, Response } from "../src/agents/adapter.ts";
+import type { Request, Response, ToolCall } from "../src/agents/adapter.ts";
 
 type Step = { write?: Record<string, string>; delete?: string[]; commit?: boolean };
-/** `gate`: wait for the test (see `atGate` in helpers.ts). `limit`: fail at the usage limit, which resets in so many ms. */
-type Control = { gate?: string; limit?: number; hang?: boolean };
+/**
+ * `gate`: wait for the test (see `atGate` in helpers.ts). `limit`: fail at the usage limit, which resets in so many ms.
+ * `tools`: what it says that it does, one after the other, each held at its own gate.
+ */
+type Control = { gate?: string; limit?: number; hang?: boolean; tools?: (ToolCall & { gate?: string })[] };
 type Build = Step & Control & { steps?: Step[]; fail?: string };
 /** What a Planner, Explorer or Reviewer writes; null writes nothing. */
 type Answer = string | null | (Control & { text?: string });
@@ -54,11 +57,16 @@ export default async function fake(r: Request): Promise<Response> {
     await child.exited;
   };
   /** The limited answer, if this call is one. */
+  const held = async (gate: string) => {
+    writeFileSync(join(dir, `at-${gate}`), "");
+    while (!existsSync(join(dir, `go-${gate}`))) await Bun.sleep(50);
+  };
   const control = async (c: Control): Promise<Response | undefined> => {
-    if (c.gate) {
-      writeFileSync(join(dir, `at-${c.gate}`), "");
-      while (!existsSync(join(dir, `go-${c.gate}`))) await Bun.sleep(50);
+    for (const { gate, ...call } of c.tools ?? []) {
+      r.onTool?.(call);
+      if (gate) await held(gate);
     }
+    if (c.gate) await held(c.gate);
     if (c.limit) return { ...done, ok: false, text: "You've hit your session limit", resetsAt: Date.now() + c.limit };
     if (c.hang) await hang();
   };
@@ -199,6 +207,6 @@ export default async function fake(r: Request): Promise<Response> {
     }
   }
   if (limited) return limited; // after the writes: a limited Builder leaves work behind
-  await control({ gate: build.gate, hang: build.hang });
+  await control({ gate: build.gate, hang: build.hang, tools: build.tools });
   return build.fail ? { ...done, ok: false, text: build.fail } : done;
 }

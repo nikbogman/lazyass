@@ -129,12 +129,20 @@ Config, the start script, the browser's protection and the upkeep of the map are
 - **Only made-up data,** and screenshots stay on the machine.
 - **`lazyass map check` reports and changes nothing.** The [factory-map](../../skills/factory-map/SKILL.md) skill makes the corrections.
 
+## The live line
+
+A running feature says what it does right now and for how long, on the page and in `status <name>`: "Reading `src/films.ts`", "Changing a file", "Running `bun test`", "Searching the files".
+
+- **It comes from the agent's tool calls,** so it costs no usage. The adapter turns them into its own kinds: reads, searches, changes, runs, browses. `setup` and `check` have a line too.
+- **Only fixed words, paths inside the worktree and the project's own `check` and `setup` commands.** Never file contents, other arguments, or the name of an off-limits, copied or git-ignored file. Anything else becomes general words, such as "Reading a file".
+- **It is not part of `state.json`:** it changes too often. It is in `live.json` in the feature's folder, written at most once a second, removed when the step ends, and ignored if its run is gone.
+
 ## Commands
 
 | Command | Does |
 |---|---|
 | `start` | Checks that a pull request will be possible (`origin`, `gh` logged in), creates the branch and worktree and starts the run, or queues it. `--from <name>` [builds on another feature](#building-on-another-feature) |
-| `status` | One line per feature, or details of one, with the feature it [builds on](#building-on-another-feature) and its chosen level, if any, and the number, time and cost at API prices of its agent runs. Warns when unfinished features [touch the same files](#commands). `--wait` returns when the run ends, also the run of a queued feature |
+| `status` | One line per feature, or details of one, with [what a running one does now](#the-live-line), the feature it [builds on](#building-on-another-feature) and its chosen level, if any, and the number, time and cost at API prices of its agent runs. Warns when unfinished features [touch the same files](#commands). `--wait` returns when the run ends, also the run of a queued feature |
 | `steer` | Passes a message to a feature. The Dispatcher decides whether it is a question, an answer or a change. An answer starts the run again, or queues it, and so does a message to [finished or stuck work](#changing-finished-or-stuck-work) |
 | `pause` | Stops after the current task or step. `--now` stops at once. A queued feature is paused at once |
 | `resume` | Continues a feature that is paused, whose run was killed, whose handover failed, or in which lazyass itself failed, or queues it. A queued one keeps its position |

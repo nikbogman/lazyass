@@ -1204,6 +1204,32 @@ describe.skipIf(!installed)("the page", () => {
     expect(w.state().status).toBe("done");
   });
 
+  test("shows what the agent does now, at both widths, until that step is over", async () => {
+    const long = `src/${"a-rather-long-folder-name/".repeat(4)}films.ts`;
+    const tools = [
+      { kind: "read", path: "check.ts", gate: "read" },
+      { kind: "change", path: long, gate: "change" },
+    ];
+    const w = world({ scenario: { build: [{ tools, write: { "feature.txt": "done" }, commit: true }] } });
+    const { port, link } = await app(w, copyOf(w, { packages: true }));
+    await w.cli(["start", "--name", "feat", "add the feature"]);
+    await w.atGate("read");
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.open("/threads/feat");
+    await page.wait("check.ts");
+    w.go("read");
+    await page.wait("a-rather-long-folder-name/films.ts");
+    const desktop = { screen: "desktop", width: 1440, height: 900 };
+    await page.open(pathOf(link), desktop);
+    await page.open("/threads/feat", desktop);
+    await page.wait("films.ts", "desktop");
+    w.go("change");
+    await page.wait("films.ts", "phone", { gone: true });
+    await w.cli(["status", "feat", "--wait"]);
+    expect(await page.problems()).toBe("None.");
+  });
+
   test("keeps the groups as the user left them", async () => {
     const w = world({ scenario: { dispatch: ["question"] } });
     await w.feature();

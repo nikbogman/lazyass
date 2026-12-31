@@ -97,7 +97,7 @@ export function screenshotsOf(name: string): string[] {
   }
 }
 
-export function threadOf({ state, overlaps, pending, runs }: Details, project: Project): Thread {
+export function threadOf({ state, overlaps, pending, runs, live }: Details, project: Project): Thread {
   // Its run may have ended well since this was read. What a run that is gone has saved is final.
   const s = isStopped(state) ? (load(state.name) ?? state) : state;
   const stopped = isStopped(s);
@@ -120,6 +120,7 @@ export function threadOf({ state, overlaps, pending, runs }: Details, project: P
     status: stopped ? "stopped" : s.status,
     isComplete: s.status === "done" && !s.blocked,
     step: step(s),
+    live: stopped ? undefined : live,
     agent: s.status === "running" && !stopped && !limitUntil ? (s.ended ? "dispatcher" : AGENT_OF[s.phase]) : undefined,
     actions: allowed(s).filter((action) => action !== "message" || !isOver),
     question: questionOf(s, pending.length > 0),

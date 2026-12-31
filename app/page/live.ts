@@ -15,6 +15,7 @@ const isThread = shape<Thread>({
   isComplete: isFlag,
   step: isText,
   agent: maybe(isText),
+  live: maybe(shape({ text: isText, since: isNumber })),
   actions: listOf(oneOf(["message", "pause", "resume", "update", "cancel"])),
   question: maybe(
     shape({

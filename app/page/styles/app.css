@@ -456,3 +456,13 @@ body {
     padding: calc(8px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
   }
 }
+/* what the agent does right now, with how long it has worked */
+.live {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+}
+.live > .md {
+  min-width: 0;
+}

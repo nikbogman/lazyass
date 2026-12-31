@@ -20,7 +20,8 @@ export const refOf = (name: string) => `refs/heads/${branchOf(name)}`;
 /** The feature that a branch is of, if it is one's. */
 export const featureOf = (branch: string) => (branch.startsWith(PREFIX) ? branch.slice(PREFIX.length) : undefined);
 
-async function ignored(cwd: string, paths: string[]): Promise<string[]> {
+/** Which of these paths the ignore rules of a checkout match. */
+export async function ignored(cwd: string, paths: string[]): Promise<string[]> {
   if (!paths.length) return [];
   const r = await gitTry(cwd, ["check-ignore", "--no-index", "-z", "--stdin"], paths.join("\0") + "\0");
   if (r.code > 1) throw new Error(`git check-ignore failed: ${r.err}`);

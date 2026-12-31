@@ -10,6 +10,7 @@ A conversation: what the user asked, what was said since, and how it stands now.
 - At the top is the title that the Dispatcher gave the thread, with its state under it. It is in the browser's tab too, and in the question before cancelling. Without a title the name of the thread stands there. A change may bring a new title. On a phone the project's name is there too.
 - What the user wrote is on the right. Agents are on the left, each with its name. What an agent does, such as "writes the code", is only said the first time.
 - A thread that is being built says which task it is at, such as "Building task 2 of 3", with a list of all tasks.
+- Under that is one line with what the agent does right now, such as "Reading `films.ts`" or "Running `bun test`", and how long it has worked, which counts up. It is also there for the project's setup and checks. If nothing is known, there is no line.
 - If another unfinished thread changes some of the same files, it says so, with a link to that thread. If two have the same title, the name is behind it.
 - A question from an agent is shown large, with what was found and why it asks.
 - Most questions have 2 to 4 answers to tap. Each says what it leads to, and maybe an example. The first is recommended, in purple. The text field says "Or type your own answer".
@@ -43,6 +44,7 @@ A conversation: what the user asked, what was said since, and how it stands now.
 - Ask `readable-dates` for a change: it says "Reading your message", then goes on. "Dates are written out everywhere" and its screenshots are above the change all the time, "The new way" is below it at the end, and it is "Ready to merge" again.
 - Tell `csv-import` how to go on: it goes on and ends as "Ready to merge".
 - Open `watch-later`: it says "Merged without your change" and that the change is on the branch `lazyass/watch-later`, and has "New request" in place of the text field.
+- Open `star-filter`: under "Building task 2 of 3" is "Changing" with a long path ending in `list.ts`, which wraps, and a time that counts up.
 - Send `star-filter` a message: "This is read after the current step." is under it. A reply of the Dispatcher follows within half a minute, and that line is gone.
 - Resume `bigger-letters`: it says at which step the factory failed, goes on, and ends as done.
 - Pause `person-page`: it says that it pauses after this step, and some seconds later "Paused by you". Resume it: it goes on.
