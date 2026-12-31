@@ -44,7 +44,7 @@ import { baseFor } from "./base.ts";
 import { Halt, Redirect, undoUpdate } from "./end.ts";
 import { dropText, handoverFailure, pullRequest } from "./pull-request.ts";
 import { prepare } from "./setup.ts";
-import { between, finish, finishPublished } from "./steer.ts";
+import { between, finish, finishPublished, quiet } from "./steer.ts";
 
 /**
  * Why the branch has to be updated from the commit `main`: nothing if it has all of it already,
@@ -76,6 +76,7 @@ async function fetchMain(s: State) {
       return await baseFor(s);
     } catch (e) {
       if (tries === 3) {
+        await quiet();
         update(s, { status: "stuck", reason: handoverFailure(s, e) });
         throw new Halt();
       }
@@ -321,6 +322,7 @@ export async function updateFromMain(s: State) {
     } catch (undo) {
       // Resume goes on with the update from its merge commit.
       const reason = `The update from ${name} failed, and so did undoing it: ${messageOf(undo)}\nFix the problem, then: lazyass resume ${s.name}`;
+      await quiet();
       update(s, { status: "stuck", phase: "update", reason });
       throw new Halt();
     }

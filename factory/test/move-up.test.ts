@@ -147,7 +147,9 @@ describe.concurrent("moving up", () => {
     w.go("a");
     expect(await wait(w)).toStartWith("[feat] done");
     const reply = w.calls().find((c) => c.permissions.allow.includes("Edit(./.lazyass/reply.md)"));
-    expect(reply.prompt).toContain("A changed spec uses `feature`");
+    // Read while it was still a quick. The change goes on as the feature it has moved up to.
+    expect(reply).toBeDefined();
+    expect(w.state().recipe).toBe("feature");
     const planner = of(w, "planner")[0].prompt;
     for (const part of ["use golden stars", WHY]) expect(planner).toContain(part);
     expect(sh(w.origin, "git", "log", "-p", "main..lazyass/feat")).not.toContain("use golden stars");

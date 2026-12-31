@@ -63,7 +63,10 @@ function stuckness(s: State, lastStep: string | undefined): { reason?: string; n
 
 /** An older version may have left one that was answered, so of those a cancelled thread shows none. */
 function questionOf(s: State, isBeingAnswered: boolean): Question | undefined {
-  if (s.status === "waiting") return { ...parseQuestion(s.question), message: askedInReplyTo(s) };
+  // A running one has it while the work goes on, unless an answer is on its way. A woken one is about to wait.
+  const whileRunning = s.status === "running" && !s.ended && !isBeingAnswered ? s.question : undefined;
+  const open = s.status === "waiting" ? s.question : whileRunning;
+  if (open !== undefined) return { ...parseQuestion(open), message: askedInReplyTo(s) };
   const left = s.status === "cancelled" && s.askedBy !== undefined && !isBeingAnswered ? askedApart(s) : undefined;
   return left === undefined ? undefined : { text: left, options: [] };
 }
@@ -129,6 +132,7 @@ export function threadOf({ state, overlaps, pending, runs, live }: Details, proj
     tried: s.app && "report" in s.app ? items(s.app.report.tried) : [],
     assumptions: items(sections["Assumptions"]),
     limitUntil,
+    readsAt: s.status === "running" && !stopped && pending.length ? s.readsAt : undefined,
     recipe: s.recipe ?? s.forced,
     why: withoutBuilder(s, s.why),
     from: s.from,

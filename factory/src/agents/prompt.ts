@@ -14,10 +14,15 @@ export const contextPart = (s: State) => s.context && `## Context from the chat 
 export const titlePart = (s: State) => s.title && `## The title so far\n${s.title}`;
 
 /** For every agent that is shown the request. */
-export const said = (s: State) =>
-  s.messages?.length
-    ? `## The user's later messages (their exact words, oldest first; where they differ from the request, the later one wins)\n${s.messages.map((m, i) => `### Message ${i + 1}\n${m.words}`).join("\n\n")}`
+export function said(s: State) {
+  // Those of a change that is not applied yet are not part of what is built now.
+  const all = s.messages ?? [];
+  const until = s.change ? all.findIndex((m) => m.id === s.change?.from) : all.length;
+  const messages = all.slice(0, until);
+  return messages.length
+    ? `## The user's later messages (their exact words, oldest first; where they differ from the request, the later one wins)\n${messages.map((m, i) => `### Message ${i + 1}\n${m.words}`).join("\n\n")}`
     : undefined;
+}
 
 export const specPart = (s: State) => `## Spec\n${s.spec}`;
 

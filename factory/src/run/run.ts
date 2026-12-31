@@ -65,7 +65,8 @@ async function recipe(s: State) {
     const { ended } = s;
     return finish(s, () => ({ ...ended, ended: undefined }));
   }
-  if (s.question) await between(s); // the answer comes first
+  // The answer comes first. One that was read already, with no spec to go on with, too.
+  if (s.question || (s.change && !s.spec)) await between(s);
   // A failed `lazyass update` publishes nothing, also if it was killed before it could say so.
   if (s.phase === "handover") return s.onlyUpdate && s.updateFailed ? endFailedUpdate(s) : handover(s);
   // Resuming: keep a killed Builder's work, drop a killed setup's or check's leftovers.

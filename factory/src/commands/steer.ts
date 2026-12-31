@@ -17,7 +17,7 @@ function said(name: string, kind: Steered["kind"]): string {
     case "in_queue":
       return "message saved. It is queued, and reads it once it runs.";
     case "running":
-      return "message saved. It is read before the next step.";
+      return "message saved. It is read now, while the work goes on.";
     case "dead":
       return `message saved, but the run stopped unexpectedly. Continue with: lazyass resume ${name}`;
   }

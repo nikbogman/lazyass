@@ -15,7 +15,7 @@ import { lastReview, load, NO_DRAFT, recipeOf, type State, update, withoutDraft 
 import { baseFor, parentOf } from "./base.ts";
 import { block, Halt, Redirect } from "./end.ts";
 import { gh, handoverFailure, leftOut, makeDraft, pullRequest, setDraft, textFile } from "./pull-request.ts";
-import { between, finishPublished } from "./steer.ts";
+import { between, finishPublished, quiet } from "./steer.ts";
 
 async function updateSection(s: State) {
   if (!s.updated) return;
@@ -164,6 +164,7 @@ export async function handover(s: State) {
   } catch (e) {
     if (e instanceof Redirect || e instanceof Halt) throw e;
     const failure = handoverFailure(s, e);
+    await quiet();
     return update(s, { status: "stuck", reason: s.blocked ? `${s.blocked}\n${failure}` : failure });
   }
   // A message sent while this was going on is handled before the feature counts as finished.

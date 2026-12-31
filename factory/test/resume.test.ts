@@ -61,7 +61,7 @@ describe.concurrent("resume", () => {
     mkdirSync(join(spec, "x"), { recursive: true });
     await w.cli(["steer", "feat", "keep them"]);
     expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith("[feat] stuck: lazyass failed: ");
-    expect(w.state().messages).toBeUndefined();
+    expect(w.state().change).toBeDefined(); // read, and not applied
     rmSync(spec, { recursive: true });
     await w.cli(["resume", "feat"]);
     expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith("[feat] done");

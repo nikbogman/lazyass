@@ -59,6 +59,8 @@ test("the line follows the agent, and never shows what may not be shown", async 
     // A link to what may not be shown gives the general words on both.
     [{ kind: "change", path: "hush/key.txt" }, "Changing a file"],
     [{ kind: "read", path: "kept/notes.txt" }, "Reading a file"],
+    // A link straight to a file: git answers for it on both, so only the real path tells.
+    [{ kind: "read", path: "note" }, "Reading a file"],
   ] as const;
   const tools = calls.map(([call], i) => ({ ...call, gate: `t${i}` }));
   const w = world({
@@ -81,6 +83,8 @@ test("the line follows the agent, and never shows what may not be shown", async 
         mkdirSync(join(w.worktree(), folder));
         symlinkSync(join(w.worktree(), folder), join(w.worktree(), link), "junction");
       }
+      write(w.worktree(), { "local/notes.txt": "" });
+      symlinkSync(join(w.worktree(), "local", "notes.txt"), join(w.worktree(), "note"), "file");
     }
     await shows(w, line);
     const body = await threads();

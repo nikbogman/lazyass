@@ -50,7 +50,10 @@ export type Thread = {
   live?: { text: string; since: number };
   /** What can be done now. The page shows a button for each and has no rules of its own. */
   actions: ThreadAction[];
-  /** While `waiting`. A `cancelled` thread has the one that was still open, if nothing else in the thread has it. */
+  /**
+   * While `waiting`, and while `running` if the work goes on and it can be answered already. A `cancelled` thread has
+   * the one that was still open, if nothing else in the thread has it.
+   */
   question?: Question;
   /** While `stuck`: a sentence of lazyass itself, never what a check or an agent said. */
   reason?: string;
@@ -63,6 +66,8 @@ export type Thread = {
   notes: string[];
   /** It sleeps until then, for a usage limit. In milliseconds, like every time here. */
   limitUntil?: number;
+  /** A usage limit holds up the message that is being read, until then. The work goes on. */
+  readsAt?: number;
   recipe?: string;
   /** Why this recipe. */
   why?: string;

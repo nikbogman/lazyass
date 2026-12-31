@@ -18,7 +18,7 @@ export type Steered = {
     | "continuing" // now: the feature waited for an answer, or had ended
     | "queued" // the same, once there is a place
     | "in_queue" // once the feature, which was queued already, runs
-    | "running" // before the next step
+    | "running" // at once; a change is made before the next step
     | "dead"; // on resume: the run stopped unexpectedly
 };
 
