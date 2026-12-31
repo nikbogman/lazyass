@@ -54,8 +54,11 @@ test("the line follows the agent, and never shows what may not be shown", async 
     [{ kind: "read", path: "a`b" }, "Reading a file"],
     [{ kind: "change", path: "a\u2028b" }, "Changing a file"],
     [{ kind: "run", command: "bun check.ts" }, "Running `bun check.ts`"],
-    // Behind a linked folder, git can't answer.
-    [{ kind: "read", path: "pkg/a.ts" }, "Reading a file"],
+    // Behind a linked folder git can't answer. On Windows the link is a junction, which it goes through.
+    [{ kind: "read", path: "pkg/a.ts" }, process.platform === "win32" ? "Reading `pkg/a.ts`" : "Reading a file"],
+    // A link to what may not be shown gives the general words on both.
+    [{ kind: "change", path: "hush/key.txt" }, "Changing a file"],
+    [{ kind: "read", path: "kept/notes.txt" }, "Reading a file"],
   ] as const;
   const tools = calls.map(([call], i) => ({ ...call, gate: `t${i}` }));
   const w = world({
@@ -70,6 +73,14 @@ test("the line follows the agent, and never shows what may not be shown", async 
     if (!i) {
       write(w.worktree(), { "packages/a.ts": "" });
       symlinkSync("packages", join(w.worktree(), "pkg"), "junction");
+      // To an off-limits folder and a git-ignored one.
+      for (const [link, folder] of [
+        ["hush", "secrets"],
+        ["kept", "local"],
+      ] as const) {
+        mkdirSync(join(w.worktree(), folder));
+        symlinkSync(join(w.worktree(), folder), join(w.worktree(), link), "junction");
+      }
     }
     await shows(w, line);
     const body = await threads();
