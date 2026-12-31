@@ -201,11 +201,21 @@ test("what a run of the CLI came to is read from its events", () => {
 test("an event, whole or cut off, never becomes the error", () => {
   const event = JSON.stringify({ type: "user", message: { content: "CHECK PRINTED TOKEN=hunter2 and more" } });
   const text = (out: string) => claudeAnswer({ code: 137, out, err: "" }, "standard").text;
-  for (const part of [event, event.slice(0, -20), event.slice(20)]) {
+  for (const part of [event, event.slice(0, -20)]) {
     expect(text(part)).toBe("claude exited with 137");
     expect(text(`${events(init)}${part}\r\n`)).toBe("claude exited with 137");
     expect(text(`Not logged in · Please run /login\n${part}`)).toBe("Not logged in · Please run /login");
   }
+});
+
+test("only what stands before the first event can be the error", () => {
+  const cut = '{"type":"user","message":{"content":"CHECK PRINTED TOKEN=hunter2 and m';
+  const text = (out: string) => claudeAnswer({ code: 137, out, err: "" }, "standard").text;
+  expect(text(`Warning: slow start${cut}`)).toBe("Warning: slow start");
+  expect(text(`\u001b[?25h${cut}`)).toBe("\u001b[?25h");
+  // Another program's warning, with its line break, in the middle of an event.
+  expect(text(cut.replace('"content"', '"conwarn\ntent"'))).toBe("claude exited with 137");
+  expect(text('API Error: 400 {"type":"error","error":{"message":"bad"}}\n')).toBe("API Error: 400");
 });
 
 test("a retry doesn't hide the limit that was said before it", () => {
