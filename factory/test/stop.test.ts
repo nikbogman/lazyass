@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { lockFile } from "../src/lock.ts";
 import { PLAN } from "./fake.ts";
-import { cleanup, commitToMain, CONFIG, running, sh, until, world } from "./helpers.ts";
+import { cleanup, commitToMain, CONFIG, REPO, running, sh, until, world } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
 afterAll(cleanup);
@@ -47,14 +47,25 @@ const agentPid = (w: World) => pidIn(join(w.scenario, "child.pid"));
 const inOrigin = (w: World) => w.files(w.origin, "lazyass/feat");
 const commits = (w: World) => sh(w.origin, "git", "log", "--format=%s", "lazyass/feat");
 
-/** A command that holds while the scenario folder has a file "hold", and says which process it is. */
+/**
+ * A command that holds while the scenario folder has a file "hold", and says which process it is. Its "check.beat" comes
+ * back for as long as it lives: Windows soon gives the number of a process that ended to another one.
+ */
 const GATE = `import { existsSync, writeFileSync } from "node:fs";
 const dir = process.env.SCENARIO;
 if (existsSync(dir + "/hold")) {
   writeFileSync(dir + "/check.pid", String(process.pid));
-  while (!existsSync(dir + "/go-s")) await Bun.sleep(50);
+  while (!existsSync(dir + "/go-s")) {
+    writeFileSync(dir + "/check.beat", "");
+    await Bun.sleep(50);
+  }
 }
 `;
+const isGateUp = async (w: World) => {
+  rmSync(join(w.scenario, "check.beat"), { force: true });
+  await Bun.sleep(1000);
+  return existsSync(join(w.scenario, "check.beat"));
+};
 
 describe.concurrent("a change that stops the step", () => {
   test("stops a held Builder, drops only its task and builds the new work", async () => {
@@ -122,12 +133,13 @@ describe.concurrent("a change that stops the step", () => {
     });
     writeFileSync(join(w.scenario, "hold"), "");
     await start(w);
-    const check = await pidIn(join(w.scenario, "check.pid"));
+    await pidIn(join(w.scenario, "check.pid"));
+    expect(await isGateUp(w)).toBe(true);
     rmSync(join(w.scenario, "hold")); // the next one runs through
     await steer(w, "something else");
     expect(await wait(w)).toStartWith("[feat] done");
     expect(inOrigin(w)).not.toContain("old.txt");
-    expect(running(check)).toBe(false);
+    expect(await isGateUp(w)).toBe(false);
   });
 
   test.each([
@@ -406,7 +418,38 @@ const reader = async (w: World) => {
   await until(() => !running(pid), 30_000);
 };
 
+/** What a reader does first: it takes the feature, and a moment later says that it reads. Then it never ends. */
+const SLOW_READER = `import { lockFile } from "${join(REPO, "factory", "src", "lock.ts").replaceAll("\\", "/")}";
+const dir = process.argv[2];
+const held = lockFile(dir + "/lock.db", 5000);
+console.log("held");
+await Bun.sleep(1500);
+const up = lockFile(dir + "/reader.db", 5000);
+await Bun.sleep(600_000);
+console.log(held, up);
+`;
+
 describe.concurrent("a message to a paused feature", () => {
+  test("resume while the process that reads it is still starting", async () => {
+    const w = await paused({ reply: [] });
+    await reader(w);
+    const dir = join(w.home, "features", "feat");
+    writeFileSync(join(w.root, "slow.ts"), SLOW_READER);
+    const slow = Bun.spawn([process.execPath, join(w.root, "slow.ts"), dir], {
+      stdout: "pipe",
+      stderr: "inherit",
+    });
+    try {
+      await slow.stdout.getReader().read(); // it has the feature now
+      writeFileSync(join(dir, "state.json"), JSON.stringify({ ...w.state(), pid: slow.pid }));
+      expect((await w.cli(["resume", "feat"])).out).toBe("[feat] resumed.");
+      await slow.exited;
+    } finally {
+      slow.kill();
+    }
+    expect(await wait(w)).toStartWith("[feat] done");
+  });
+
   test("is answered, with all places taken too, and a change is built after resume, once", async () => {
     const w = await paused({ reply: ["answer: Because.", QUESTION, "change"], places: 1 });
     const other = w.own("other", { build: [{ gate: "o" }] });
