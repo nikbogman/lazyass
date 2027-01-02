@@ -159,7 +159,7 @@ test("a question with answers: in the spec, in a reply, after the Planner, and a
   const thread = serve(w);
   const say = async (words: string) => {
     await w.cli(["steer", "feat", words]);
-    return status(w, "feat", "--wait");
+    return w.atRest();
   };
 
   const asked = await w.feature("Let me sort films", ["--recipe", "feature"]);

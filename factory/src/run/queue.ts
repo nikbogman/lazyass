@@ -70,9 +70,12 @@ function others(name: string) {
   };
 }
 
+/** In the write that lets a feature go on: what the last run could not read is not what this one can't. */
+const again = { unread: undefined, readsAt: undefined };
+
 function enqueue(s: State, queued: Queued[]) {
   const queuedAt = Math.max(Date.now(), ...queued.map((q) => q.queuedAt + 1)); // strict, even if the clock moves
-  update(s, { status: "queued", queuedAt, pid: undefined, spawnedAt: Date.now() });
+  update(s, { status: "queued", queuedAt, pid: undefined, spawnedAt: Date.now(), ...again });
 }
 
 /** For a command: takes a place or joins the queue, and saves it. Either way the run has to be launched. */
@@ -83,7 +86,7 @@ export function takePlace(s: State): "running" | "queued" {
       enqueue(s, queued);
       return "queued";
     }
-    update(s, { status: "running", pid: undefined, spawnedAt: Date.now() });
+    update(s, { status: "running", pid: undefined, spawnedAt: Date.now(), ...again });
     return "running";
   });
 }

@@ -112,6 +112,7 @@ export function stateOf(t: Thread): State {
       // Until GitHub was asked, nobody knows whether it can still be merged.
       return { kind: "ready", group: "Your turn", text: t.pullRequest === "open" ? "Ready to merge" : "Done" };
     case "running": {
+      if (t.question) return { kind: "ask", group: "Your turn", text: "Has a question, still working" };
       if (t.limitUntil) return { kind: "next", group: "In progress", text: `Goes on at ${timeOf(t.limitUntil)}` };
       const [text, now] = [workText(t), taskNow(t)];
       const inList = now ? `${text}, task ${now} of ${t.tasks.length}` : undefined;

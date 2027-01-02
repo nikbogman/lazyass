@@ -58,6 +58,8 @@ type Building = { job?: string; level?: Level; mustChange?: boolean; mayMoveUp?:
 /** One fresh Builder, its work committed. */
 export async function runBuilder(s: State, o: Building & { retry?: string }): Promise<void> {
   if (o.mayMoveUp) dropReport(s);
+  s.begun = true; // whoever loops over it clears this when its job is done
+  save(s);
   const prompt = blocks(
     specPart(s),
     o.job,
@@ -99,6 +101,7 @@ export async function buildUntilGreen(
     s.lastFailure = failure;
     if (!failure) {
       s.attempts = 0;
+      s.begun = undefined;
       s.green = true;
       return;
     }

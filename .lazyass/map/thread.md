@@ -1,6 +1,6 @@
 ---
 covers: app/page/thread.tsx, app/page/outbox.ts, app/page/send.ts, app/page/view.ts
-checked: 2026-12-30
+checked: 2026-12-31
 ---
 # One thread
 
@@ -18,7 +18,8 @@ A conversation: what the user asked, what was said since, and how it stands now.
 - A question without answers to tap, or whose answers can't be read, is shown as text. The text field says "Type your answer".
 - If another question came meanwhile, or it was answered elsewhere, what was tapped or typed is not sent without asking: "Send anyway" sends it, and "Remove" takes out a tapped answer.
 - After the answer the question stays in the conversation, above the answer and as said by the Dispatcher. The reply is below the answer. A question that was still open when the thread was cancelled stays too.
-- The text field sends with Enter or with its arrow. The message shows at once. The reply comes when the agents have read it, between two steps. Until then "This is read after the current step." is under it, or "This is read once you resume." if the thread is paused, pausing or stopped.
+- The text field sends with Enter or with its arrow. The message shows at once. It is read at once, while the work goes on: until the reply is there "Reading this now." is under it, or "This is read once you resume." if the thread is paused or stopped. While the first plan of the request is being written it says "This is read once the first spec is written.", at a usage limit when it will be read, and after the Dispatcher failed "Not read: the Dispatcher failed. This is read when the thread goes on." A change is made when the current step ends.
+- A question that comes back while the work goes on is shown below what the agent does, with its answers, and the state says "Has a question, still working". It is answered like any other. Without an answer, the thread finishes the current task and then waits.
 - While a thread runs or waits its turn, "More" at the top has "Pause" and "Cancel thread". One that waits for something else, is paused, stuck or not merged yet can be cancelled there too.
 - "Pause" waits for the step that is going on, and says "It pauses as soon as this step is done." A paused thread says "Paused by you" and has a button "Resume".
 - A thread that stopped unexpectedly says so, and has "Resume" too.
@@ -45,7 +46,10 @@ A conversation: what the user asked, what was said since, and how it stands now.
 - Tell `csv-import` how to go on: it goes on and ends as "Ready to merge".
 - Open `watch-later`: it says "Merged without your change" and that the change is on the branch `lazyass/watch-later`, and has "New request" in place of the text field.
 - Open `star-filter`: under "Building task 2 of 3" is "Changing" with a long path ending in `list.ts`, which wraps, and a time that counts up.
-- Send `star-filter` a message: "This is read after the current step." is under it. A reply of the Dispatcher follows within half a minute, and that line is gone.
+- Send `star-filter` a message: "Reading this now." is under it for a moment, then the reply of the Dispatcher is there, while the task goes on.
+- Open `films-by-director`: it says "Building task 1 of 2" and, below, the question about old ratings with three answers. The state says "Has a question, still working". Tap an answer and send it: the reply follows and the question is gone from the bottom.
+- Open `film-tags`: under the message "Add a colour to each." it says "Not read: the Dispatcher failed." The task goes on.
+- Open `film-notes`: under the message "Keep them short." it says that the usage limit is reached and when it is read. The task goes on.
 - Resume `bigger-letters`: it says at which step the factory failed, goes on, and ends as done.
 - Pause `person-page`: it says that it pauses after this step, and some seconds later "Paused by you". Resume it: it goes on.
 - Cancel `offline-mode`, first with "Keep it", then for real: it says "Cancelled by you" and is in "Finished". That is still so after a reload.

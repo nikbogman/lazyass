@@ -915,12 +915,37 @@ describe.skipIf(!installed)("the page", () => {
     expect(reloaded).not.toContain("This is read");
 
     await page.type(/textbox "Ask for a change"/, "And make it blue", "phone", true);
-    expect(await page.wait("This is read after the current step.")).toContain("And make it blue");
-    w.go("g");
     await w.atGate("r");
-    w.go("r");
-    await page.wait("This is read", "phone", { gone: true });
+    expect(await page.wait("Reading this now.")).toContain("And make it blue");
+    w.go("r"); // the Builder is still at its work
+    await page.wait("Reading this now.", "phone", { gone: true });
     expect(await page.look()).toMatch(/And make it blue[^]*Will do: the new way/);
+    w.go("g");
+  });
+
+  test("asks while the work goes on, takes the answer, and says when a usage limit holds a message up", async () => {
+    const work = { gate: "g", write: { "feature.txt": "done" }, commit: true };
+    const question =
+      "question: Keep the old ones?\n\n1. Keep them (recommended)\n   Nothing is lost.\n2. Drop them\n   Less to show.";
+    const w = world({ scenario: { build: [work], reply: [question, "change", { limit: 3_600_000 }] } });
+    await w.cli(["start", "--name", "feat", "add the feature"]);
+    await w.atGate("g");
+    await w.cli(["steer", "feat", "--wait", "what about the old ones?"]);
+    const { link, port } = await app(w, copyOf(w, { packages: true }));
+    const page = browse(w, port);
+    await page.open(pathOf(link));
+    await page.open("/threads/feat");
+    const asked = await page.wait("I go on while you answer.");
+    expect(asked).toContain("Has a question, still working");
+    expect(asked.split("Keep the old ones?")).toHaveLength(2);
+    expect(asked).toContain('heading "Building"');
+    await page.click(/button "Keep them/);
+    await page.click(/button "Send answer"/);
+    const answered = await page.wait("Will do: the new way");
+    expect(answered).toMatch(/Keep the old ones\?[^]*Keep them[^]*Will do: the new way/);
+    expect(answered).not.toContain("Has a question");
+    await page.type(/textbox "Ask for a change"/, "And make it blue", "phone", true);
+    await page.wait("The usage limit of Claude is reached. This is read at");
   });
 
   const STARS = [
@@ -1130,7 +1155,7 @@ describe.skipIf(!installed)("the page", () => {
         reply: [`question: ${question} Recommended: no`, "change"],
       },
     });
-    const wait = () => w.cli(["status", "feat", "--wait"]);
+    const wait = () => w.atRest();
     await w.cli(["start", "--name", "feat", "--recipe", "feature", "add the feature"]);
     await w.atGate("p");
     await w.cli(["steer", "feat", "hm"]);
@@ -1182,7 +1207,7 @@ describe.skipIf(!installed)("the page", () => {
     expect(running).toContain("And bigger");
     expect(running).not.toMatch(/has ended|is stuck/);
     await page.click(/button "Send again"/);
-    await page.wait("This is read after the current step.");
+    await page.wait("Will do: the new way"); // read at once, during the handover
     rmSync(join(w.scenario, "gh-gate"));
     await until(() => w.state().status === "done");
     expect(w.state().messages).toMatchObject([{ words: "Make it blue", reply: "Will do: the new way" }]);

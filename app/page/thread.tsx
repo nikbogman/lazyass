@@ -62,10 +62,15 @@ function Working({ thread }: { thread: Thread }) {
   const isReviewed = thread.agent === "builder" && thread.recipe !== undefined && thread.recipe !== "quick";
   return (
     <>
-      <Lead>{now ? `Building task ${now} of ${thread.tasks.length}` : stateOf(thread).text}</Lead>
+      <Lead>
+        {now ? `Building task ${now} of ${thread.tasks.length}` : stateOf({ ...thread, question: undefined }).text}
+      </Lead>
       {thread.live ? <Live {...thread.live} /> : null}
       {isReading(thread) ? null : <Tasks tasks={thread.tasks} now={now} />}
-      <p>Nothing needed from you.{isReviewed ? " The Reviewer looks at it when I'm done." : ""}</p>
+      <p>
+        {thread.question ? "I go on while you answer." : "Nothing needed from you."}
+        {isReviewed ? " The Reviewer looks at it when I'm done." : ""}
+      </p>
     </>
   );
 }
@@ -164,17 +169,21 @@ function Choices({ options, writing }: { options: Question["options"]; writing: 
   );
 }
 
+function Asked({ question, writing }: { question: Thread["question"]; writing: Writing }) {
+  return (
+    <>
+      <Led>{question?.text ?? "I have a question"}</Led>
+      {question?.why ? <Markdown>{question.why}</Markdown> : null}
+      <Choices options={question?.options ?? []} writing={writing} />
+    </>
+  );
+}
+
 /** What the agent that has it says about how it stands. */
 function Now({ thread, running, writing }: { thread: Thread; running: number; writing: Writing }) {
   switch (thread.status) {
     case "waiting":
-      return (
-        <>
-          <Led>{thread.question?.text ?? "I have a question"}</Led>
-          {thread.question?.why ? <Markdown>{thread.question.why}</Markdown> : null}
-          <Choices options={thread.question?.options ?? []} writing={writing} />
-        </>
-      );
+      return <Asked question={thread.question} writing={writing} />;
     case "running":
       if (!thread.limitUntil) return <Working thread={thread} />;
       return (
@@ -375,7 +384,7 @@ function AskBeforeCancel(props: { thread: Thread; onCancel: () => void; onClose:
 
 function fieldLabel(thread: Thread, hasChoice: boolean): string {
   if (hasChoice) return "Add a note, if you like";
-  if (thread.status === "waiting")
+  if (thread.status === "waiting" || openQuestion(thread))
     return thread.question?.options.length ? "Or type your own answer" : "Type your answer";
   if (thread.status === "paused") return "Add something for later";
   if (thread.status === "stuck") return "Tell it how to go on";
@@ -389,6 +398,23 @@ function whyNoField(thread: Thread): string {
   if (thread.pullRequest === "closed") return "This is closed, so a change is a new request.";
   if (thread.actions.includes("resume")) return "This is stuck. Once it goes on, you can ask for a change here.";
   return "Its working copy is gone, so a change is a new request.";
+}
+
+/** The question that can be answered now: a cancelled thread shows one that can't be. */
+const openQuestion = (thread: Thread) => (thread.status === "cancelled" ? undefined : thread.question);
+
+/** What stands under the newest message that has no reply yet. */
+function whenRead(thread: Thread): string | undefined {
+  if (thread.unread)
+    return thread.status === "cancelled"
+      ? "Not read: this thread was cancelled."
+      : "Not read: the Dispatcher failed. This is read when the thread goes on.";
+  if (thread.status !== "running")
+    return thread.actions.includes("resume") ? "This is read once you resume." : undefined;
+  if (thread.readsAt) return `The usage limit of Claude is reached. This is read at ${timeOf(thread.readsAt)}.`;
+  if (isReading(thread)) return;
+  // The first spec is being written, and a message is read with it.
+  return thread.step === "dispatch" ? "This is read once the first spec is written." : "Reading this now.";
 }
 
 /** It takes messages again once it goes on. */
@@ -467,7 +493,8 @@ function useWriting(thread: Thread) {
     return () => window.navigation?.removeEventListener("navigate", takeAlong);
   });
 
-  const asked = thread.status === "waiting" && thread.question ? keyOf(thread.question) : undefined;
+  const open = openQuestion(thread);
+  const asked = open ? keyOf(open) : undefined;
   // Then the user has answered, and what comes next is something else.
   const hasAnswered = outbox.length > 0 || thread.messages.some((m) => m.reply === undefined);
   const type = (text: string) => {
@@ -541,7 +568,7 @@ function Foot({ thread, controls, writing }: { thread: Thread; controls: Control
               again={{ label: "Send anyway", onClick: writing.send, ref: anyway }}
               onRemove={writing.choice === undefined ? undefined : dropChoice}
             >
-              {thread.status === "waiting"
+              {openQuestion(thread)
                 ? "There is another question now."
                 : "The question was answered already. This would ask for a change."}
             </Notice>
@@ -640,11 +667,8 @@ export function ThreadScreen(props: {
 
   const isPausing = thread.status === "running" && thread.actions.includes("resume");
   const lastUnread = thread.messages.findLast((m) => m.reply === undefined)?.id;
-  const whenRead = thread.actions.includes("resume")
-    ? "This is read once you resume."
-    : thread.status === "running" && !isReading(thread)
-      ? "This is read after the current step."
-      : undefined;
+  const when = whenRead(thread);
+  const open = openQuestion(thread);
   /** The question that ended with a message is above it. */
   const asked = ({ id, question }: { id: string; question?: string }) =>
     question === undefined
@@ -683,7 +707,7 @@ export function ThreadScreen(props: {
             ...asked(message),
             { key: id, mine: text },
             // A question that is still open is shown below.
-            ...(thread.status === "waiting" && id === thread.question?.message
+            ...(id === open?.message
               ? []
               : [{ key: `${id} reply`, agent: "dispatcher" as const, what: <Markdown>{reply}</Markdown> }]),
           ];
@@ -712,6 +736,9 @@ export function ThreadScreen(props: {
         </>
       ),
     },
+    ...(thread.status === "running" && open
+      ? [{ key: "question", agent: "dispatcher" as const, what: <Asked question={open} writing={writing} /> }]
+      : []),
     ...(isReading(thread) ? [] : unread),
   ];
   return (
@@ -743,7 +770,7 @@ export function ThreadScreen(props: {
             ) : (
               <Fragment key={key}>
                 <Mine>{mine ?? ""}</Mine>
-                {key === lastUnread && whenRead ? <p className="note muted when">{whenRead}</p> : null}
+                {key === lastUnread && when ? <p className="note muted when">{when}</p> : null}
               </Fragment>
             ),
           )}

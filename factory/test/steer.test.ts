@@ -57,9 +57,9 @@ describe.concurrent("steer", () => {
     });
     await start(w);
     await w.atGate("a");
-    expect(await steer(w)).toBe("[feat] message saved. It is read before the next step.");
+    expect(await steer(w)).toBe("[feat] message saved. It is read now, while the work goes on.");
     const waiting = w.cli(["steer", "feat", "--wait", "-"], { stdin: "and no emoji\n" });
-    await until(async () => (await w.cli(["status", "feat"])).out.includes("and no emoji"));
+    await until(() => w.state().messages?.length === 2);
     w.go("a");
 
     expect((await waiting).out).toEndWith("[feat] Will do: the new way");
@@ -104,7 +104,7 @@ describe.concurrent("steer", () => {
     await w.atGate("a");
     const { spec } = w.state();
     const asked = w.cli(["steer", "feat", "--wait", "why that way?"]);
-    await until(async () => (await w.cli(["status", "feat"])).out.includes("why that way?"));
+    await until(() => w.state().messages?.length === 1);
     w.go("a");
     expect((await asked).out).toEndWith("[feat] Because it is simpler.");
     expect(await wait(w)).toStartWith("[feat] done");
@@ -119,7 +119,7 @@ describe.concurrent("steer", () => {
 
     const why = await w.cli(["steer", "feat", "--wait", "why?"]);
     expect(why.out).toBe("[feat] message saved; continuing.\n[feat] Because old ones clutter.");
-    expect(await wait(w)).toStartWith("[feat] waiting for an answer: Delete the old scores too?");
+    expect(await w.atRest()).toStartWith("[feat] waiting for an answer: Delete the old scores too?");
 
     await steer(w, "yes, delete them");
     expect(await wait(w)).toStartWith("[feat] done");
@@ -140,7 +140,7 @@ describe.concurrent("steer", () => {
     await w.atGate("a");
     await steer(w);
     w.go("a");
-    expect(await wait(w)).toStartWith("[feat] waiting for an answer: Drop the table? Recommended: no");
+    expect(await w.atRest()).toStartWith("[feat] waiting for an answer: Drop the table? Recommended: no");
     expect(agents(w)).toEqual(["dispatcher", "planner", "builder", "reply"]);
     expect(w.state().task).toBe(1);
     expect((await w.cli(["cancel", "feat"])).out).toContain("[feat] cancelled");

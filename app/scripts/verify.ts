@@ -158,6 +158,9 @@ const TITLES: Record<string, string> = {
   "yearly-overview": "Films seen each year",
   "readable-dates": "Readable dates",
   "star-filter": "Show only films with 4 stars or more",
+  "films-by-director": "Group films by director",
+  "film-notes": "Notes on each film",
+  "film-tags": "Tags for films",
   "offline-mode": "Work without a connection",
   "dark-covers": "Darker covers at night",
   "faster-search": "Faster search",
@@ -357,7 +360,31 @@ async function main() {
       await is("shopping-list-2", "done");
       onGitHub("shopping-list-2", "OPEN");
     })(),
-    // These three hold the three places.
+    // These six hold the six places.
+    (async () => {
+      // A question back while the work goes on.
+      const agents = { ...planned, build: [{ gate: "q" }], reply: [`question: ${SORTING}`] };
+      const thread = await start("films-by-director", "Group my films by director.", agents);
+      await thread.atGate("q");
+      await thread.run("steer", "films-by-director", "What about the old ratings?");
+      await until(() => load("films-by-director")?.question);
+    })(),
+    (async () => {
+      // A message that the Dispatcher fails at, next to work that goes on.
+      const agents = { ...planned, build: [{ gate: "q" }], reply: ["Sure!", "Sure!"] };
+      const thread = await start("film-tags", "Let me tag films.", agents);
+      await thread.atGate("q");
+      await thread.run("steer", "film-tags", "Add a colour to each.");
+      await until(() => load("film-tags")?.unread);
+    })(),
+    (async () => {
+      // A message that a usage limit holds up, next to work that goes on.
+      const agents = { ...planned, build: [{ gate: "q" }], reply: [{ limit: 5 * HOURS }] };
+      const thread = await start("film-notes", "Let me write a note on each film.", agents);
+      await thread.atGate("q");
+      await thread.run("steer", "film-notes", "Keep them short.");
+      await until(() => load("film-notes")?.readsAt);
+    })(),
     (async () => {
       const request = "Let me see only the films with 4 stars or more.";
       // With the live line, on a path that is long.
@@ -377,7 +404,7 @@ async function main() {
       });
     })(),
   ]);
-  write(w.home, { "config.toml": "features = 3\n" });
+  write(w.home, { "config.toml": "features = 6\n" });
   await start("share-a-list", "Let me share my list with a friend.", {});
 
   // An agent that stands still would never read a message or see a pause. It goes on a moment after one comes.

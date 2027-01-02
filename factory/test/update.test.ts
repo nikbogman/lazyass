@@ -328,7 +328,7 @@ if (existsSync(dir + "/slow")) {
     finished(w);
   });
 
-  test("a change of direction undoes it, and the new work is updated again", async () => {
+  test("a change of direction waits for its end, and is then built on the updated work", async () => {
     const plan2 = `${PLAN}\n## Task 3: The new way\nDo it.\n`;
     const scenario = {
       ...reviewed,
@@ -346,8 +346,8 @@ if (existsSync(dir + "/slow")) {
     w.go("r");
     await w.atGate("p");
     expect(w.state().updating).toBeUndefined();
-    expect(w.state().baseSha).toBe(base);
-    expect(sh(w.worktree(), "git", "log", "--merges", "--format=%s", `${base}..HEAD`)).toBe("");
+    expect(w.state().baseSha).not.toBe(base);
+    expect(sh(w.worktree(), "git", "log", "--merges", "--format=%s", `${base}..HEAD`)).not.toBe("");
     w.go("p");
     expect(await wait(w)).toStartWith("[feat] done");
     finished(w);

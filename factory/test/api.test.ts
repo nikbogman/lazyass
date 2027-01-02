@@ -146,7 +146,7 @@ test("a question stays in the conversation, once, with the message that ended it
   const api = serve(w);
   const say = async (words: string) => {
     await w.cli(["steer", "feat", words]);
-    await w.cli(["status", "feat", "--wait"]);
+    await w.atRest();
   };
   await say("why?");
   expect((await api.thread()).messages[0]).not.toHaveProperty("question"); // it is still open, below
@@ -177,7 +177,7 @@ test("a question that is asked again in the same words is another one", async ()
     },
   });
   const say = (words: string) => w.cli(["steer", "feat", words]);
-  const ended = async () => (await w.cli(["status", "feat", "--wait"])).out;
+  const ended = () => w.atRest();
   await w.cli(["start", "--name", "feat", "--recipe", "feature", "add the feature"]);
   await w.atGate("p");
   await say("hm");

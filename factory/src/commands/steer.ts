@@ -17,7 +17,11 @@ function said(name: string, kind: Steered["kind"]): string {
     case "in_queue":
       return "message saved. It is queued, and reads it once it runs.";
     case "running":
-      return "message saved. It is read before the next step.";
+      return "message saved. It is read now, while the work goes on.";
+    case "after_spec":
+      return "message saved. It is read once the first spec is written.";
+    case "unread":
+      return "message saved. It is not read now: the Dispatcher failed. It is read when the thread goes on.";
     case "dead":
       return `message saved, but the run stopped unexpectedly. Continue with: lazyass resume ${name}`;
   }
@@ -39,6 +43,8 @@ export async function steer(args: string[]) {
     const message = done.messages?.find((m) => m.id === id);
     if (message) return console.log(`[${name}] ${message.reply}`);
     if (done.status === "paused" || (s.status === "running" && !live && done.status === "running")) return;
+    if (done.unread && done.status === "running")
+      throw new Error(`[${name}] the message was not read: the Dispatcher failed. See: lazyass status ${name}`);
     if (done.status !== "running" && done.status !== "waiting" && done.status !== "queued")
       throw new Error(`[${name}] is ${done.status}; the message was not handled. See: lazyass status ${name}`);
     await Bun.sleep(300);

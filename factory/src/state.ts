@@ -62,6 +62,14 @@ export type Updating = {
 /** The last finished update. `movedApp`: the commit the app check was moved to. */
 type Updated = { main: string; base?: string; builder: boolean; movedApp?: string };
 
+/**
+ * A change that was read and waits to be applied between two steps. `from`: the id of the first message it is of.
+ * `wasDone`: the work was finished when it was asked for. `stop`: it can't be made, which ends the feature; a spec next
+ * to it is that of an earlier change that was accepted.
+ */
+type NewSpec = { spec: string; recipe: Recipe; why: string; title?: string };
+export type Change = { from: string; wasDone: boolean } & (({ stop: string } & Partial<NewSpec>) | NewSpec);
+
 /** Every status, with what is only there, or always there, in that status. */
 export type Status =
   /** `limitUntil`: the run sleeps until then, for a usage limit. */
@@ -153,6 +161,17 @@ type Common = {
    * was the first to change, empty if there was none.
    */
   messages?: { id: string; words: string; reply: string; question?: string; goal?: string }[];
+  change?: Change;
+  /** The id of the message that the open question, or a chain of them, began with. Its outcome doesn't count yet. */
+  openFrom?: string;
+  /** The Dispatcher could not read a message of this run. It is read when the feature goes on. */
+  unread?: boolean;
+  /** The work was finished and pushed, and no change to it is made yet. */
+  finished?: boolean;
+  /** The first Builder of the current task has started: an open question waits until the task is done. */
+  begun?: boolean;
+  /** The usage limit holds up the message that is being read, until then. */
+  readsAt?: number;
   /** A message woke it up and is being read. A change drops this. */
   ended?: Ended;
   /** The commit that a change to finished work started from, until some of that change is pushed as stuck. */
@@ -184,6 +203,16 @@ const isAppBase = shape<{ sha: string; passed: boolean; before?: string }>({
   passed: isFlag,
   before: maybe(isText),
 });
+
+const isChangeBase = shape<{ from: string; wasDone: boolean }>({ from: isText, wasDone: isFlag });
+const isStop = shape<{ stop: string }>({ stop: isText });
+const isNewSpec = shape<{ spec: string; recipe: Recipe; why: string; title?: string }>({
+  spec: isText,
+  recipe: isRecipe,
+  why: isText,
+  title: maybe(isText),
+});
+const isChange = maybe((v): v is Change => isChangeBase(v) && (isStop(v) || isNewSpec(v)));
 
 const isApp = maybe((v): v is AppCheck => isAppBase(v) && (isNotChecked(v) || isReport(v)));
 const areUndoable = {
@@ -278,6 +307,12 @@ const isCommon = shape<Common>({
   messages: maybe(
     listOf(shape({ id: isText, words: isText, reply: isText, question: maybe(isText), goal: maybe(isText) })),
   ),
+  change: isChange,
+  openFrom: maybe(isText),
+  unread: maybe(isFlag),
+  finished: maybe(isFlag),
+  begun: maybe(isFlag),
+  readsAt: maybe(isNumber),
   ended: maybe(isEnded),
   changedFrom: maybe(isText),
   question: maybe(isText),
@@ -365,6 +400,7 @@ export function dropQuestion(s: State) {
   if (asked) asked.goal = undefined;
   s.question = undefined;
   s.askedBy = undefined;
+  s.openFrom = undefined;
 }
 
 /** How the reason starts when an error nobody expected ended the run. */
@@ -385,7 +421,7 @@ export function withoutDraft(reason: string): { why: string; line?: string } {
 export const hasEnded = (s: State): s is Extract<State, { status: "done" | "stuck" }> => isOver(s.status);
 
 /** A Builder's next job starts from here: no attempt was made. */
-export const fresh = { attempts: 0, lastFailure: undefined, rejected: undefined };
+export const fresh = { attempts: 0, lastFailure: undefined, rejected: undefined, begun: undefined };
 
 /** The first version had only `quick` and saved no recipe. */
 export const recipeOf = (s: State): Recipe => s.recipe ?? "quick";

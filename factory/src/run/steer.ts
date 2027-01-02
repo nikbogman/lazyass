@@ -1,157 +1,124 @@
-// Steering a live feature: the user's messages, and questions to the user.
+// Steering a live feature: the user's messages, and questions to the user. A message is read at once (reading.ts). What
+// it changes is applied here, between two steps.
 import { rmSync, writeFileSync } from "node:fs";
 
-import { produce } from "../agents/agents.ts";
 import { stateFile } from "../agents/files.ts";
-import { sectionsOf, withRecipe } from "../agents/parse.ts";
-import { blocks, contextPart, requestPart, titlePart } from "../agents/prompt.ts";
-import { AGENTS, changedRecipe } from "../agents/roles.ts";
+import { withRecipe } from "../agents/parse.ts";
+import { changedRecipe } from "../agents/roles.ts";
 import { hasChanges, headOf } from "../branch.ts";
-import {
-  askedApart,
-  dropQuestion,
-  fresh,
-  LEFT_OUT,
-  MAYBE_READY,
-  save,
-  type State,
-  type Status,
-  update,
-} from "../state.ts";
-import { block, Blocked, Halt, pauseIfAsked, Redirect, undoUpdate } from "./end.ts";
-import { mailLock, messageText, pauseFile, pending } from "./mail.ts";
+import { fresh, LEFT_OUT, MAYBE_READY, type State, type Status, update } from "../state.ts";
+import { beforePause, block, Blocked, Halt, pauseIfAsked, Redirect } from "./end.ts";
+import { mailLock, pauseFile } from "./mail.ts";
 import { dropText, markStuck } from "./pull-request.ts";
+import { type Reader, reader } from "./reading.ts";
 
-// Set while the Dispatcher reads a message, and left set if that ends the feature: don't start on messages again.
-let handling = false;
+const LOOK_MS = 300;
 
-/** How a finished or stuck feature stands. Only the first line of a reason: the rest may be what a check said. */
-const standing = ({ ended }: State) =>
-  ended &&
-  `## How it stands\n${ended.status === "done" ? "The work is finished and its pull request is open." : `It is stuck: ${ended.reason.split("\n")[0]}`}\nA change goes on from there, on the same branch and in the same pull request.`;
+/** Of the one run of this process. */
+let mail: Reader;
+/** A change that ends the feature, as it is being ended. It is saved as applied with that end. */
+let taken: State["change"];
+let isApplying = false;
 
-async function handle(s: State, id: string) {
-  const words = messageText(s.name, id);
-  const forced = changedRecipe(s);
-  const tasks = s.plan?.tasks.map((t, i) => `${i + 1}. ${t} (${i < s.task ? "done" : "not done"})`).join("\n");
-  const prompt = blocks(
-    "## A message from the user\nHandle it as your instructions for messages say, and write `.lazyass/reply.md`.",
-    requestPart(s),
-    contextPart(s),
-    titlePart(s),
-    standing(s),
-    s.messages?.length &&
-      `## Earlier messages and your replies\n${s.messages.map((m, i) => `### Message ${i + 1}\n${m.words}\n### Reply ${i + 1}\n${m.reply}`).join("\n\n")}`,
-    s.spec ? `## Current spec\n${s.spec}` : "## Current spec\nNone yet.",
-    s.plan &&
-      `## Current plan\n${s.plan.text}\n\n## Progress\n${tasks}${s.reviews.length ? `\nReview rounds so far: ${s.reviews.length}.` : ""}`,
-    s.question &&
-      `## Your open question to the user\n${s.question}` +
-        (s.ended
-          ? "\n\nAn answer from you drops this question and the change it is about: use that when the user no longer wants the change. If they only ask what you mean, use a question again: explain, then ask."
-          : ""),
-    forced && `## Chosen recipe\nA changed spec uses \`${forced}\`.`,
-    `## The new message (the user's exact words)\n${words}`,
-  );
+// After a failed reading the change stays saved, for when the feature goes on.
+const isDue = (s: State) => !!s.change && s.change !== taken && !mail.isBroken();
 
-  s.rejected = undefined;
-  handling = true;
-  const { ended } = s;
-  // An ended one stays as it is when its message can't be read, and when the change can't be made.
-  let isUnread = false;
-  const failed = (why: string) => {
-    isUnread = true;
-    return { answer: `I could not read this: ${why}. Nothing changed. Send it again.` };
-  };
-  const read = await produce(s, { ...AGENTS.dispatcherReply, ...(ended && { failed }) }, prompt);
-  handling = false;
-  const isRefused = ended && "stop" in read;
-  const out = isRefused ? { answer: `Nothing changed. This is ${read.stop}` } : read;
-  const reply = "answer" in out ? out.answer : "question" in out ? out.question : out.ack;
-  // `onlyUpdate`: `lazyass update` was at work on a finished one.
-  const wasDone = ended?.status === "done" || (!!s.onlyUpdate && !s.blocked);
-  // A change, or the end: an update from main goes first, before the message counts as handled.
-  if ("ack" in out) await undoUpdate(s);
-  const question = "answer" in out ? undefined : askedApart(s); // an answer leaves the question open
-  // With an open question the message before this one has it.
-  const goal = wasDone && !("answer" in out) && !s.question ? (sectionsOf(s)["Goal"] ?? "") : undefined;
-  // Except here: it ends as it had before.
-  if (ended && "answer" in out && !isUnread) dropQuestion(s);
-  (s.messages ??= []).push({ id, words, reply, question, goal });
-  if ("question" in out) Object.assign(s, { question: out.question, askedBy: id });
-  if ("answer" in out || "question" in out) return save(s);
-  s.question = undefined;
-  s.askedBy = undefined;
+/** Makes the change that was read: what is left is built again, with fresh attempts and review rounds. */
+async function apply(s: State) {
+  const change = s.change;
+  if (!change || !isDue(s)) return;
   s.updateFailed = undefined;
   s.onlyUpdate = undefined;
-  if ("stop" in out) block(s, `${out.stop}\nTo go on, say what to do instead: lazyass steer ${s.name} <words>`);
-  // A change of direction: what is left is built again, with fresh attempts and review rounds.
-  let { recipe, why, spec } = out;
-  if ((recipe === "bugfix" || recipe === "cleanup") && (await hasChanges(s))) {
-    // These two begin on untouched code. Only a plan can go on from work that is there.
-    recipe = "feature";
-    why = `feature: goes on from earlier work (${out.why})`;
-    spec = withRecipe(spec, why);
+  if ("stop" in change) {
+    // An accepted change keeps its spec, which the next message is read with.
+    const { spec, recipe, why, title = s.title } = change;
+    if (spec) {
+      writeFileSync(stateFile(s, "spec.md"), spec);
+      Object.assign(s, { spec, recipe, why, title, replan: !!s.plan });
+    }
+    taken = change;
+    block(s, `${change.stop}\nTo go on, say what to do instead: lazyass steer ${s.name} <words>`);
   }
-  // What was tried for the finished work stays with it until the change is tried.
-  const before = s.app?.before ?? (wasDone ? s.messages.findLast((m) => m.goal !== undefined)?.id : undefined);
-  writeFileSync(stateFile(s, "spec.md"), spec);
-  dropText(s.name);
-  update(s, {
-    ended: undefined,
-    changedFrom: wasDone ? await headOf(s) : s.changedFrom,
-    spec,
-    title: out.title ?? s.title,
-    why,
-    recipe,
-    replan: !!s.plan,
-    phase: recipe === "feature" ? "plan" : "setup",
-    specProblem: undefined,
-    blocked: undefined,
-    ...fresh,
-    green: false,
-    app: s.app && before ? { ...s.app, passed: false, before } : undefined,
-    fixed: s.reviews.length,
-    task: s.plan ? s.task : 0,
-    roundsFrom: s.reviews.length,
-  });
+  isApplying = true; // no reading may begin while the state is between the old spec and the new one
+  try {
+    let { recipe, why, spec } = change;
+    // The work may have gone further since it was read, and moved up, for one. Bugfix and cleanup begin on untouched
+    // code. Only a plan can go on from work that is there.
+    const isBegun = changedRecipe(s) === "feature" && recipe !== "feature";
+    if (isBegun || ((recipe === "bugfix" || recipe === "cleanup") && (await hasChanges(s)))) {
+      recipe = "feature";
+      why = `feature: goes on from earlier work (${change.why})`;
+      spec = withRecipe(spec, why);
+    }
+    // What was tried for the finished work stays with it until the change is tried.
+    const before =
+      s.app?.before ?? (change.wasDone ? s.messages?.findLast((m) => m.goal !== undefined)?.id : undefined);
+    writeFileSync(stateFile(s, "spec.md"), spec);
+    dropText(s.name);
+    update(s, {
+      change: undefined,
+      finished: undefined,
+      ended: undefined,
+      changedFrom: change.wasDone ? await headOf(s) : s.changedFrom,
+      spec,
+      title: change.title ?? s.title,
+      why,
+      recipe,
+      replan: !!s.plan,
+      phase: recipe === "feature" ? "plan" : "setup",
+      specProblem: undefined,
+      blocked: undefined,
+      ...fresh,
+      green: false,
+      app: s.app && before ? { ...s.app, passed: false, before } : undefined,
+      fixed: s.reviews.length,
+      task: s.plan ? s.task : 0,
+      roundsFrom: s.reviews.length,
+    });
+  } finally {
+    isApplying = false;
+  }
   throw new Redirect();
 }
 
-async function inbox(s: State) {
-  for (let id; !handling && (id = pending(s)[0]);) await handle(s, id);
-}
-
-/** Handles the messages. An open question ends the run. */
+/**
+ * Reads what is left and makes the change, before a new attempt. An open question waits for the end of the task. An
+ * update from main is never cut short.
+ */
 export async function readMail(s: State) {
-  if (handling) return;
-  await inbox(s);
-  if (s.question) await ask(s, s.question);
+  if (s.updating) return;
+  await mail.settle();
+  await apply(s);
 }
 
 /** Between two steps, never in the middle of an agent. */
 export async function between(s: State) {
-  if (handling) return;
-  pauseIfAsked(s);
-  await readMail(s);
+  if (s.updating) return pauseIfAsked(s);
+  await mail.settle(); // a pause lets the message be read first
+  await pauseIfAsked(s);
+  await apply(s);
+  // A task that was begun is finished first, unless the work is stuck.
+  if (s.question && (!s.begun || s.blocked) && !mail.isBroken()) await ask(s, s.question);
 }
 
 type End = Status & { phase?: State["phase"]; ended?: undefined };
 /** Saves how the run ends, but only once no message is left to handle. `end` is asked then: a message can change it. */
 export async function finish(s: State, end: () => End) {
+  const asks = () => s.question !== undefined && end().status !== "waiting" && !mail.isBroken();
   for (;;) {
-    const mail = mailLock(s.name);
+    const held = mailLock(s.name);
     try {
-      if (handling || !pending(s).length) {
-        update(s, end());
+      if (!mail.isBusy() && !isDue(s) && !asks()) {
+        update(s, { ...end(), change: mail.isBroken() && s.change !== taken ? s.change : undefined });
         rmSync(pauseFile(s.name), { force: true });
         return;
       }
     } finally {
-      mail.close();
+      held.close();
     }
-    await inbox(s);
-    if (s.question && end().status !== "waiting") await ask(s, s.question);
+    await mail.settle();
+    await apply(s);
+    if (asks()) await ask(s, s.question!);
   }
 }
 
@@ -176,17 +143,34 @@ async function endBlocked(s: State, reason: string) {
   await finish(s, () => ({ status: "stuck", phase: "blocked", reason: all, ended: undefined }));
 }
 
-/** Runs the steps to their end, from the top again after each change of direction. */
+/** For an end that does not go through `finish`: the message being read is saved first. */
+export const quiet = () => mail.stop();
+
+/** Runs the steps to their end, from the top again after each change of direction. Messages are read all along. */
 export async function steered(s: State, steps: () => Promise<unknown>) {
+  mail = reader(s);
+  beforePause(() => mail.beforePause());
+  // Of the run before: every message it left unread is read again.
+  if (s.readsAt || s.unread) update(s, { readsAt: undefined, unread: undefined });
+  const look = setInterval(() => {
+    // The first Dispatcher writes the spec that a message is read with. An ended one reads before anything else.
+    if (s.status === "running" && !s.ended && s.phase !== "dispatch" && !isApplying) mail.look();
+  }, LOOK_MS);
   let next = steps;
-  for (;;) {
-    try {
-      return await next();
-    } catch (e) {
-      if (e instanceof Blocked) next = () => endBlocked(s, e.message);
-      else if (e instanceof Halt) return;
-      else if (e instanceof Redirect) next = steps;
-      else throw e;
+  try {
+    for (;;) {
+      try {
+        await next();
+        return;
+      } catch (e) {
+        if (e instanceof Blocked) next = () => endBlocked(s, e.message);
+        else if (e instanceof Halt) return;
+        else if (e instanceof Redirect) next = steps;
+        else throw e;
+      }
     }
+  } finally {
+    clearInterval(look);
+    await mail.stop();
   }
 }

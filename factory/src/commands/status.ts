@@ -9,7 +9,7 @@ import { parseQuestion } from "../agents/parse.ts";
 import { branchOf } from "../branch.ts";
 import { alive } from "../lock.ts";
 import { hasScreenshots, logPath, screenshotDir, worktreeDir } from "../paths.ts";
-import { pauseFile } from "../run/mail.ts";
+import { pauseFile, pending } from "../run/mail.ts";
 import type { State } from "../state.ts";
 import { step } from "../step.ts";
 import { queuedText, reviveApart } from "./shared.ts";
@@ -26,8 +26,10 @@ export function summary(s: State): string {
   if (!alive(s)) return `[${s.name}] dead: the run stopped unexpectedly. Continue with: lazyass resume ${s.name}`;
   if (s.limitUntil)
     return `[${s.name}] waiting for a usage limit, trying again ${new Date(s.limitUntil).toLocaleString()}: ${step(s)}`;
-  if (existsSync(pauseFile(s.name))) return `[${s.name}] pausing after this task: ${step(s)}`;
-  return `[${s.name}] running: ${step(s)}`;
+  const question =
+    s.question === undefined ? "" : `; has a question: ${parseQuestion(s.question).text.replace(/\s+/g, " ")}`;
+  if (existsSync(pauseFile(s.name))) return `[${s.name}] pausing after this task: ${step(s)}${question}`;
+  return `[${s.name}] running: ${step(s)}${question}`;
 }
 
 /** The warning about one other feature. The one to leave paused is one that already is. */
@@ -39,16 +41,34 @@ function warning(s: State, { other, files }: Overlap): string {
   return `Overlap: [${other.name}] also touches ${files.join(", ")}. Run one after the other: ${advice}`;
 }
 
+/** A question that can be answered while the work goes on: no answer to it is on its way. */
+const isOpen = (s: State, pending: number) =>
+  // A woken one has nothing else to do, so it is about to wait for the answer.
+  s.status === "running" && !s.ended && s.question !== undefined && !pending;
+
+/** Why a message is not read at once, if it isn't. */
+function held(s: State) {
+  if (s.unread)
+    return s.status === "cancelled"
+      ? "It was not read: the thread was cancelled."
+      : "It could not be read: the Dispatcher failed. It is read when the thread goes on.";
+  if (s.status !== "running") return;
+  if (s.readsAt) return `It is read once the usage limit allows, ${new Date(s.readsAt).toLocaleString()}.`;
+  if (!s.ended && s.phase === "dispatch") return "It is read once the first spec is written.";
+}
+
 const details = ({ state: s, overlaps: others, pending, runs, live }: Details) =>
   [
     // Its answers are lines of their own.
     s.status === "waiting" && s.question.includes("\n")
       ? `[${s.name}] waiting for an answer: ${s.question}\n`
       : summary(s),
+    isOpen(s, pending.length) && s.question?.includes("\n") && `\n${s.question}\n`,
     live && `Now: ${live.text} (${duration(Date.now() - live.since)})`,
     ...others.map((o) => warning(s, o)),
     s.status === "stuck" && s.reason,
     ...pending.map((m) => `Message not handled yet: ${m.words}`),
+    pending.length > 0 && held(s),
     s.why && `Recipe: ${s.why}`,
     s.config.level && `Level: ${s.config.level}`,
     s.from && `Builds on: ${s.from}`,
@@ -75,7 +95,9 @@ export async function status(args: string[]) {
   if (!values.wait) revive();
   if (name) {
     let s = existing(name);
-    while (values.wait && (s.status === "queued" || (s.status === "running" && alive(s)))) {
+    // A question ends the wait too: it can be answered now.
+    const isAsked = () => isOpen(s, pending(s).length);
+    while (values.wait && (s.status === "queued" || (s.status === "running" && alive(s) && !isAsked()))) {
       if (s.status === "queued" && !alive(s)) await reviveApart(name);
       await Bun.sleep(500);
       s = existing(name);

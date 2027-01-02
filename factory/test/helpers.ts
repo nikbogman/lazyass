@@ -177,6 +177,15 @@ export function world(o: { scenario?: object; config?: object; files?: Record<st
   const remoteBranch = (name = "feat") => sh(origin, "git", "branch", "--list", `lazyass/${name}`);
   const files = (repo: string, ref: string) => sh(repo, "git", "ls-tree", "-r", "--name-only", ref).split("\n");
 
+  /**
+   * `status`, once no run is going on. `status --wait` also returns while one runs and has an open question, so a test
+   * that needs "waiting" waits for the status itself.
+   */
+  async function atRest(name = "feat") {
+    await until(() => !["running", "queued"].includes(state(name).status), 150_000);
+    return (await cli(["status", name])).out;
+  }
+
   /** A feature with agents of its own, for tests with several: the fake counts calls per scenario folder. */
   function own(name: string, agents: object = {}) {
     const dir = join(root, `scenario-${name}`);
@@ -188,6 +197,7 @@ export function world(o: { scenario?: object; config?: object; files?: Record<st
       run,
       start: () => run("start", "--name", name, "add the feature"),
       status: () => run("status", name),
+      atRest: () => atRest(name),
       calls: () => jsonl(join(dir, "calls.jsonl")),
       isAtGate: (gate = "g") => existsSync(join(dir, `at-${gate}`)),
       atGate: (gate = "g") => until(() => existsSync(join(dir, `at-${gate}`)), 150_000),
@@ -196,6 +206,7 @@ export function world(o: { scenario?: object; config?: object; files?: Record<st
   }
 
   return {
+    atRest,
     own,
     root,
     project,
