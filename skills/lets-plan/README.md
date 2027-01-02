@@ -1,17 +1,10 @@
-# Skills
+# lets-plan
 
-Instructions that an agent session follows when the work calls for them.
-
-| Skill | Example request | What it does |
-|---|---|---|
-| [lets-plan](lets-plan/SKILL.md) | "let's plan the work for ..." | Discusses the work with you, records the decisions, splits it into tasks and has them built |
-| [factory](factory/SKILL.md) | "tell the factory to ..." | Hands a request to the factory, and steers it |
-| [factory-setup](factory-setup/SKILL.md) | "connect this project to the factory" | Writes the project's config and tries it |
-| [factory-map](factory-map/SKILL.md) | "make a feature map" | Describes the app's screens, so that the factory can try changes in the running app |
+Plans bigger work with you, in the chat with your coding agent: it discusses the work, records the decisions, splits it into tasks and has them built. It works without the factory. The instructions the agent follows are in [SKILL.md](SKILL.md).
 
 ## Setup
 
-`lets-plan` works on its own. You need git, Node and a coding agent such as `claude`:
+If you [set up lazyass](../../README.md#setup), you have it already. For this skill alone you need git, Node and a coding agent such as `claude`:
 
 ```sh
 npx skills add nikbogman/lazyass --skill lets-plan --global
@@ -19,9 +12,7 @@ npx skills add nikbogman/lazyass --skill lets-plan --global
 
 It uses `grilling`, `domain-modeling` and `writing-for-agents` from [Matt Pocock's skills](https://github.com/mattpocock/skills). In Claude Code: `/plugin install mattpocock-skills@claude-plugins-official`.
 
-The other three need [the factory](../factory/README.md#setup). Its setup installs all four, so then skip the command above.
-
-## How lets-plan works
+## How it works
 
 In a chat in the project:
 
@@ -50,7 +41,7 @@ In a chat in the project:
 
 To continue another day, say "continue the plan in scratch/shared-lists".
 
-### What builds the tasks
+## What builds the tasks
 
 `lets-plan` uses what your session has: a tool that runs agents side by side, or else the agent's own subagents. With neither, it does the tasks one after another.
 
