@@ -134,7 +134,7 @@ type Common = {
   /** Why the current agent's last output was refused. It gets one retry. */
   rejected?: string;
   specProblem?: string;
-  /** The checks passed on the code as it is now. */
+  /** The checks passed on the code as it is now. In `failingTest`, for a moment: they ended its task. */
   green?: boolean;
   /** Failed checks of the current Builder job. */
   attempts: number;

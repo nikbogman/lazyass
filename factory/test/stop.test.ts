@@ -174,21 +174,58 @@ describe.concurrent("a change that stops the step", () => {
   });
 
   test("killed in the middle of a stop, resume ends in the same place", async () => {
-    const w = world({ scenario: { reply: ["stop"], build: [{ ...halfway, gate: "a" }, task1] } });
+    // The first task leaves notes, so the drop of the second has some to write back.
+    const first = { steps: [task1, { write: { ".lazyass/progress.md": "Task 1 is done." } }] };
+    const w = world({
+      scenario: { dispatch: ["feature"], reply: ["stop"], build: [first, { ...halfway, gate: "a" }, task2] },
+    });
     await start(w);
     await w.atGate("a");
     const progress = join(w.worktree(), ".lazyass", "progress.md");
     rmSync(progress, { force: true });
-    mkdirSync(join(progress, "x"), { recursive: true }); // the drop fails after the reset, before it is saved
+    // The drop fails after the reset, before it is saved. Not with empty notes: on Windows Bun writes "" over a folder.
+    mkdirSync(join(progress, "x"), { recursive: true });
     await steer(w, "something else");
     await until(() => w.state().status === "stuck", 150_000);
+    expect(w.state().reason).toContain("EISDIR");
     expect(w.state().change.drop).toBe(true);
     rmSync(progress, { recursive: true });
     await w.cli(["resume", "feat"]);
     expect(await wait(w)).toStartWith("[feat] done");
     expect(inOrigin(w)).not.toContain("dropped.txt");
     expect(commits(w)).not.toContain("dropped.txt");
-    expect(builders(w)).toBe(2);
+    expect(builders(w)).toBe(3); // task 1 is not built again
+  });
+
+  test("an amended commit of a finished task does not keep the stopped task", async () => {
+    const w = world({
+      scenario: { dispatch: ["feature"], reply: ["stop"], build: [task1, { steps: [], gate: "a" }, task2] },
+    });
+    await start(w);
+    await w.atGate("a");
+    writeFileSync(join(w.worktree(), "old.txt"), "x");
+    sh(w.worktree(), "git", "add", "old.txt");
+    sh(w.worktree(), "git", "commit", "-q", "--amend", "-m", "amended");
+    expect(await asked(w, "something else")).toEndWith(STOPPED_DROPPED);
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(inOrigin(w)).not.toContain("old.txt");
+    expect(commits(w)).not.toContain("amended");
+    expect(inOrigin(w)).toContain("feature.txt");
+  });
+
+  test("a drop back to a commit that is gone says so, and resets nothing", async () => {
+    const w = await paused({ reply: ["stop"], build: [{ ...halfway, gate: "a" }] });
+    await reader(w);
+    const file = join(w.home, "features", "feat", "state.json");
+    const { begun } = w.state();
+    writeFileSync(file, JSON.stringify({ ...w.state(), begun: { ...begun, from: "1".repeat(40) } }));
+    await steer(w, "something else");
+    await handled(w, 1);
+    await w.cli(["resume", "feat"]);
+    expect(await wait(w)).toStartWith(`[feat] stuck: lazyass failed: The stopped task can't be dropped: the commit`);
+    expect(w.state().reason).toContain("lazyass cancel feat");
+    expect(existsSync(join(w.worktree(), "junk.txt"))).toBe(true);
+    expect(sh(w.worktree(), "git", "log", "--format=%s")).toContain("work on dropped.txt");
   });
 
   test("an update from main is never stopped", async () => {
@@ -219,6 +256,31 @@ function holdFetch(w: World) {
   const gate = `touch "${dir}/at-fetch"\nwhile [ -d "${dir}" ] && [ ! -e "${dir}/go-fetch" ]; do sleep 0.1; done\nexec git-upload-pack "$@"\n`;
   writeFileSync(join(w.scenario, "fetch.sh"), gate);
   sh(w.project, "git", "config", "remote.origin.uploadpack", `sh "${dir}/fetch.sh"`);
+}
+/** A check that leaves a changed file behind while the scenario folder has a file "hold". */
+const NOISE = `import { existsSync, writeFileSync } from "node:fs";
+if (existsSync(process.env.SCENARIO + "/hold")) writeFileSync("noise.txt", "changed");
+`;
+/**
+ * A feature whose Builder is held at "a". After it the checks end, and the run is held as it drops what they left
+ * behind: at the `git reset` that restores "noise.txt", until `release`.
+ */
+async function heldAfterChecks(build: object[]) {
+  const w = world({
+    config: { check: ["bun noise.ts", "bun check.ts"] },
+    files: { "noise.ts": NOISE, "noise.txt": "clean", ".gitattributes": "noise.txt filter=hold\n" },
+    scenario: { reply: ["stop"], build },
+  });
+  await start(w);
+  await w.atGate("a");
+  const dir = w.scenario.replaceAll("\\", "/");
+  const gate = `if [ -e "${dir}/hold" ]; then touch "${dir}/at-reset"; fi\nwhile [ -e "${dir}/hold" ]; do sleep 0.1; done\ncat\n`;
+  writeFileSync(join(w.scenario, "smudge.sh"), gate);
+  sh(w.project, "git", "config", "filter.hold.smudge", `sh "${dir}/smudge.sh"`);
+  writeFileSync(join(w.scenario, "hold"), "");
+  w.go("a");
+  await w.atGate("reset");
+  return { w, release: () => rmSync(join(w.scenario, "hold")) };
 }
 /** An app that never gets ready the first time, and says which process it is. */
 const SLOW_APP = `import { existsSync, writeFileSync } from "node:fs";
@@ -266,6 +328,29 @@ describe.concurrent("a stop says what really happened", () => {
     expect(w.state().messages[0].reply).toEndWith(STOPPED_DROPPED);
     expect(await wait(w)).toStartWith("[feat] done");
     expect(inOrigin(w)).not.toContain("old.txt");
+  });
+
+  test("between passed checks and the task being saved as done, nothing is stopped", async () => {
+    const { w, release } = await heldAfterChecks([
+      { write: { "feature.txt": "done", "old.txt": "x" }, commit: true, gate: "a" },
+      task2,
+    ]);
+    expect(await asked(w, "something else")).toEndWith(`Will do: the new way\n\n${AFTER}`);
+    release();
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(inOrigin(w)).toContain("old.txt");
+  });
+
+  test("a stop after failed checks counts no attempt", async () => {
+    const { w, release } = await heldAfterChecks([{ write: { "feature.txt": "bad" }, commit: true, gate: "a" }, task1]);
+    expect(await asked(w, "something else")).toEndWith(STOPPED_DROPPED);
+    await w.cli(["pause", "feat"]); // so that the run stops where the recipe starts again
+    release();
+    await until(() => w.state().status === "paused", 150_000);
+    expect(w.state()).toMatchObject({ attempts: 0, change: { drop: true } });
+    expect(w.state().lastFailure).toBeUndefined();
+    await w.cli(["resume", "feat"]);
+    expect(await wait(w)).toStartWith("[feat] done");
   });
 
   test("the task is stopped though the next message can't be read", async () => {

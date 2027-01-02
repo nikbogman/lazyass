@@ -3,7 +3,7 @@ import { existsSync, rmSync, writeFileSync } from "node:fs";
 
 import { stateFile } from "../agents/files.ts";
 import { discardNoise, hasChanges, refOf } from "../branch.ts";
-import { git, gitTry, isAncestor } from "../git.ts";
+import { git, gitTry } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import { fresh, type State, undoable, update } from "../state.ts";
 import { mailLock, pauseFile } from "./mail.ts";
@@ -111,6 +111,8 @@ export async function stoppable<T>(s: State, work: (signal: AbortSignal) => Prom
 /**
  * Throws away what the stopped task did: its commits, what is not committed, and its notes. The finished tasks and the
  * files that `copy` and `setup` brought stay. Saved once, at the end: again after a kill, it changes nothing more.
+ * `begun` is cleared whenever a task ends and when main is merged, so the reset never goes back past either. It goes
+ * there also if the task amended an older commit.
  */
 export async function dropStopped(s: State) {
   if (!s.change?.drop) return;
@@ -119,7 +121,11 @@ export async function dropStopped(s: State) {
     const wt = worktreeDir(s.name);
     // An agent may have checked out something else: no branch but the feature's own is ever moved.
     const head = (await gitTry(wt, ["symbolic-ref", "-q", "HEAD"])).out.trim();
-    if (head === refOf(s.name) && (await isAncestor(wt, job.from, head))) {
+    if (head === refOf(s.name)) {
+      if ((await gitTry(wt, ["cat-file", "-e", `${job.from}^{commit}`])).code !== 0)
+        throw new Error(
+          `The stopped task can't be dropped: the commit it began at, ${job.from}, is gone. Nothing was reset. To keep the branch as it is and end this: lazyass cancel ${s.name}`,
+        );
       await git(wt, ["reset", "--quiet", "--hard", job.from, "--"]);
       await discardNoise(s);
       writeFileSync(stateFile(s, "progress.md"), job.progress);

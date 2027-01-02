@@ -18,7 +18,6 @@ export const REPO = dirname(dirname(import.meta.dir));
 
 const temps: string[] = [];
 
-/** A test that gave up early leaves its runs going, and features waiting in the queue. */
 /** Whether the process that reads for a paused feature holds its file. */
 function isReading(feature: string) {
   const file = join(feature, "reader.db");
@@ -28,6 +27,7 @@ function isReading(feature: string) {
   return !held;
 }
 
+/** A test that gave up early leaves its runs going, and features waiting in the queue. */
 function stopRuns(dir: string) {
   const features = join(dir, "home", "features");
   const all = (existsSync(features) ? readdirSync(features) : []).flatMap((name) => {
