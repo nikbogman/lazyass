@@ -384,7 +384,7 @@ test("resuming a run that never came up queues it when all places are taken", as
   rmSync(join(w.home, "features", "feat", "run.log"));
   rmSync(join(w.scenario, "at-g"));
   copyOf(w, "feat", { status: "running", pid: undefined, spawnedAt: 0 });
-  expect((await w.cli(["resume", "feat"])).out).toStartWith("[feat] queued: 1 feature");
+  expect((await w.cli(["resume", "feat"])).out).toStartWith("[feat] queued: 1 thread");
   expect(w.state().status).toBe("queued");
   await other.run("cancel", "other");
   await w.atGate("g"); // it starts by itself

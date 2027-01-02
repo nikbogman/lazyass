@@ -9,7 +9,7 @@ import { cleanup, sh, until, world } from "./helpers.ts";
 setDefaultTimeout(180_000);
 afterAll(cleanup);
 
-const QUEUED = "3 features run at a time. It starts by itself when a place is free.";
+const QUEUED = "3 threads run at a time. It starts by itself when a place is free.";
 const done = { write: { "feature.txt": "done" }, commit: true };
 /** An agent that stands at its gate until the test lets it go. */
 const gated = { build: [{ ...done, gate: "g" }] };
@@ -55,7 +55,7 @@ const configure = (w: World, text: string) => writeFileSync(join(w.home, "config
 describe.concurrent("queue", () => {
   test("config.toml sets the number, and a change counts while a feature waits", async () => {
     const w = world();
-    const queued = "1 feature runs at a time. It starts by itself when a place is free.";
+    const queued = "1 thread runs at a time. It starts by itself when a place is free.";
     configure(w, "features = 1\n");
     const [a, b, c] = [w.own("a", gated), w.own("b", gated), w.own("c", gated)];
     await a.start();

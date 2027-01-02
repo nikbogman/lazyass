@@ -10,7 +10,7 @@ const refusal = (text: string, full?: string) => new ActionError("not_allowed", 
 /** The commit a new feature starts at when it builds on the feature `other`. Throws if it can't build on it. */
 export async function startingPoint(other: string, project: string): Promise<string> {
   const s = load(other);
-  if (!s) throw refusal(`there is no feature "${other}".`);
+  if (!s) throw refusal(`there is no thread "${other}".`);
   if (s.project !== project)
     throw refusal(`"${other}" belongs to another project.`, `"${other}" belongs to another project: ${s.project}`);
   if (s.status === "cancelled") throw refusal(`"${other}" is cancelled.`);

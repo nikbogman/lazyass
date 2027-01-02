@@ -75,7 +75,7 @@ export async function forbidden(s: State, unpushedTo?: string): Promise<Map<stri
   const copied = new Set(s.copied.map((p) => p.toLowerCase()));
   const found = new Map<string, string>();
   for (const p of paths) {
-    if (isState(p)) found.set(p, "feature state");
+    if (isState(p)) found.set(p, "thread state");
     else if (CONFIG_FILES.includes(p.toLowerCase()) || s.config.offLimits.some((g) => matches(p, g)))
       found.set(p, "off limits");
     else if (copied.has(p.toLowerCase())) found.set(p, "brought in by copy");

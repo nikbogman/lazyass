@@ -134,7 +134,7 @@ async function runOn(name: string) {
       }
       try {
         const s = load(name);
-        if (!s) throw new Error(`[${name}] no such feature.`);
+        if (!s) throw new Error(`[${name}] no such thread.`);
         const answered = s.status === "waiting" && pending(s).length > 0;
         const wanted = s.status === "running" || s.status === "queued" || answered;
         if (!(wanted || (s.status === "stuck" && (s.phase === "handover" || s.phase === "update")))) return;

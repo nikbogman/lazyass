@@ -44,8 +44,7 @@ export function notFinished(s: State): string | undefined {
   if (failedInside(s)) return `lazyass itself failed at it. To go on from there: lazyass resume ${s.name}`;
   if (handoverFailed(s)) return `its handover failed. Fix the problem, then: lazyass resume ${s.name}`;
   if (s.status === "done" || (s.status === "stuck" && s.updateFailed)) return;
-  if (s.status === "stuck" || s.status === "cancelled")
-    return `is ${s.status}: only a finished feature can be updated.`;
+  if (s.status === "stuck" || s.status === "cancelled") return `is ${s.status}: only a finished thread can be updated.`;
   return `is ${s.status}: a run looks at ${baseName(s)} itself before its pull request.`;
 }
 

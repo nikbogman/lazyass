@@ -7,8 +7,8 @@ The `lazyass` command, TypeScript on Bun. What it does and why is in [docs/spec.
 | Term | Meaning |
 |---|---|
 | **Feature** | One request and all work for it, bug fixes included. Has a name, a branch `lazyass/<name>` and a worktree. |
-| **Thread** | What the API and the page call a feature. The code and the command keep saying feature. |
-| **Title** | What the Dispatcher calls a feature, for people. Only the page shows it. Two features can have the same one, so everything else uses the name. |
+| **Thread** | What users read for a feature: on the page, in the API, the docs, the skills and everything the command prints. The code, its comments, the spec and what agents are told say feature. So does the key `features` in `config.toml`. |
+| **Title** | What the Dispatcher calls a feature, for people. Only the page and the pull request show it. Two features can have the same one, so everything else uses the name. |
 | **Recipe** | The fixed chain of agents, loop and limits for one kind of work. |
 | **Agent** | A role: what it reads, what it writes and what it may not do. |
 | **Adapter** | The only part that knows how to start a vendor's coding agent. |

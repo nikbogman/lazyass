@@ -105,11 +105,11 @@ export async function status(args: string[]) {
     // Reads the state again: the run may have finished between reading it and probing the lock.
     return console.log(plain(details(await statusOf({ name }))));
   }
-  if (values.wait) throw new Error("--wait needs a feature name.");
+  if (values.wait) throw new Error("--wait needs a thread name.");
   const lines = (await statusOfAll()).map((f) => {
     if (f.kind === "damaged") return `[${f.name}] can't be read: ${f.file}`;
     const others = f.overlaps.map((o) => o.other.name);
     return summary(f.state) + (others.length ? ` (overlaps with ${others.join(", ")})` : "");
   });
-  console.log(plain(lines.join("\n")) || "No features yet.");
+  console.log(plain(lines.join("\n")) || "No threads yet.");
 }

@@ -31,9 +31,9 @@ const cases: [string, object, string][] = [
     "lazyass.toml (off limits)",
   ],
   [
-    "feature state",
+    "thread state",
     { steps: [good, { write: { ".lazyass/progress.md": "x" }, commit: true }] },
-    ".lazyass/progress.md (feature state)",
+    ".lazyass/progress.md (thread state)",
   ],
   ["a git-ignored file", { steps: [good, { write: { ".env": "KEY=1" }, commit: true }] }, ".env (git-ignored)"],
   [

@@ -46,7 +46,7 @@ Optional, in `config.toml` in `~/.lazyass`, or in the folder that `LAZYASS_HOME`
 features = 5 # how many threads run at a time: a whole number of 1 or more
 ```
 
-Without it, 3 run at a time. That is a guess, not measured against usage limits. A new number counts the next time a place is given out, also for threads already queued. Lowering it stops no running thread.
+The key is `features`, an older word for threads. Without it, 3 run at a time. That is a guess, not measured against usage limits. A new number counts the next time a place is given out, also for threads already queued. Lowering it stops no running thread.
 
 While the file is wrong, nothing new starts: `start`, `resume`, an answer and a message to finished or stuck work are refused with the reason, and queued threads wait until it is right.
 
