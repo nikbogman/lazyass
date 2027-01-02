@@ -27,7 +27,6 @@ import {
   ICONS,
   labelsOf,
   type ProjectView,
-  ROLES,
   type State,
   stateOf,
 } from "./view.ts";
@@ -126,15 +125,13 @@ export const Mine = ({ children }: { children: string }) => (
   </p>
 );
 
-/** `isFirst`: what an agent does is said once on a screen, the first time it speaks. */
-export const Says = ({ agent, isFirst, children }: { agent: Agent; isFirst: boolean; children: ReactNode }) => (
+export const Says = ({ agent, children }: { agent: Agent; children: ReactNode }) => (
   <div className="agent">
     <div className="who">
       <span className="face">
         <Face agent={agent} />
       </span>
       <span className="strong">{agent[0]!.toUpperCase() + agent.slice(1)}</span>
-      {isFirst ? <span className="role">{ROLES[agent]}</span> : null}
     </div>
     {children}
   </div>

@@ -761,9 +761,9 @@ export function ThreadScreen(props: {
         </div>
         <Offline />
         <div className="stack msgs">
-          {said.map(({ key, mine, agent, what }, i) =>
+          {said.map(({ key, mine, agent, what }) =>
             agent ? (
-              <Says key={key} agent={agent} isFirst={said.findIndex((s) => s.agent === agent) === i}>
+              <Says key={key} agent={agent}>
                 {what}
               </Says>
             ) : (

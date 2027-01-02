@@ -1,6 +1,6 @@
 ---
 covers: app/page/thread.tsx, app/page/outbox.ts, app/page/send.ts, app/page/view.ts
-checked: 2026-12-31
+checked: 2027-01-02
 ---
 # One thread
 
@@ -8,7 +8,7 @@ A conversation: what the user asked, what was said since, and how it stands now.
 
 ## What it does
 - At the top is the title that the Dispatcher gave the thread, with its state under it. It is in the browser's tab too, and in the question before cancelling. Without a title the name of the thread stands there. A change may bring a new title. On a phone the project's name is there too.
-- What the user wrote is on the right. Agents are on the left, each with its name. What an agent does, such as "writes the code", is only said the first time.
+- What the user wrote is on the right. Agents are on the left, each with its name.
 - A thread that is being built says which task it is at, such as "Building task 2 of 3", with a list of all tasks.
 - Under that is one line with what the agent does right now, such as "Reading `films.ts`" or "Running `bun test`", and how long it has worked, which counts up. It is also there for the project's setup and checks. If nothing is known, there is no line.
 - If another unfinished thread changes some of the same files, it says so, with a link to that thread. If two have the same title, the name is behind it.

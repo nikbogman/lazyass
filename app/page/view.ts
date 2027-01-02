@@ -3,16 +3,9 @@ import type { Project, Thread } from "../../factory/src/api/types.ts";
 import type { IconName } from "./icon.tsx";
 import type { Live } from "./live.ts";
 
-export const ROLES = {
-  dispatcher: "hands out the work",
-  explorer: "finds the cause",
-  planner: "plans the steps",
-  builder: "writes the code",
-  reviewer: "reads the code",
-  verifier: "tries it out",
-};
-export type Agent = keyof typeof ROLES;
-const isAgent = (name: string | undefined): name is Agent => name !== undefined && Object.hasOwn(ROLES, name);
+const AGENTS = ["dispatcher", "explorer", "planner", "builder", "reviewer", "verifier"] as const;
+export type Agent = (typeof AGENTS)[number];
+const isAgent = (name: string | undefined): name is Agent => AGENTS.some((agent) => agent === name);
 
 /** Colour means it is the user's turn. The class of each is in components.css. */
 export const ICONS = {
