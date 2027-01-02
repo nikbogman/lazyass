@@ -9,6 +9,7 @@ import { discardNoise, headOf } from "../branch.ts";
 import type { VerifyConfig } from "../config.ts";
 import { messageOf } from "../errors.ts";
 import { featureDir, screenshotDir, worktreeDir } from "../paths.ts";
+import { stoppable } from "../run/end.ts";
 import { between } from "../run/steer.ts";
 import { earlier, type Finding, log, type State, update } from "../state.ts";
 import { findBrowser } from "./chromium.ts";
@@ -87,7 +88,9 @@ export async function verify(s: State, review: Finding[]) {
 
   rmSync(screenshotDir(s.name), { recursive: true, force: true });
   update(s, { phase: "app", appFailure: undefined, app: undefined });
-  const app = await startApp(worktreeDir(s.name), join(featureDir(s.name), "app.log"), config.start);
+  const app = await stoppable(s, (signal) =>
+    startApp(worktreeDir(s.name), join(featureDir(s.name), "app.log"), config.start, signal),
+  );
   try {
     if ("failure" in app) {
       s.appFailure = app.failure;

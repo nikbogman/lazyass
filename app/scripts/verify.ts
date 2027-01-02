@@ -344,6 +344,26 @@ async function main() {
       await killTree(load("yearly-overview")!.pid!);
     })(),
     (async () => {
+      // Paused, with a message that was answered since.
+      const thread = await start("films-by-year", "Group my films by year.", {
+        build: [{ gate: "g" }],
+        reply: ["answer: By the year they came out."],
+      });
+      await thread.atGate();
+      await thread.run("pause", "films-by-year", "--now");
+      await thread.run("steer", "films-by-year", "Which year do you mean?");
+      await until(() => load("films-by-year")?.messages?.length);
+    })(),
+    (async () => {
+      // A change that stops the step, and is built.
+      const agents = { build: [{ gate: "g" }, task("feature.txt")], reply: ["stop: Export as a table"] };
+      const thread = await start("films-export", "Export my films.", agents);
+      await thread.atGate();
+      await thread.run("steer", "films-export", "No, as a table instead.");
+      await is("films-export", "done");
+      onGitHub("films-export", "OPEN");
+    })(),
+    (async () => {
       const agents = { dispatch: ["question"], question: SORTING };
       await start("sort-by-rating", "Let me sort films by rating.", agents);
       await is("sort-by-rating", "waiting");

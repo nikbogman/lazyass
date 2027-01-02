@@ -1,5 +1,6 @@
 // Reading the user's messages with the Dispatcher. It happens in the run's process, next to whatever step goes on, so
-// it saves only what a message says. A change waits in `state.change` until the run applies it: see steer.ts.
+// it saves only what a message says. A change waits in `state.change` until the run applies it: see steer.ts. A paused
+// feature has a process for its reading alone.
 import { existsSync } from "node:fs";
 
 import { produce } from "../agents/agents.ts";
@@ -8,6 +9,7 @@ import { blocks, contextPart, requestPart, titlePart } from "../agents/prompt.ts
 import { AGENTS, changedRecipe } from "../agents/roles.ts";
 import { liveLine } from "../live.ts";
 import { askedApart, dropQuestion, save, type State, update } from "../state.ts";
+import { step } from "../step.ts";
 import { Halt, pauseIfAsked, stuck } from "./end.ts";
 import { messageText, pauseFile, pending } from "./mail.ts";
 
@@ -15,6 +17,20 @@ import { messageText, pauseFile, pending } from "./mail.ts";
 const standing = ({ ended }: State) =>
   ended &&
   `## How it stands\n${ended.status === "done" ? "The work is finished and its pull request is open." : `It is stuck: ${ended.reason.split("\n")[0]}`}\nA change goes on from there, on the same branch and in the same pull request.`;
+
+/** What lazyass adds to the reply of a change: when it comes, and what it costs. */
+const AFTER = "I'll do this after the current task.";
+const STOPPED = "I stopped the current task, because this changes it.";
+const ON_RESUME = "I'll do this once you resume.";
+const DROPPED_ON_RESUME = "When you resume, I'll drop the unfinished task, because this changes it, and do this.";
+
+/** When the change is made, if there is anything to say about it. `isBetween`: no step runs. */
+function when(s: State, isDropping: boolean, isBetween: boolean): string | undefined {
+  if (s.status === "paused") return isDropping && s.begun ? DROPPED_ON_RESUME : ON_RESUME;
+  // Between two steps, the task that was begun is the one that is dropped.
+  if (isDropping && (!isBetween || s.begun)) return STOPPED;
+  if (!isBetween) return AFTER;
+}
 
 /** The Dispatcher could not: why, as the reason of a stuck feature says it. */
 class Unread extends Error {}
@@ -42,6 +58,7 @@ async function readOne(s: State, id: string, { isAlone, givesUp, isBetween }: Ru
     contextPart(s),
     titlePart(view),
     standing(s),
+    !s.ended && `## The current step\n${step(s)}${s.phase === "check" ? " (running the checks)" : ""}`,
     s.messages?.length &&
       `## Earlier messages and your replies\n${s.messages.map((m, i) => `### Message ${i + 1}\n${m.words}\n### Reply ${i + 1}\n${m.reply}`).join("\n\n")}`,
     spec ? `## Current spec\n${spec}` : "## Current spec\nNone yet.",
@@ -95,7 +112,12 @@ async function readOne(s: State, id: string, { isAlone, givesUp, isBetween }: Ru
   );
   const isRefused = ended && "stop" in read;
   const out = isRefused ? { answer: `Nothing changed. This is ${read.stop}` } : read;
-  const reply = "answer" in out ? out.answer : "question" in out ? out.question : out.ack;
+  // What was pushed or is being pushed, and an update from main, are never cut short.
+  const canStop = !ended && !s.blocked && !s.updating && s.phase !== "handover";
+  const drop = !!next?.drop || (canStop && "drop" in out && !!out.drop) || undefined;
+  const note = "spec" in out && !("stop" in out) && !ended ? when(s, !!drop, isBetween()) : undefined;
+  const reply =
+    "answer" in out ? out.answer : "question" in out ? out.question : [out.ack, note].filter(Boolean).join("\n\n");
   // `onlyUpdate`: `lazyass update` was at work on a finished one, in a state of an older version.
   const wasDone = !!(s.change?.wasDone || s.finished || ended?.status === "done" || (s.onlyUpdate && !s.blocked));
   const question = "answer" in out ? undefined : askedApart(s); // an answer leaves the question open
@@ -111,7 +133,7 @@ async function readOne(s: State, id: string, { isAlone, givesUp, isBetween }: Ru
     const change =
       "stop" in out
         ? { ...next, from, wasDone, stop: out.stop } // what was accepted before stays
-        : { from, wasDone, spec: out.spec, recipe: out.recipe, why: out.why, title: out.title };
+        : { from, wasDone, spec: out.spec, recipe: out.recipe, why: out.why, title: out.title, drop };
     Object.assign(s, { change, question: undefined, askedBy: undefined, openFrom: undefined });
   }
   // A question that the run asks next would look open to `status --wait` for a moment.

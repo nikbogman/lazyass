@@ -20,7 +20,7 @@ import { handover } from "./handover.ts";
 import { pauseFile, pending } from "./mail.ts";
 import { enter, seemsFree } from "./queue.ts";
 import { setUp } from "./setup.ts";
-import { ask, between, finish, steered } from "./steer.ts";
+import { ask, between, finish, readPaused, steered } from "./steer.ts";
 import { endFailedUpdate, updateFromMain } from "./update.ts";
 
 /** Writes the spec and picks the recipe. */
@@ -69,8 +69,9 @@ async function recipe(s: State) {
   // or `setup` would take the Builder's new files for its own.
   if (leftNoise(s)) await discardNoise(s);
   else if (s.phase === "build") await commitAll(s, "Unfinished work from an interrupted run");
-  // The answer comes first. One that was read already, with no spec to go on with, too.
-  if (s.question || (s.change && !s.spec)) await between(s);
+  // The answer comes first. One that was read already, with no spec to go on with, too. And a change that stops the
+  // step, before that one goes on.
+  if (s.question || (s.change && (!s.spec || s.change.drop))) await between(s);
   // A failed `lazyass update` publishes nothing, also if it was killed before it could say so.
   if (s.phase === "handover") return s.onlyUpdate && s.updateFailed ? endFailedUpdate(s) : handover(s);
 
@@ -105,8 +106,17 @@ async function work(s: State) {
   }
 }
 
-/** Waits in the queue if it has to, then runs. */
+/** What `launch` starts: the feature's run, or for a paused one the reading of its messages. */
 export async function run(name: string) {
+  if (load(name)?.status === "paused") return readPaused(name);
+  await runOn(name);
+  // A message that came as it paused is read now. One that a usage limit held up stays for later.
+  const s = load(name);
+  if (s?.status === "paused" && !s.readsAt && !s.unread && pending(s).length) await readPaused(name);
+}
+
+/** Waits in the queue if it has to, then runs. */
+async function runOn(name: string) {
   // Held while this process waits for a place. It is what makes a queued feature alive.
   let waiter: ReturnType<typeof lock>;
   try {

@@ -31,6 +31,9 @@ function isLocked(name: string, file: string): boolean {
   }
 }
 
+/** Whether a process reads the messages of a paused feature. */
+export const isReaderUp = (name: string) => isLocked(name, "reader.db");
+
 /** Whether its process is up: the run, or for a queued one the process that waits for a place. */
 export const isUp = (s: State) => isLocked(s.name, s.status === "queued" ? "waiter.db" : "lock.db");
 

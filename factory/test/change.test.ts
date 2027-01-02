@@ -590,7 +590,9 @@ describe.concurrent("a run that is killed", () => {
     await child(w);
     await out(w, "pause", "feat", "--now");
     expect(await out(w, "status", "feat")).toStartWith("[feat] paused by you, at: reading a message");
-    expect(await steer(w, "and more")).toContain("It is applied on: lazyass resume feat");
+    expect(await steer(w, "and more")).toContain(
+      "It is read now, and the thread stays paused until: lazyass resume feat",
+    );
     expect(await out(w, "cancel", "feat")).toStartWith("[feat] cancelled");
     expect(did(w)).toEqual(["create", "close"]);
     expect((await w.cli(["steer", "feat", "more"])).err).toContain("is cancelled and can't be steered");

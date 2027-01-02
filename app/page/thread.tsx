@@ -409,7 +409,7 @@ function whenRead(thread: Thread): string | undefined {
     return thread.status === "cancelled"
       ? "Not read: this thread was cancelled."
       : "Not read: the Dispatcher failed. This is read when the thread goes on.";
-  if (thread.status !== "running")
+  if (thread.status !== "running" && !thread.isBeingRead)
     return thread.actions.includes("resume") ? "This is read once you resume." : undefined;
   if (thread.readsAt) return `The usage limit of Claude is reached. This is read at ${timeOf(thread.readsAt)}.`;
   if (isReading(thread)) return;
@@ -736,7 +736,7 @@ export function ThreadScreen(props: {
         </>
       ),
     },
-    ...(thread.status === "running" && open
+    ...((thread.status === "running" || thread.status === "paused") && open
       ? [{ key: "question", agent: "dispatcher" as const, what: <Asked question={open} writing={writing} /> }]
       : []),
     ...(isReading(thread) ? [] : unread),

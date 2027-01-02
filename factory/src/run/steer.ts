@@ -5,10 +5,13 @@ import { rmSync, writeFileSync } from "node:fs";
 import { stateFile } from "../agents/files.ts";
 import { withRecipe } from "../agents/parse.ts";
 import { changedRecipe } from "../agents/roles.ts";
-import { hasChanges, headOf } from "../branch.ts";
-import { fresh, LEFT_OUT, MAYBE_READY, type State, type Status, update } from "../state.ts";
+import { discardNoise, hasChanges, headOf, refOf } from "../branch.ts";
+import { git, gitTry, isAncestor } from "../git.ts";
+import { lock } from "../lock.ts";
+import { worktreeDir } from "../paths.ts";
+import { fresh, LEFT_OUT, load, MAYBE_READY, type State, type Status, update } from "../state.ts";
 import { beforePause, block, Blocked, Halt, pauseIfAsked, Redirect } from "./end.ts";
-import { mailLock, pauseFile } from "./mail.ts";
+import { mailLock, pauseFile, pending } from "./mail.ts";
 import { dropText, markStuck } from "./pull-request.ts";
 import { type Reader, reader } from "./reading.ts";
 
@@ -23,12 +26,37 @@ let isApplying = false;
 // After a failed reading the change stays saved, for when the feature goes on.
 const isDue = (s: State) => !!s.change && s.change !== taken && !mail.isBroken();
 
+/**
+ * Throws away what the unfinished task did: its commits, what is not committed, and its notes. The finished tasks and
+ * the files that `copy` and `setup` brought stay. Again after a kill, it changes nothing more.
+ */
+async function dropTask(s: State) {
+  const job = s.begun;
+  // Work that was pushed, or that has ended, is no unfinished task.
+  if (typeof job !== "object" || s.ended || s.blocked) return;
+  const wt = worktreeDir(s.name);
+  // An agent may have checked out something else: no branch but the feature's own is ever moved.
+  const head = (await gitTry(wt, ["symbolic-ref", "-q", "HEAD"])).out.trim();
+  if (head !== refOf(s.name) || !(await isAncestor(wt, job.from, head))) return;
+  await git(wt, ["reset", "--quiet", "--hard", job.from, "--"]);
+  await discardNoise(s);
+  writeFileSync(stateFile(s, "progress.md"), job.progress);
+}
+
 /** Makes the change that was read: what is left is built again, with fresh attempts and review rounds. */
 async function apply(s: State) {
   const change = s.change;
   if (!change || !isDue(s)) return;
   s.updateFailed = undefined;
   s.onlyUpdate = undefined;
+  if (change.drop) {
+    isApplying = true;
+    try {
+      await dropTask(s);
+    } finally {
+      isApplying = false;
+    }
+  }
   if ("stop" in change) {
     // An accepted change keeps its spec, which the next message is read with.
     const { spec, recipe, why, title = s.title } = change;
@@ -145,6 +173,43 @@ async function endBlocked(s: State, reason: string) {
 
 /** For an end that does not go through `finish`: the message being read is saved first. */
 export const quiet = () => mail.stop();
+
+/**
+ * Reads the messages to a paused feature: it takes no place, nothing is built and it stays paused. "reader.db" says
+ * that this process is at it, so that `resume` and `cancel` can stop it: a message it had not saved is read again.
+ */
+export async function readPaused(name: string) {
+  // The run that just paused may still be on its way out.
+  let held = lock(name, 10_000);
+  if (!held) return;
+  let up: ReturnType<typeof lock>;
+  const leave = () => {
+    up?.close();
+    held?.close();
+    up = held = undefined;
+  };
+  try {
+    const s = load(name);
+    // Without a spec there is nothing to read a message with.
+    if (s?.status !== "paused" || !s.spec) return;
+    update(s, { pid: process.pid, readsAt: undefined, unread: undefined });
+    up = lock(name, 1000, "reader.db");
+    const dispatcher = reader(s);
+    for (;;) {
+      // Under the mail lock: a message left now is either seen here, or finds this process gone.
+      const post = mailLock(name);
+      try {
+        // A usage limit that a pause cut short stays: then the message waits for the run.
+        if (dispatcher.isBroken() || (s.readsAt ?? 0) > Date.now() || !pending(s).length) return leave();
+      } finally {
+        post.close();
+      }
+      await dispatcher.beforePause(); // reads all of them, and waits for a usage limit
+    }
+  } finally {
+    leave();
+  }
+}
 
 /** Runs the steps to their end, from the top again after each change of direction. Messages are read all along. */
 export async function steered(s: State, steps: () => Promise<unknown>) {

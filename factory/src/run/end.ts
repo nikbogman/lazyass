@@ -67,10 +67,32 @@ export async function pauseIfAsked(s: State) {
   throw new Halt();
 }
 
+/**
+ * Whether the change that was read makes what runs now pointless. An update from main and a handover are never cut
+ * short. After a failed reading no change is made, so nothing is stopped for one.
+ */
+const isPointless = (s: State) => !!s.change?.drop && !s.unread && !s.updating && s.phase !== "handover";
+
+/**
+ * Runs an agent or a command that the user's change can stop. Whoever runs `work` throws a `Redirect` if the stop
+ * ended it; what ends by itself counts.
+ */
+export async function stoppable<T>(s: State, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  if (isPointless(s)) throw new Redirect();
+  const stop = new AbortController();
+  const look = setInterval(() => isPointless(s) && stop.abort(), 200);
+  try {
+    return await work(stop.signal);
+  } finally {
+    clearInterval(look);
+  }
+}
+
 /** Sleeps in short steps, by the clock: a pause works at once and a laptop that slept carries on. */
-export async function waitForLimit(s: State, until: number) {
+export async function waitForLimit(s: State, until: number, signal?: AbortSignal) {
   update(s, { status: "running", limitUntil: until });
   while (Date.now() < until) {
+    if (signal?.aborted) throw new Redirect();
     await pauseIfAsked(s);
     await Bun.sleep(200);
   }

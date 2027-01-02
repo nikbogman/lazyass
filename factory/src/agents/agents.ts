@@ -7,7 +7,7 @@ import { isLevel, type Level, LEVELS } from "../config.ts";
 import { liveLine } from "../live.ts";
 import { worktreeDir } from "../paths.ts";
 import { tail } from "../process.ts";
-import { block, stuck, waitForLimit } from "../run/end.ts";
+import { block, Redirect, stoppable, stuck, waitForLimit } from "../run/end.ts";
 import { log, save, type State } from "../state.ts";
 import { step } from "../step.ts";
 import { adapter, type Mcp, type Permissions, type Response } from "./adapter.ts";
@@ -27,6 +27,7 @@ type Job = {
   /** The section of the agent's file this job is shown, such as "Checklist: spec". */
   part?: string;
   mcp?: Mcp;
+  signal?: AbortSignal;
 };
 
 /** Runs an agent, and writes each call down. A usage limit is no failed attempt: wait, then the same call again. */
@@ -54,19 +55,21 @@ export async function callAgent(
     const began = Date.now();
     const live = watch?.();
     const r = await run({ ...request, onTool: live && ((call) => live.tool(call)) }).finally(() => live?.end());
+    const isStopped = !r.ok && !!job.signal?.aborted; // no failure of the agent
     record({
       agent,
       level: request.level,
       effort: request.effort,
       model: r.model,
       durationMs: Date.now() - began,
-      ok: r.ok,
+      ok: r.ok || isStopped,
+      ...(isStopped && { stopped: true }),
       usage: r.usage,
       costUsd: r.costUsd,
       denials: r.denials,
-      ...(r.ok ? {} : { error: r.text }),
+      ...(r.ok || isStopped ? {} : { error: r.text }),
     });
-    if (r.ok || !r.resetsAt) return r;
+    if (r.ok || isStopped || !r.resetsAt) return r;
     await wait(r.resetsAt);
   }
 }
@@ -89,11 +92,21 @@ export type Aside = {
 export async function runAgent(s: State, agent: Name, job: Omit<Job, "cwd" | "min">, aside?: Aside): Promise<Response> {
   const own = { ...job, cwd: worktreeDir(s.name), min: s.config.level };
   const record = (call: object) => log(s.name, { step: step(s), ...call });
-  const wait = aside?.wait ?? ((until: number) => waitForLimit(s, until));
-  const r = await callAgent(agent, own, record, wait, aside ? aside.watch : () => liveLine(s));
-  const bad = aside && !aside.isChecked() ? undefined : await forbidden(s);
-  if (bad?.size) block(s, `The ${titled(agent)} touched forbidden files: ${listForbidden(bad)}. Nothing was pushed.`);
-  return r;
+  const checked = async (r: Response, isOwn: boolean) => {
+    const bad = isOwn ? await forbidden(s) : undefined;
+    if (bad?.size) block(s, `The ${titled(agent)} touched forbidden files: ${listForbidden(bad)}. Nothing was pushed.`);
+    return r;
+  };
+  if (aside) {
+    const r = await callAgent(agent, own, record, aside.wait, aside.watch);
+    return checked(r, aside.isChecked());
+  }
+  return stoppable(s, async (signal) => {
+    const wait = (until: number) => waitForLimit(s, until, signal);
+    const r = await callAgent(agent, { ...own, signal }, record, wait, () => liveLine(s));
+    if (!r.ok && signal.aborted) throw new Redirect(); // its work is dropped with the change: see steer.ts
+    return checked(r, true);
+  });
 }
 
 /** Runs an agent for its file, with one retry if the file is refused. */

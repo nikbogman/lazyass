@@ -14,6 +14,7 @@ export async function startApp(
   cwd: string,
   file: string,
   command: string,
+  signal?: AbortSignal,
 ): Promise<{ stop: () => Promise<unknown> } & ({ url: string } | { failure: string })> {
   rmSync(file, { force: true });
   // Detached, so that it outlives us for the moment it needs to stop the app.
@@ -36,6 +37,7 @@ export async function startApp(
     const line = /^ready (\S+)[ \t]*\r?\n/m.exec(out)?.[1];
     const url = /^http:\/\/127\.0\.0\.1:\d{1,5}\/?$/.exec(line ?? "")?.[0];
     if (url && URL.canParse(url) && !over) return { stop, url };
+    if (signal?.aborted) return { stop, failure: "Stopped." }; // whoever asked for the stop doesn't read this
     const why =
       line && !url
         ? `It printed "ready ${line}": only http://127.0.0.1:<port> is accepted.`

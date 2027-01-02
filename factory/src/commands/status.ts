@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 import type { Overlap } from "../actions/overlap.ts";
-import { existing, revive } from "../actions/shared.ts";
+import { existing, isReading, revive } from "../actions/shared.ts";
 import { type Details, statusOf, statusOfAll } from "../actions/status.ts";
 import { parseQuestion } from "../agents/parse.ts";
 import { branchOf } from "../branch.ts";
@@ -21,15 +21,15 @@ export function summary(s: State): string {
   if (s.status === "cancelled") return `[${s.name}] cancelled`;
   if (s.status === "waiting")
     return `[${s.name}] waiting for an answer: ${parseQuestion(s.question).text.replace(/\s+/g, " ")}`;
-  if (s.status === "paused") return `[${s.name}] paused by you, at: ${step(s)}`;
+  const asks =
+    s.question === undefined ? "" : `; has a question: ${parseQuestion(s.question).text.replace(/\s+/g, " ")}`;
+  if (s.status === "paused") return `[${s.name}] paused by you, at: ${step(s)}${asks}`;
   if (s.status === "queued") return `[${s.name}] queued: ${queuedText()}`;
   if (!alive(s)) return `[${s.name}] dead: the run stopped unexpectedly. Continue with: lazyass resume ${s.name}`;
   if (s.limitUntil)
     return `[${s.name}] waiting for a usage limit, trying again ${new Date(s.limitUntil).toLocaleString()}: ${step(s)}`;
-  const question =
-    s.question === undefined ? "" : `; has a question: ${parseQuestion(s.question).text.replace(/\s+/g, " ")}`;
-  if (existsSync(pauseFile(s.name))) return `[${s.name}] pausing after this task: ${step(s)}${question}`;
-  return `[${s.name}] running: ${step(s)}${question}`;
+  if (existsSync(pauseFile(s.name))) return `[${s.name}] pausing after this task: ${step(s)}${asks}`;
+  return `[${s.name}] running: ${step(s)}${asks}`;
 }
 
 /** The warning about one other feature. The one to leave paused is one that already is. */
@@ -44,7 +44,7 @@ function warning(s: State, { other, files }: Overlap): string {
 /** A question that can be answered while the work goes on: no answer to it is on its way. */
 const isOpen = (s: State, pending: number) =>
   // A woken one has nothing else to do, so it is about to wait for the answer.
-  s.status === "running" && !s.ended && s.question !== undefined && !pending;
+  (s.status === "running" || s.status === "paused") && !s.ended && s.question !== undefined && !pending;
 
 /** Why a message is not read at once, if it isn't. */
 function held(s: State) {
@@ -52,7 +52,7 @@ function held(s: State) {
     return s.status === "cancelled"
       ? "It was not read: the thread was cancelled."
       : "It could not be read: the Dispatcher failed. It is read when the thread goes on.";
-  if (s.status !== "running") return;
+  if (s.status !== "running" && !isReading(s)) return;
   if (s.readsAt) return `It is read once the usage limit allows, ${new Date(s.readsAt).toLocaleString()}.`;
   if (!s.ended && s.phase === "dispatch") return "It is read once the first spec is written.";
 }

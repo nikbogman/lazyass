@@ -48,7 +48,7 @@ const onThread: Record<string, (name: string, body: string) => Promise<Changed>>
   },
   async resume(name, body) {
     emptyRequest(body);
-    const r = resume({ name });
+    const r = await resume({ name });
     if (r.kind === "waiting") throw notAllowed(name, waits);
     if (r.kind === "not_paused" && r.status === "paused")
       throw new ActionError("failed", `[${name}] is busy. Try again in a moment.`);

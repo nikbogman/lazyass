@@ -1,7 +1,7 @@
 // Pausing a feature and continuing it.
 import { rmSync, writeFileSync } from "node:fs";
 
-import { alive } from "../lock.ts";
+import { alive, isReaderUp } from "../lock.ts";
 import { mailLock, pauseFile } from "../run/mail.ts";
 import { places } from "../run/queue.ts";
 import { type State, update } from "../state.ts";
@@ -58,7 +58,7 @@ export type Resumed =
   | { kind: "waiting" }
   | { kind: "not_paused"; status: State["status"] };
 
-export function resume(o: { name: string }): Resumed {
+export async function resume(o: { name: string }): Promise<Resumed> {
   const { name } = existing(o.name);
   places(); // a wrong config.toml is refused before anything is changed
   revive();
@@ -67,6 +67,8 @@ export function resume(o: { name: string }): Resumed {
     if (!canRestart(existing(name))) relaunch(name); // else `restart` launches it, below
     const s = existing(name);
     if (s.status === "queued") return { kind: "already_queued" };
+    // The run reads what the paused one's reader has not saved.
+    if (s.status === "paused" && isReaderUp(name)) (await takeLock(name)).close();
     const ended = canRestart(s);
     if (ended) rmSync(pauseFile(name), { force: true }); // it was for the run that ended
     const got = ended || s.status === "paused" ? restart(name, s.status) : undefined;

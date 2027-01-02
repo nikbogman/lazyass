@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { allowed, handoverFailed, isStopped } from "../actions/allowed.ts";
 import type { Project } from "../actions/projects.ts";
+import { isReading } from "../actions/shared.ts";
 import type { Details } from "../actions/status.ts";
 import { parseQuestion, sectionsOf } from "../agents/parse.ts";
 import { listFindings } from "../agents/prompt.ts";
@@ -63,8 +64,9 @@ function stuckness(s: State, lastStep: string | undefined): { reason?: string; n
 
 /** An older version may have left one that was answered, so of those a cancelled thread shows none. */
 function questionOf(s: State, isBeingAnswered: boolean): Question | undefined {
-  // A running one has it while the work goes on, unless an answer is on its way. A woken one is about to wait.
-  const whileRunning = s.status === "running" && !s.ended && !isBeingAnswered ? s.question : undefined;
+  // A running or paused one has it while it can be answered, unless an answer is on its way. A woken one is about to wait.
+  const canAnswer = s.status === "running" || s.status === "paused";
+  const whileRunning = canAnswer && !s.ended && !isBeingAnswered ? s.question : undefined;
   const open = s.status === "waiting" ? s.question : whileRunning;
   if (open !== undefined) return { ...parseQuestion(open), message: askedInReplyTo(s) };
   const left = s.status === "cancelled" && s.askedBy !== undefined && !isBeingAnswered ? askedApart(s) : undefined;
@@ -106,6 +108,7 @@ export function threadOf({ state, overlaps, pending, runs, live }: Details, proj
   const stopped = isStopped(s);
   const limitUntil = s.status === "running" && !stopped ? s.limitUntil : undefined;
   const sections = sectionsOf(s);
+  const isBeingRead = (pending.length && isReading(s)) || undefined;
   // The message that finished work was woken up with, until it has its reply. After a question back it has that already.
   const reading = s.ended?.status === "done" && !s.question ? pending[0]?.id : undefined;
   // The message below what was tried last, while that is no longer the newest work.
@@ -132,7 +135,8 @@ export function threadOf({ state, overlaps, pending, runs, live }: Details, proj
     tried: s.app && "report" in s.app ? items(s.app.report.tried) : [],
     assumptions: items(sections["Assumptions"]),
     limitUntil,
-    readsAt: s.status === "running" && !stopped && pending.length ? s.readsAt : undefined,
+    readsAt: ((s.status === "running" && !stopped) || isBeingRead) && pending.length ? s.readsAt : undefined,
+    isBeingRead,
     unread: pending.length ? s.unread : undefined,
     recipe: s.recipe ?? s.forced,
     why: withoutBuilder(s, s.why),

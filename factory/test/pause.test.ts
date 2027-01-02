@@ -55,7 +55,9 @@ describe.concurrent("pause", () => {
     expect(await out(w, "status", "feat", "--wait")).toStartWith("[feat] paused by you, at: task 2/2");
     expect(agents(w)).toEqual(["dispatcher", "planner", "builder"]);
     expect(await out(w, "pause", "feat")).toBe("[feat] is already paused. Continue with: lazyass resume feat");
-    expect(await out(w, "steer", "feat", "why?")).toContain("It is applied on: lazyass resume feat");
+    expect(await out(w, "steer", "feat", "why?")).toContain(
+      "It is read now, and the thread stays paused until: lazyass resume feat",
+    );
 
     expect(await out(w, "resume", "feat")).toBe("[feat] resumed.");
     expect(await out(w, "status", "feat", "--wait")).toStartWith("[feat] done");

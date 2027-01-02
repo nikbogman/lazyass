@@ -3,12 +3,12 @@ import { runAgent } from "../agents/agents.ts";
 import { markdown, read } from "../agents/files.ts";
 import { builderPermissions } from "../agents/permissions.ts";
 import { blocks, checksPart, mapNote, offLimitsPart, quickCheckPart, specPart } from "../agents/prompt.ts";
-import { commitAll, discardNoise, hasNewWork } from "../branch.ts";
+import { commitAll, discardNoise, hasNewWork, headOf } from "../branch.ts";
 import type { Level } from "../config.ts";
 import { liveLine } from "../live.ts";
 import { worktreeDir } from "../paths.ts";
 import { exec, tail } from "../process.ts";
-import { block, stuck } from "../run/end.ts";
+import { block, Redirect, stoppable, stuck } from "../run/end.ts";
 import { between, readMail } from "../run/steer.ts";
 import { log, type Recipe, save, type State, update } from "../state.ts";
 import { step } from "../step.ts";
@@ -27,7 +27,11 @@ export async function commands(s: State, list: string[]): Promise<string | undef
   for (const command of list) {
     const live = liveLine(s);
     live.tool({ kind: "run", command });
-    const run = exec(command, { cwd: worktreeDir(s.name), timeoutMs: CHECK_TIMEOUT });
+    const run = stoppable(s, async (signal) => {
+      const done = await exec(command, { cwd: worktreeDir(s.name), timeoutMs: CHECK_TIMEOUT, signal });
+      if (done.code !== 0 && signal.aborted) throw new Redirect();
+      return done;
+    });
     const r = await run.finally(() => live.end());
     log(s.name, { command, code: r.code });
     if (r.code !== 0) return `\`${command}\` exited with ${r.code}:\n${tail(`${r.out}\n${r.err}`.trim())}`;
@@ -58,7 +62,8 @@ type Building = { job?: string; level?: Level; mustChange?: boolean; mayMoveUp?:
 /** One fresh Builder, its work committed. */
 export async function runBuilder(s: State, o: Building & { retry?: string }): Promise<void> {
   if (o.mayMoveUp) dropReport(s);
-  s.begun = true; // whoever loops over it clears this when its job is done
+  // Whoever loops over it clears this when its job is done. A change that stops the job goes back to here.
+  s.begun ||= { from: await headOf(s), progress: read(s, "progress.md") };
   save(s);
   const prompt = blocks(
     specPart(s),

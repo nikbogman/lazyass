@@ -1210,7 +1210,9 @@ describe.skipIf(!installed)("the page", () => {
     await page.wait("Will do: the new way"); // read at once, during the handover
     rmSync(join(w.scenario, "gh-gate"));
     await until(() => w.state().status === "done");
-    expect(w.state().messages).toMatchObject([{ words: "Make it blue", reply: "Will do: the new way" }]);
+    expect(w.state().messages).toMatchObject([
+      { words: "Make it blue", reply: "Will do: the new way\n\nI'll do this after the current task." },
+    ]);
   });
 
   test("resumes a thread that failed inside lazyass, and says at which step that was", async () => {

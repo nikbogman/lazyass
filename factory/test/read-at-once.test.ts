@@ -40,7 +40,7 @@ describe.concurrent("read at once", () => {
     const why = await w.cli(["steer", "feat", "--wait", "why that way?"]);
     expect(why.out).toEndWith("[feat] Because it is simpler.");
     const change = await w.cli(["steer", "feat", "--wait", "use golden stars"]);
-    expect(change.out).toEndWith("[feat] Will do: the new way");
+    expect(change.out).toContain("[feat] Will do: the new way");
     expect(w.state().spec).toBe(spec); // the step goes on with what it was given
 
     await steer(w, "and the old table?");
@@ -237,7 +237,7 @@ describe.concurrent("read next to any step", () => {
     writeFileSync(join(w.scenario, "hold"), "");
     await start(w);
     await w.atGate("s");
-    expect((await w.cli(["steer", "feat", "--wait", "use golden stars"])).out).toEndWith("[feat] Will do: the new way");
+    expect((await w.cli(["steer", "feat", "--wait", "use golden stars"])).out).toContain("[feat] Will do: the new way");
     w.go("s");
     expect(await wait(w)).toStartWith("[feat] done");
     expect(w.state().spec).toContain("## Goal\nThe new way");
@@ -251,7 +251,7 @@ describe.concurrent("read next to any step", () => {
     writeFileSync(join(w.scenario, "hold"), "");
     await w.cli(["update", "feat"]);
     await w.atGate("s");
-    expect((await w.cli(["steer", "feat", "--wait", "use golden stars"])).out).toEndWith("[feat] Will do: the new way");
+    expect((await w.cli(["steer", "feat", "--wait", "use golden stars"])).out).toContain("[feat] Will do: the new way");
     expect(w.state().updating).toBeDefined();
     w.go("s");
     expect(await wait(w)).toStartWith("[feat] done");
@@ -266,7 +266,7 @@ describe.concurrent("read next to any step", () => {
     writeFileSync(join(w.scenario, "gh-gate"), "");
     await start(w);
     await until(() => existsSync(join(w.scenario, "at-gh")), 150_000);
-    expect((await w.cli(["steer", "feat", "--wait", "use golden stars"])).out).toEndWith("[feat] Will do: the new way");
+    expect((await w.cli(["steer", "feat", "--wait", "use golden stars"])).out).toContain("[feat] Will do: the new way");
     rmSync(join(w.scenario, "gh-gate"));
     expect(await wait(w)).toStartWith("[feat] done");
     expect(w.files(w.origin, "lazyass/feat")).toContain("stars.txt");
@@ -289,7 +289,7 @@ describe.concurrent("read next to any step", () => {
     });
     await start(w);
     await w.atGate("s");
-    expect((await w.cli(["steer", "feat", "--wait", "use golden stars"])).out).toEndWith("[feat] Will do: the new way");
+    expect((await w.cli(["steer", "feat", "--wait", "use golden stars"])).out).toContain("[feat] Will do: the new way");
     w.go("s");
     expect(await wait(w)).toStartWith("[feat] done");
     expect(w.state().spec).toContain("## Goal\nThe new way");

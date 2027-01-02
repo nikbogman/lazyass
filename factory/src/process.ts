@@ -67,6 +67,8 @@ export async function exec(
     cwd: string;
     input?: string;
     timeoutMs: number;
+    /** Ends the program and all it started. */
+    signal?: AbortSignal;
     env?: Record<string, string | undefined>;
     /** Told of the lines of its output while it runs. The last ones may come only with the result. */
     onLine?: (line: string) => void;
@@ -78,6 +80,7 @@ export async function exec(
   const env = o.env ?? process.env;
   let timedOut = false;
   let unfollow: (() => void) | undefined;
+  let stopped: Promise<unknown> | undefined;
   try {
     const { pid, exited } = Bun.spawn({
       ...(typeof cmd === "string" ? shell(cmd) : { cmd }),
@@ -91,7 +94,12 @@ export async function exec(
     children.add(pid);
     if (o.onLine) unfollow = follow(outFile, o.onLine);
     const timer = setTimeout(() => ((timedOut = true), void killTree(pid)), o.timeoutMs);
+    const stop = () => void (stopped = killTree(pid));
+    if (o.signal?.aborted) stop();
+    else o.signal?.addEventListener("abort", stop);
     const code = await exited.finally(() => (clearTimeout(timer), children.delete(pid)));
+    o.signal?.removeEventListener("abort", stop);
+    await stopped; // what it started may still hold files for a moment
     const errText = readFileSync(errFile, "utf8") + (timedOut ? `\ntimed out after ${o.timeoutMs / 1000}s` : "");
     return { code: timedOut ? 124 : code, out: readFileSync(outFile, "utf8"), err: errText };
   } finally {
