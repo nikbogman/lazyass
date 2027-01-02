@@ -405,7 +405,10 @@ const openQuestion = (thread: Thread) => (thread.status === "cancelled" ? undefi
 
 /** What stands under the newest message that has no reply yet. */
 function whenRead(thread: Thread): string | undefined {
-  if (thread.unread) return "Not read: the Dispatcher failed. This is read when the thread goes on.";
+  if (thread.unread)
+    return thread.status === "cancelled"
+      ? "Not read: this thread was cancelled."
+      : "Not read: the Dispatcher failed. This is read when the thread goes on.";
   if (thread.status !== "running")
     return thread.actions.includes("resume") ? "This is read once you resume." : undefined;
   if (thread.readsAt) return `The usage limit of Claude is reached. This is read at ${timeOf(thread.readsAt)}.`;

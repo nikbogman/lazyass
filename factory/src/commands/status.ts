@@ -48,7 +48,10 @@ const isOpen = (s: State, pending: number) =>
 
 /** Why a message is not read at once, if it isn't. */
 function held(s: State) {
-  if (s.unread) return "It could not be read: the Dispatcher failed. It is read when the thread goes on.";
+  if (s.unread)
+    return s.status === "cancelled"
+      ? "It was not read: the thread was cancelled."
+      : "It could not be read: the Dispatcher failed. It is read when the thread goes on.";
   if (s.status !== "running") return;
   if (s.readsAt) return `It is read once the usage limit allows, ${new Date(s.readsAt).toLocaleString()}.`;
   if (!s.ended && s.phase === "dispatch") return "It is read once the first spec is written.";

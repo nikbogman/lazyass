@@ -480,44 +480,101 @@ describe.concurrent("a reading and the moment the run acts on", () => {
     expect(replies(w)[2].prompt).toContain("## Goal\nGold stars");
   });
 
-  test("a judge does not see a message whose question is open, or its answer before the change", async () => {
-    const w = held({ reply: [QUESTION, "change"], build: [{ ...task1, gate: "a" }, task2, task2] });
+  // An update from main: it is reviewed while the question is open, or while the change waits for its end.
+  test.each(["question is open", "answer is read and the change waits"])(
+    "a judge does not see the messages while the %s",
+    async (moment) => {
+      const isAnswered = moment !== "question is open";
+      const w = gated("check", [task1, task1]);
+      writeFileSync(
+        join(w.scenario, "scenario.json"),
+        JSON.stringify({ dispatch: ["feature"], build: [task1, task2, task1], reply: [QUESTION, "change"] }),
+      );
+      await w.feature();
+      const before = w.calls().length;
+      commitToMain(w.project, { "feature.txt": "bad" }, "conflict");
+      writeFileSync(join(w.scenario, "hold"), "");
+      await w.cli(["update", "feat"]);
+      await w.atGate("s");
+      await steer(w, "drop the old table");
+      await handled(w, 1);
+      if (isAnswered) {
+        await steer(w, "no, keep it");
+        await handled(w, 2);
+      }
+      w.go("s");
+      await w.atRest();
+      const review = w
+        .calls()
+        .slice(before)
+        .find((c) => c.agent === "reviewer");
+      expect(review.prompt).not.toContain("drop the old table");
+      expect(review.prompt).not.toContain("no, keep it");
+    },
+  );
+
+  test("steer --wait on a thread that a failed Dispatcher left stuck waits for its reply", async () => {
+    const w = held({ reply: ["Sure!", "Sure!", "answer: one", "answer: two"] });
     await start(w);
     await w.atGate("a");
-    await steer(w, "drop the old table");
-    await handled(w, 1);
-    await steer(w, "no, keep it");
-    await handled(w, 2);
+    await steer(w, "stars");
+    await until(() => w.state().unread, 150_000);
     w.go("a");
-    expect(await wait(w)).toStartWith("[feat] done");
-    const calls = w.calls();
-    const planners = calls.filter((c) => c.agent === "planner");
-    expect(planners.at(-1).prompt).toContain("drop the old table");
-    // The review is after the change, so it has both.
-    expect(calls.find((c) => c.agent === "reviewer").prompt).toContain("no, keep it");
+    await until(() => w.state().status === "stuck", 150_000);
+    const go = await w.cli(["steer", "feat", "--wait", "go on"]);
+    expect(go.err).toBe("");
+    expect(go.out).toEndWith("[feat] two");
   });
 
-  test("an update's Reviewer does not see a message whose question is open", async () => {
-    const w = gated("check", [task1, task1]);
-    writeFileSync(
-      join(w.scenario, "scenario.json"),
-      JSON.stringify({ dispatch: ["feature"], build: [task1, task2, task1], reply: [QUESTION] }),
-    );
-    await w.feature();
-    const before = w.calls().length;
-    commitToMain(w.project, { "feature.txt": "bad" }, "conflict");
-    writeFileSync(join(w.scenario, "hold"), "");
-    await w.cli(["update", "feat"]);
-    await w.atGate("s");
-    await steer(w, "drop the old table");
+  test("resume after a failed Dispatcher says at once that the message can be read", async () => {
+    const w = world({ scenario: { build: [{ limit: 3_600_000 }], reply: ["Sure!", "Sure!", "answer: one"] } });
+    await start(w);
+    await until(() => w.state().limitUntil, 150_000);
+    await steer(w, "stars");
+    await until(() => w.state().unread, 150_000);
+    await w.cli(["pause", "feat"]);
+    expect(w.state().status).toBe("paused");
+    await w.cli(["resume", "feat"]);
+    expect(w.state().unread).toBeUndefined();
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(words(w)).toEqual(["stars"]);
+  });
+
+  test("a cancelled thread does not say that its unread message will be read", async () => {
+    const w = held({ reply: ["Sure!", "Sure!"] });
+    await start(w);
+    await w.atGate("a");
+    await steer(w, "stars");
+    await until(() => w.state().unread, 150_000);
+    await w.cli(["cancel", "feat"]);
+    const out = await status(w);
+    expect(out).toContain("It was not read: the thread was cancelled.");
+    expect(out).not.toContain("when the thread goes on");
+  });
+
+  test("a bugfix whose test was being written finishes it before it asks", async () => {
+    const check = `for (const t of new Bun.Glob("*.test").scanSync(".")) {
+  const [file, want] = (await Bun.file(t).text()).split("=");
+  if (await Bun.file(file).text() !== want) process.exit(1);
+}
+`;
+    const testStep = { write: { "bug.test": "feature.txt=done" }, commit: true };
+    const w = world({
+      files: { "check.ts": check, "feature.txt": "bad" },
+      scenario: {
+        dispatch: ["bugfix"],
+        reply: [QUESTION],
+        build: [{ write: { "extra.txt": "x" }, gate: "a" }, testStep],
+      },
+    });
+    await start(w);
+    await w.atGate("a");
+    await steer(w, "hm");
     await handled(w, 1);
-    w.go("s");
-    await untilWaiting(w);
-    const reviews = w
-      .calls()
-      .slice(before)
-      .filter((c) => c.agent === "reviewer");
-    expect(reviews.length).toBeGreaterThan(0);
-    for (const r of reviews) expect(r.prompt).not.toContain("drop the old table");
+    await w.cli(["pause", "feat", "--now"]);
+    await w.cli(["resume", "feat"]);
+    expect(await w.atRest()).toStartWith("[feat] waiting");
+    expect(ofBuilder(w)).toBe(2);
+    expect(w.state().test).toBeDefined();
   });
 });

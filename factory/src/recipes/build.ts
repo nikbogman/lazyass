@@ -58,6 +58,8 @@ type Building = { job?: string; level?: Level; mustChange?: boolean; mayMoveUp?:
 /** One fresh Builder, its work committed. */
 export async function runBuilder(s: State, o: Building & { retry?: string }): Promise<void> {
   if (o.mayMoveUp) dropReport(s);
+  s.begun = true; // whoever loops over it clears this when its job is done
+  save(s);
   const prompt = blocks(
     specPart(s),
     o.job,
@@ -91,7 +93,7 @@ export async function buildUntilGreen(
   while (s.attempts < o.attempts) {
     // A task's retries belong to the task, so a pause waits for them. A message doesn't.
     await (s.attempts ? readMail(s) : between(s));
-    update(s, { phase: "build", green: false, begun: true });
+    update(s, { phase: "build", green: false });
     const retry = s.lastFailure && `## The last attempt failed these checks\n${s.lastFailure}`;
     await runBuilder(s, { ...o, retry });
     const failure = (await o.beforeChecks?.()) ?? (await runChecks(s));

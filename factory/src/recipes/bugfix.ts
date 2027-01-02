@@ -34,7 +34,7 @@ async function failingTest(s: State, attempts: number, cause: string) {
     if (output && (await hasChanges(s))) {
       const sha = await headOf(s);
       const files = await filesBetween(s, s.baseSha, sha);
-      update(s, { test: { sha, files, output }, attempts: 0 });
+      update(s, { test: { sha, files, output }, attempts: 0, begun: undefined });
       return;
     }
     s.green = !output;
