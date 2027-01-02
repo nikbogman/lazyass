@@ -575,6 +575,58 @@ function expectPrivate(file: string) {
   if (out.match(/:\([^\r\n]+/g)?.join() !== ":(F)") throw new Error(`Others have access too:\n${out}`);
 }
 
+test("behind a proxy, only its own address gets in, and a login outlives a restart", async () => {
+  const w = world();
+  const publicUrl = "https://lazyass.example.com";
+  process.env.LAZYASS_HOME = w.home;
+  const start = (port = 0) => {
+    const server = serveApi({ port, publicUrl });
+    servers.push(server);
+    return server;
+  };
+  const first = start();
+  const port = Number(new URL(first.url).port);
+  const status = async (host: string, ...lines: string[]) =>
+    Number((await raw(port, ["GET /v1/info HTTP/1.1", `Host: ${host}`, ...lines])).split(" ")[1]);
+  const withKey = `Authorization: Bearer ${first.key}`;
+
+  // A proxy passes on the public name, or puts in the address where it reaches this server.
+  for (const host of ["lazyass.example.com", `192.168.1.20:${port}`, `[fd00::20]:${port}`]) {
+    expect([host, await status(host, withKey, `Origin: ${publicUrl}`)]).toEqual([host, 200]);
+    expect([host, await status(host, withKey)]).toEqual([host, 200]);
+    expect([host, await status(host)]).toEqual([host, 401]);
+    for (const origin of ["https://evil.example", `http://${host}`, "null"])
+      expect([host, origin, await status(host, withKey, `Origin: ${origin}`)]).toEqual([host, origin, 403]);
+  }
+  for (const host of [
+    "evil.example",
+    `evil.example:${port}`,
+    "lazyass.example.com.evil.example",
+    "1.2.3.4.evil.example",
+  ])
+    expect([host, await status(host, withKey)]).toEqual([host, 403]);
+  expect(await status(`127.0.0.1:${port}`, withKey, `Origin: http://127.0.0.1:${port}`)).toBe(200);
+
+  const login = async (host: string) => {
+    const link = new URL(ticketLink(port, publicUrl));
+    expect(link.origin).toBe(publicUrl);
+    const answer = await raw(port, [`GET /${link.search} HTTP/1.1`, `Host: ${host}`]);
+    return /^set-cookie: (.+)$/im.exec(answer)![1]!.trim();
+  };
+  const [far, near] = [await login("lazyass.example.com"), await login(`127.0.0.1:${port}`)];
+  expect(far).toContain("; Secure");
+  expect(near).not.toContain("Secure");
+  const cookie = (set: string) => `Cookie: ${set.split(";")[0]}`;
+  expect(await status("lazyass.example.com", cookie(far))).toBe(200);
+  expect(await status("lazyass.example.com", cookie(near))).toBe(401);
+  expect(await status(`127.0.0.1:${port}`, cookie(far))).toBe(401);
+
+  await first.stop();
+  start(port);
+  expect(await status("lazyass.example.com", cookie(far))).toBe(200);
+  expect(await status(`127.0.0.1:${port}`, cookie(near))).toBe(401);
+});
+
 test("the key is made once, and only the user can read it", () => {
   const w = world();
   const [first, second] = [serve(w), serve(w)];

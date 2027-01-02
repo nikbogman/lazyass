@@ -91,11 +91,11 @@ export function dropTickets(ofPort?: number) {
 }
 
 /** Lets one browser in, once, within 10 minutes. The link has this and not the key. */
-export function ticketLink(port: number): string {
+export function ticketLink(port: number, origin = `http://127.0.0.1:${port}`): string {
   dropTickets();
   const ticket = random();
   writeFileSync(ticketFile(port, ticket), "", { mode: 0o600 });
-  return `http://127.0.0.1:${port}/?ticket=${ticket}`;
+  return `${origin}/?ticket=${ticket}`;
 }
 
 /**

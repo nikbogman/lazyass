@@ -1,4 +1,5 @@
-// The API: threads over HTTP. It only listens on this computer, and only answers who has the key.
+// The API: threads over HTTP. It only listens on this computer unless told otherwise, and only answers who has the key.
+import { isIP } from "node:net";
 import { join } from "node:path";
 
 import { connection, isService } from "../actions/connections.ts";
@@ -142,27 +143,44 @@ async function answer(request: Request, server: Bun.Server<undefined>, live: Liv
 }
 
 /**
+ * Whether a proxy may send this Host: the public name, or the address by which it reaches this server. A website can
+ * point a name of its own here, but never an address.
+ */
+function isOfProxy(host: string, publicUrl: string): boolean {
+  if (host === new URL(publicUrl).host) return true;
+  const name = /^(?:\[([^\]]+)\]|([^:]+))(?::\d+)?$/.exec(host);
+  return isIP(name?.[1] ?? name?.[2] ?? "") !== 0;
+}
+
+/**
  * Starts the server, on a free port with `port: 0`. `page` answers what is not under `/v1`, behind the same checks.
  * It is a function because Bun serves an HTML import in `routes` by itself, without them.
  * Opening `<url>/?ticket=<ticket>` lets a browser in until this server stops. `?key=<key>` does the same.
+ *
+ * `publicUrl` is the https origin of a proxy in front, and `listen` the address where that proxy reaches this server.
+ * A browser that comes through it stays logged in after a restart, until the key changes.
  */
-export function serveApi(o: { port: number; page?: Handler }) {
+export function serveApi(o: { port: number; page?: Handler; listen?: string; publicUrl?: string }) {
   const key = apiKey();
   // What the cookie holds. Not the key: whatever has this port after the server gets the cookie from an open tab.
-  const session = random();
+  const localSession = random();
+  // That can't happen to the cookie of the public address, which only goes to the proxy.
+  const publicSession = o.publicUrl && new Bun.CryptoHasher("sha256", key).update(o.publicUrl).digest("hex");
   const live = liveUpdates(reviveLost);
 
   async function respond(request: Request, server: Bun.Server<undefined>): Promise<Response> {
     const port = server.port!;
     // A website can point its own name at this machine, or send requests here from its page.
-    const host = request.headers.get("host");
-    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)
+    const host = request.headers.get("host") ?? "";
+    const isLocal = host === `127.0.0.1:${port}` || host === `localhost:${port}`;
+    if (!isLocal && !(o.publicUrl && isOfProxy(host, o.publicUrl)))
       return refusal("not_allowed", "This address is not the server's own.", 403);
     const origin = request.headers.get("origin");
-    if (origin !== null && origin !== `http://${host}`)
+    if (origin !== null && origin !== o.publicUrl && !(isLocal && origin === `http://${host}`))
       return refusal("not_allowed", "Requests from other websites are refused.", 403);
 
     const url = new URL(request.url);
+    const session = isLocal || !publicSession ? localSession : publicSession;
     const cookie = `lazyass-${port}`; // browsers send a cookie to every port, so each server has its own
     const inLink = request.method === "GET" && url.pathname === "/" ? url.searchParams : undefined;
     const hasTicket = !!inLink && takeTicket(port, inLink.get("ticket"));
@@ -170,8 +188,8 @@ export function serveApi(o: { port: number; page?: Handler }) {
       inLink.delete("key");
       inLink.delete("ticket");
       const to = `/${url.search}`;
-      // Kept when the browser is closed. Its value is of no use after this server.
-      const login = `${cookie}=${session}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict`;
+      // Kept when the browser is closed. A local one is of no use after this server.
+      const login = `${cookie}=${session}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict${isLocal ? "" : "; Secure"}`;
       // A browser that comes from a file would not send the new cookie after a redirect: that counts as the file's.
       if (hasTicket)
         return new Response("Opening the page", { headers: { Refresh: `0; url=${to}`, "Set-Cookie": login } });
@@ -187,7 +205,7 @@ export function serveApi(o: { port: number; page?: Handler }) {
   }
 
   const server = Bun.serve({
-    hostname: "127.0.0.1",
+    hostname: o.listen ?? "127.0.0.1",
     port: o.port,
     development: false,
     async fetch(request, server) {
