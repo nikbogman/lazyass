@@ -161,10 +161,15 @@ test("the command and HTTP on one thread", async () => {
   await api.post("/v1/threads/feat/pause", { now: true });
   expect((await w.cli(["steer", "feat", "and blue"])).out).toContain("message saved");
   expect((await api.thread()).messages.map((m) => m.text)).toEqual(["keep them", "and blue"]);
+  // The paused thread answers by itself. Resumed before that, the run would read it, with another reply.
+  await until(async () => (await api.thread()).messages[1]!.reply);
   w.go("g");
   await api.post("/v1/threads/feat/resume");
   expect((await w.cli(["status", "feat", "--wait"])).out).toStartWith("[feat] done");
-  expect((await api.thread()).messages.map((m) => m.reply)).toEqual(["Will do: the new way", "Will do: the new way"]);
+  expect((await api.thread()).messages.map((m) => m.reply)).toEqual([
+    "Will do: the new way",
+    "Will do: the new way\n\nI'll do this once you resume.",
+  ]);
 
   // With a wrong config.toml, which an update only needs if there is something to do.
   write(w.home, { "config.toml": "featurs = 5" });

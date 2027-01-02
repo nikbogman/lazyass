@@ -5,12 +5,10 @@ import { rmSync, writeFileSync } from "node:fs";
 import { stateFile } from "../agents/files.ts";
 import { withRecipe } from "../agents/parse.ts";
 import { changedRecipe } from "../agents/roles.ts";
-import { discardNoise, hasChanges, headOf, refOf } from "../branch.ts";
-import { git, gitTry, isAncestor } from "../git.ts";
+import { hasChanges, headOf } from "../branch.ts";
 import { lock } from "../lock.ts";
-import { worktreeDir } from "../paths.ts";
 import { fresh, LEFT_OUT, load, MAYBE_READY, type State, type Status, update } from "../state.ts";
-import { beforePause, block, Blocked, Halt, pauseIfAsked, Redirect } from "./end.ts";
+import { beforePause, block, Blocked, dropStopped, Halt, pauseIfAsked, Redirect } from "./end.ts";
 import { mailLock, pauseFile, pending } from "./mail.ts";
 import { dropText, markStuck } from "./pull-request.ts";
 import { type Reader, reader } from "./reading.ts";
@@ -26,37 +24,24 @@ let isApplying = false;
 // After a failed reading the change stays saved, for when the feature goes on.
 const isDue = (s: State) => !!s.change && s.change !== taken && !mail.isBroken();
 
-/**
- * Throws away what the unfinished task did: its commits, what is not committed, and its notes. The finished tasks and
- * the files that `copy` and `setup` brought stay. Again after a kill, it changes nothing more.
- */
-async function dropTask(s: State) {
-  const job = s.begun;
-  // Work that was pushed, or that has ended, is no unfinished task.
-  if (typeof job !== "object" || s.ended || s.blocked) return;
-  const wt = worktreeDir(s.name);
-  // An agent may have checked out something else: no branch but the feature's own is ever moved.
-  const head = (await gitTry(wt, ["symbolic-ref", "-q", "HEAD"])).out.trim();
-  if (head !== refOf(s.name) || !(await isAncestor(wt, job.from, head))) return;
-  await git(wt, ["reset", "--quiet", "--hard", job.from, "--"]);
-  await discardNoise(s);
-  writeFileSync(stateFile(s, "progress.md"), job.progress);
+/** The drop of a stopped task. No reading begins while the state is between the old work and the new one. */
+async function drop(s: State) {
+  isApplying = true;
+  try {
+    await dropStopped(s);
+  } finally {
+    isApplying = false;
+  }
 }
 
 /** Makes the change that was read: what is left is built again, with fresh attempts and review rounds. */
 async function apply(s: State) {
+  // Also when the change itself is not made: the user was told that the task is stopped.
+  await drop(s);
   const change = s.change;
   if (!change || !isDue(s)) return;
   s.updateFailed = undefined;
   s.onlyUpdate = undefined;
-  if (change.drop) {
-    isApplying = true;
-    try {
-      await dropTask(s);
-    } finally {
-      isApplying = false;
-    }
-  }
   if ("stop" in change) {
     // An accepted change keeps its spec, which the next message is read with.
     const { spec, recipe, why, title = s.title } = change;
@@ -194,7 +179,7 @@ export async function readPaused(name: string) {
     if (s?.status !== "paused" || !s.spec) return;
     update(s, { pid: process.pid, readsAt: undefined, unread: undefined });
     up = lock(name, 1000, "reader.db");
-    const dispatcher = reader(s);
+    const dispatcher = reader(s, () => drop(s));
     for (;;) {
       // Under the mail lock: a message left now is either seen here, or finds this process gone.
       const post = mailLock(name);
@@ -213,7 +198,7 @@ export async function readPaused(name: string) {
 
 /** Runs the steps to their end, from the top again after each change of direction. Messages are read all along. */
 export async function steered(s: State, steps: () => Promise<unknown>) {
-  mail = reader(s);
+  mail = reader(s, () => drop(s));
   beforePause(() => mail.beforePause());
   // Of the run before: every message it left unread is read again.
   if (s.readsAt || s.unread) update(s, { readsAt: undefined, unread: undefined });

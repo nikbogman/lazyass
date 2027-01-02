@@ -386,7 +386,6 @@ function fieldLabel(thread: Thread, hasChoice: boolean): string {
   if (hasChoice) return "Add a note, if you like";
   if (thread.status === "waiting" || openQuestion(thread))
     return thread.question?.options.length ? "Or type your own answer" : "Type your answer";
-  if (thread.status === "paused") return "Add something for later";
   if (thread.status === "stuck") return "Tell it how to go on";
   const hasBegun = thread.runs.length > 0 && thread.step !== "dispatch";
   return hasBegun ? "Ask for a change" : "Add something to your request";

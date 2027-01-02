@@ -15,7 +15,7 @@ import {
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { isUp, lockFile } from "../../factory/src/lock.ts";
+import { isReaderUp, isUp, lockFile } from "../../factory/src/lock.ts";
 import { killTree } from "../../factory/src/process.ts";
 import { pauseFile, pending } from "../../factory/src/run/mail.ts";
 import { load, type State } from "../../factory/src/state.ts";
@@ -45,7 +45,10 @@ async function remove(dir: string, waitMs: number) {
         // First, so that none takes a place that comes free. They end by themselves without a state.
         for (const s of states) if (s.status === "queued") rmSync(join(home, "features", s.name, "state.json"));
         // After a run its pid may belong to any program.
-        for (const s of states) if (s.status === "running" && s.pid && isUp(s)) await killTree(s.pid);
+        // A paused one has a process too while it reads a message.
+        for (const s of states)
+          if (s.pid && (s.status === "running" ? isUp(s) : s.status === "paused" && isReaderUp(s.name)))
+            await killTree(s.pid);
       }
       rmSync(dir, { recursive: true, force: true });
     } catch {

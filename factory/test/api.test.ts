@@ -8,7 +8,7 @@ import { serveApi } from "../src/api/server.ts";
 import { threadOf } from "../src/api/thread.ts";
 import type { Info, Thread, Threads } from "../src/api/types.ts";
 import { load, type State } from "../src/state.ts";
-import { cleanup, sh, until, world, write } from "./helpers.ts";
+import { cleanup, running, sh, until, world, write } from "./helpers.ts";
 
 setDefaultTimeout(180_000);
 
@@ -99,10 +99,14 @@ test("a thread that runs, pauses, is queued, stops unexpectedly and is cancelled
   one.go();
   await until(async () => (await api.thread("one")).status === "paused");
   await one.run("steer", "one", "make it blue");
+  // The paused thread answers by itself, and the process that read it ends.
+  const reply = await until(async () => (await api.thread("one")).messages[0]?.reply);
+  expect(reply).toBe("Will do: the new way\n\nI'll do this once you resume.");
+  const { pid } = w.state("one");
+  await until(() => !running(pid));
   const paused = await api.thread("one");
   expect(paused).toMatchObject({ actions: ["message", "resume", "cancel"], messages: [{ text: "make it blue" }] });
   expect(paused.agent).toBeUndefined();
-  expect(paused.messages[0]?.reply).toBeUndefined();
 
   // A run that is gone: its pid belongs to no process, and nobody holds the lock.
   const state = { ...w.state("one"), status: "running", pid: 999_999_999 };

@@ -2,8 +2,8 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 
 import { stateFile } from "../agents/files.ts";
-import { discardNoise, hasChanges } from "../branch.ts";
-import { git } from "../git.ts";
+import { discardNoise, hasChanges, refOf } from "../branch.ts";
+import { git, gitTry, isAncestor } from "../git.ts";
 import { worktreeDir } from "../paths.ts";
 import { fresh, type State, undoable, update } from "../state.ts";
 import { mailLock, pauseFile } from "./mail.ts";
@@ -67,25 +67,65 @@ export async function pauseIfAsked(s: State) {
   throw new Halt();
 }
 
-/**
- * Whether the change that was read makes what runs now pointless. An update from main and a handover are never cut
- * short. After a failed reading no change is made, so nothing is stopped for one.
- */
-const isPointless = (s: State) => !!s.change?.drop && !s.unread && !s.updating && s.phase !== "handover";
+/** How many agents and commands run now that a change can stop. */
+let running = 0;
 
 /**
- * Runs an agent or a command that the user's change can stop. Whoever runs `work` throws a `Redirect` if the stop
- * ended it; what ends by itself counts.
+ * Whether there is something that a change can stop now: a step that runs, or a task that was begun and is not done.
+ * An update from main and a handover are never cut short. A version before this one did not save where a task began.
  */
+export const canStop = (s: State) =>
+  !s.ended &&
+  !s.blocked &&
+  !s.updating &&
+  s.phase !== "update" &&
+  s.phase !== "handover" &&
+  s.begun !== true &&
+  (running > 0 || (!!s.begun && !s.green));
+
+/**
+ * Once a change that stops is saved, the user was told so: nothing that ends for that task after it counts, even if it
+ * ended by itself before anyone looked. Call this before a result is saved as done.
+ */
+export function leaveIfStopped(s: State) {
+  if (s.change?.drop) throw new Redirect();
+}
+
+/** Runs an agent or a command that the user's change can stop. */
 export async function stoppable<T>(s: State, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  if (isPointless(s)) throw new Redirect();
+  leaveIfStopped(s);
   const stop = new AbortController();
-  const look = setInterval(() => isPointless(s) && stop.abort(), 200);
+  const look = setInterval(() => s.change?.drop && stop.abort(), 200);
+  running++;
+  let result: T;
   try {
-    return await work(stop.signal);
+    result = await work(stop.signal);
   } finally {
+    running--;
     clearInterval(look);
   }
+  leaveIfStopped(s);
+  return result;
+}
+
+/**
+ * Throws away what the stopped task did: its commits, what is not committed, and its notes. The finished tasks and the
+ * files that `copy` and `setup` brought stay. Saved once, at the end: again after a kill, it changes nothing more.
+ */
+export async function dropStopped(s: State) {
+  if (!s.change?.drop) return;
+  const job = s.begun;
+  if (typeof job === "object") {
+    const wt = worktreeDir(s.name);
+    // An agent may have checked out something else: no branch but the feature's own is ever moved.
+    const head = (await gitTry(wt, ["symbolic-ref", "-q", "HEAD"])).out.trim();
+    if (head === refOf(s.name) && (await isAncestor(wt, job.from, head))) {
+      await git(wt, ["reset", "--quiet", "--hard", job.from, "--"]);
+      await discardNoise(s);
+      writeFileSync(stateFile(s, "progress.md"), job.progress);
+    }
+  }
+  update(s, { change: { ...s.change, drop: undefined }, ...(job && fresh) });
 }
 
 /** Sleeps in short steps, by the clock: a pause works at once and a laptop that slept carries on. */

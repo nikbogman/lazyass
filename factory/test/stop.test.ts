@@ -3,6 +3,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { lockFile } from "../src/lock.ts";
 import { PLAN } from "./fake.ts";
 import { cleanup, commitToMain, CONFIG, running, sh, until, world } from "./helpers.ts";
 
@@ -20,9 +21,12 @@ const halfway = {
   ],
 };
 const STOPPED = "I stopped the current task, because this changes it.";
+const STOPPED_DROPPED = "I stopped the current task and dropped its unfinished work, because this changes it.";
 const AFTER = "I'll do this after the current task.";
 const ON_RESUME = "I'll do this once you resume.";
 const QUESTION = "question: Drop the table? Recommended: no";
+/** A change after the last task needs a task of its own in the new plan. */
+const MORE = [PLAN, `${PLAN}\n## Task 3: Show stars\nWrite stars.txt.\n`];
 
 type World = ReturnType<typeof world>;
 const start = (w: World) => w.cli(["start", "--name", "feat", "add the feature"]);
@@ -68,7 +72,7 @@ describe.concurrent("a change that stops the step", () => {
     const { pid } = w.state();
     await steer(w, "what about the table?");
     await handled(w, 1);
-    expect(await asked(w, "do something else instead")).toEndWith(`Will do: Do something else\n\n${STOPPED}`);
+    expect(await asked(w, "do something else instead")).toEndWith(`Will do: Do something else\n\n${STOPPED_DROPPED}`);
     expect(await wait(w)).toStartWith("[feat] done");
 
     expect(inOrigin(w)).toEqual(expect.arrayContaining(["feature.txt", "part.txt"]));
@@ -128,7 +132,7 @@ describe.concurrent("a change that stops the step", () => {
 
   test.each([
     ["planning", { plan: [{ gate: "s" }, PLAN] }],
-    ["review", { review: [{ gate: "s" }], plan: [PLAN, `${PLAN}\n## Task 3: Show stars\nWrite stars.txt.\n`] }],
+    ["review", { review: [{ gate: "s" }], plan: MORE }],
   ])("during %s", async (_, held) => {
     const w = world({ scenario: { dispatch: ["feature"], reply: ["stop"], ...held } });
     await start(w);
@@ -173,13 +177,13 @@ describe.concurrent("a change that stops the step", () => {
     const w = world({ scenario: { reply: ["stop"], build: [{ ...halfway, gate: "a" }, task1] } });
     await start(w);
     await w.atGate("a");
-    const spec = join(w.worktree(), ".lazyass", "spec.md");
-    rmSync(spec);
-    mkdirSync(join(spec, "x"), { recursive: true }); // saving the change fails, after the work was dropped
+    const progress = join(w.worktree(), ".lazyass", "progress.md");
+    rmSync(progress, { force: true });
+    mkdirSync(join(progress, "x"), { recursive: true }); // the drop fails after the reset, before it is saved
     await steer(w, "something else");
     await until(() => w.state().status === "stuck", 150_000);
     expect(w.state().change.drop).toBe(true);
-    rmSync(spec, { recursive: true });
+    rmSync(progress, { recursive: true });
     await w.cli(["resume", "feat"]);
     expect(await wait(w)).toStartWith("[feat] done");
     expect(inOrigin(w)).not.toContain("dropped.txt");
@@ -205,6 +209,98 @@ describe.concurrent("a change that stops the step", () => {
     expect(await wait(w)).toStartWith("[feat] done");
     expect(w.state().updated).toBeDefined();
     expect(inOrigin(w)).toContain("stars.txt");
+  });
+});
+
+/** Holds the next `git fetch` of the project: the run is past its last task, with nothing to stop. */
+function holdFetch(w: World) {
+  const dir = w.scenario.replaceAll("\\", "/");
+  const gate = `touch "${dir}/at-fetch"\nwhile [ ! -e "${dir}/go-fetch" ]; do sleep 0.1; done\nexec git-upload-pack "$@"\n`;
+  writeFileSync(join(w.scenario, "fetch.sh"), gate);
+  sh(w.project, "git", "config", "remote.origin.uploadpack", `sh "${dir}/fetch.sh"`);
+}
+/** An app that never gets ready the first time, and says which process it is. */
+const SLOW_APP = `import { existsSync, writeFileSync } from "node:fs";
+const first = process.env.SCENARIO + "/app.pid";
+if (!existsSync(first)) {
+  writeFileSync(first, String(process.pid));
+  await Bun.sleep(600_000);
+}
+const app = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("THE APP") });
+console.log("ready http://127.0.0.1:" + app.port);
+`;
+
+describe.concurrent("a stop says what really happened", () => {
+  test("after the last task, the change comes after it and the work stays", async () => {
+    const w = world({
+      scenario: { dispatch: ["feature"], reply: ["stop"], plan: MORE, build: [task1, { ...task2, gate: "a" }] },
+    });
+    await start(w);
+    await w.atGate("a");
+    holdFetch(w);
+    w.go("a");
+    await w.atGate("fetch");
+    expect(await asked(w, "something else")).toEndWith(`Will do: the new way\n\n${AFTER}`);
+    w.go("fetch");
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(inOrigin(w)).toEqual(expect.arrayContaining(["feature.txt", "part.txt"]));
+  });
+
+  test("a check that passes right after the reply does not keep the task", async () => {
+    const w = world({
+      config: { check: ["bun gate.ts", "bun check.ts"] },
+      files: { "gate.ts": GATE },
+      scenario: {
+        build: [{ write: { "feature.txt": "done", "old.txt": "x" }, commit: true }, task1],
+        reply: ["stop"],
+      },
+    });
+    writeFileSync(join(w.scenario, "hold"), "");
+    await start(w);
+    await pidIn(join(w.scenario, "check.pid"));
+    rmSync(join(w.scenario, "hold"));
+    await steer(w, "something else");
+    while (!w.state().messages?.length) await Bun.sleep(5);
+    writeFileSync(join(w.scenario, "go-s"), ""); // the check ends before anyone has looked for a stop
+    expect(w.state().messages[0].reply).toEndWith(STOPPED_DROPPED);
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(inOrigin(w)).not.toContain("old.txt");
+  });
+
+  test("the task is stopped though the next message can't be read", async () => {
+    const w = world({
+      scenario: { reply: [{ gate: "m", text: "stop" }, "Sure!", "Sure!"], build: [{ ...halfway, hang: true }] },
+    });
+    await start(w);
+    const agent = await agentPid(w);
+    await steer(w, "something else");
+    await w.atGate("m");
+    await steer(w, "hm");
+    w.go("m");
+    await until(() => w.state().status === "stuck", 60_000);
+    expect(w.state().messages[0].reply).toEndWith(STOPPED_DROPPED);
+    expect(existsSync(join(w.worktree(), "junk.txt"))).toBe(false);
+    expect(existsSync(join(w.worktree(), "dropped.txt"))).toBe(false);
+    await until(() => !running(agent));
+  });
+
+  test("a stop while the app starts is no failure of the app", async () => {
+    const w = world({
+      config: { ...CONFIG, verify: { map: ".lazyass/map", start: "bun app.ts" } },
+      files: { "app.ts": SLOW_APP, ".lazyass/map/README.md": "Sign in as test.\n" },
+      scenario: {
+        dispatch: ["feature"],
+        reply: ["stop"],
+        plan: MORE.map((p) => p.replace("## Task 1", "## Visible\nyes: the list\n\n## Task 1")),
+      },
+    });
+    await start(w);
+    const app = await pidIn(join(w.scenario, "app.pid"));
+    await steer(w, "something else");
+    await until(() => w.state().status === "done", 90_000);
+    expect(JSON.stringify(w.state().reviews)).not.toContain("V0");
+    expect(w.gh()[0].body).not.toContain("does not start");
+    await until(() => !running(app));
   });
 });
 
@@ -259,6 +355,39 @@ describe.concurrent("a message to a paused feature", () => {
     expect(await wait(w)).toStartWith("[feat] done");
     expect(commits(w)).not.toContain("dropped.txt");
     expect(inOrigin(w)).not.toContain("junk.txt");
+  });
+
+  test("one that was paused by the version before drops nothing, and does not say it does", async () => {
+    const w = await paused({ reply: ["stop"] });
+    await reader(w);
+    const file = join(w.home, "features", "feat", "state.json");
+    writeFileSync(file, JSON.stringify({ ...w.state(), begun: true }));
+    expect(await asked(w, "something else")).toEndWith(`Will do: the new way\n\n${ON_RESUME}`);
+  });
+
+  test("a message that comes as it pauses is read", async () => {
+    const w = world({
+      scenario: { dispatch: ["feature"], reply: ["answer: Because."], build: [{ ...task1, gate: "a" }] },
+    });
+    await start(w);
+    await w.atGate("a");
+    await w.cli(["pause", "feat"]);
+    const feature = join(w.home, "features", "feat");
+    // Held, so that the run waits with "paused" unsaved, after it looked for messages.
+    const mail = await until(() => lockFile(join(feature, "mail.db"), 1000));
+    try {
+      w.go("a");
+      await until(() => w.state().task === 1, 150_000);
+      await Bun.sleep(2000);
+      expect(w.state().status).toBe("running");
+      mkdirSync(join(feature, "messages"), { recursive: true });
+      writeFileSync(join(feature, "messages", `${String(Date.now()).padStart(15, "0")}-late`), "why?");
+    } finally {
+      mail.close();
+    }
+    await handled(w, 1);
+    expect(w.state().status).toBe("paused");
+    expect(w.state().messages[0].reply).toBe("Because.");
   });
 
   test("a second message in the middle of the reading is read after the first", async () => {

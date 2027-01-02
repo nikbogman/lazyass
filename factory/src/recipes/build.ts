@@ -8,7 +8,7 @@ import type { Level } from "../config.ts";
 import { liveLine } from "../live.ts";
 import { worktreeDir } from "../paths.ts";
 import { exec, tail } from "../process.ts";
-import { block, Redirect, stoppable, stuck } from "../run/end.ts";
+import { block, leaveIfStopped, Redirect, stoppable, stuck } from "../run/end.ts";
 import { between, readMail } from "../run/steer.ts";
 import { log, type Recipe, save, type State, update } from "../state.ts";
 import { step } from "../step.ts";
@@ -38,10 +38,14 @@ export async function commands(s: State, list: string[]): Promise<string | undef
   }
 }
 
-/** Runs the project's checks and drops what they left behind. Returns what failed, or nothing. */
-export async function runChecks(s: State): Promise<string | undefined> {
+/**
+ * Runs the project's checks and drops what they left behind. Returns what failed, or nothing.
+ * `isDone` says whether that ends the task: from then on nothing stops it.
+ */
+export async function runChecks(s: State, isDone?: (failure?: string) => boolean): Promise<string | undefined> {
   update(s, { phase: "check" }); // a run killed here drops what the checks left behind
   const failure = await commands(s, s.config.check);
+  if (isDone) s.green = isDone(failure);
   await discardNoise(s);
   return failure;
 }
@@ -80,6 +84,7 @@ export async function runBuilder(s: State, o: Building & { retry?: string }): Pr
   const part = o.mayMoveUp ? "Job: quick" : undefined;
   const r = await runAgent(s, "builder", { level, prompt, part, permissions: builderPermissions(s) });
   await commitAll(s, r.ok ? "Builder's leftover changes" : "Unfinished work of a failed Builder");
+  leaveIfStopped(s);
   if (!r.ok) await stuck(s, `The Builder failed: ${tail(r.text, 1000)}`);
   // Before the checks: a Builder that reports may leave them failing, or have changed nothing.
   if (o.mayMoveUp && (await moveUp(s))) return runBuilder(s, o);
@@ -101,7 +106,8 @@ export async function buildUntilGreen(
     update(s, { phase: "build", green: false });
     const retry = s.lastFailure && `## The last attempt failed these checks\n${s.lastFailure}`;
     await runBuilder(s, { ...o, retry });
-    const failure = (await o.beforeChecks?.()) ?? (await runChecks(s));
+    const failure = (await o.beforeChecks?.()) ?? (await runChecks(s, (failed) => !failed));
+    leaveIfStopped(s);
     s.attempts++;
     s.lastFailure = failure;
     if (!failure) {

@@ -10,7 +10,7 @@ import { AGENTS, changedRecipe } from "../agents/roles.ts";
 import { liveLine } from "../live.ts";
 import { askedApart, dropQuestion, save, type State, update } from "../state.ts";
 import { step } from "../step.ts";
-import { Halt, pauseIfAsked, stuck } from "./end.ts";
+import { canStop, Halt, pauseIfAsked, stuck } from "./end.ts";
 import { messageText, pauseFile, pending } from "./mail.ts";
 
 /** How a finished or stuck feature stands. Only the first line of a reason: the rest may be what a check said. */
@@ -21,14 +21,14 @@ const standing = ({ ended }: State) =>
 /** What lazyass adds to the reply of a change: when it comes, and what it costs. */
 const AFTER = "I'll do this after the current task.";
 const STOPPED = "I stopped the current task, because this changes it.";
+const STOPPED_DROPPED = "I stopped the current task and dropped its unfinished work, because this changes it.";
 const ON_RESUME = "I'll do this once you resume.";
 const DROPPED_ON_RESUME = "When you resume, I'll drop the unfinished task, because this changes it, and do this.";
 
-/** When the change is made, if there is anything to say about it. `isBetween`: no step runs. */
+/** When the change is made, if there is anything to say about it. `isBetween`: the run waits between two steps. */
 function when(s: State, isDropping: boolean, isBetween: boolean): string | undefined {
   if (s.status === "paused") return isDropping && s.begun ? DROPPED_ON_RESUME : ON_RESUME;
-  // Between two steps, the task that was begun is the one that is dropped.
-  if (isDropping && (!isBetween || s.begun)) return STOPPED;
+  if (isDropping) return s.begun ? STOPPED_DROPPED : STOPPED;
   if (!isBetween) return AFTER;
 }
 
@@ -112,9 +112,8 @@ async function readOne(s: State, id: string, { isAlone, givesUp, isBetween }: Ru
   );
   const isRefused = ended && "stop" in read;
   const out = isRefused ? { answer: `Nothing changed. This is ${read.stop}` } : read;
-  // What was pushed or is being pushed, and an update from main, are never cut short.
-  const canStop = !ended && !s.blocked && !s.updating && s.phase !== "handover";
-  const drop = !!next?.drop || (canStop && "drop" in out && !!out.drop) || undefined;
+  // From the save on, the drop is made whatever happens next, so the reply may say so.
+  const drop = !!next?.drop || ("drop" in out && !!out.drop && canStop(s)) || undefined;
   const note = "spec" in out && !("stop" in out) && !ended ? when(s, !!drop, isBetween()) : undefined;
   const reply =
     "answer" in out ? out.answer : "question" in out ? out.question : [out.ack, note].filter(Boolean).join("\n\n");
@@ -141,7 +140,7 @@ async function readOne(s: State, id: string, { isAlone, givesUp, isBetween }: Ru
 }
 
 /** The reading of one run. Messages are read one after the other, in their order. */
-export function reader(s: State) {
+export function reader(s: State, drop: () => Promise<void>) {
   let current: Promise<void> | undefined;
   let broken: { error: unknown; isTold?: boolean } | undefined;
   let isSettling = false;
@@ -187,6 +186,7 @@ export function reader(s: State) {
         while (isBusy()) {
           if (broken) {
             broken.isTold = true;
+            await drop(); // a stop that was saved before holds
             if (broken.error instanceof Unread) await stuck(s, broken.error.message);
             throw broken.error;
           }

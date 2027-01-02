@@ -3,7 +3,7 @@ import { produce } from "../agents/agents.ts";
 import { asked, blocks, checksPart, listFiles, offLimitsPart, visibleAsk } from "../agents/prompt.ts";
 import { AGENTS } from "../agents/roles.ts";
 import { changesSince, filesBetween, hasChanges, headOf } from "../branch.ts";
-import { block, stuck } from "../run/end.ts";
+import { block, leaveIfStopped, stuck } from "../run/end.ts";
 import { between, readMail } from "../run/steer.ts";
 import { type Cause, save, type State, update } from "../state.ts";
 import { buildUntilGreen, checkUntouched, limitsOf, runBuilder, runChecks } from "./build.ts";
@@ -30,11 +30,12 @@ async function failingTest(s: State, attempts: number, cause: string) {
       ? "## The last attempt\nThe checks still passed, so there was no test that shows the bug."
       : undefined;
     await runBuilder(s, { job, retry });
-    const output = await runChecks(s);
+    const output = await runChecks(s, (failed) => !!failed); // a failing test is what this task is for
+    leaveIfStopped(s);
     if (output && (await hasChanges(s))) {
       const sha = await headOf(s);
       const files = await filesBetween(s, s.baseSha, sha);
-      update(s, { test: { sha, files, output }, attempts: 0, begun: undefined });
+      update(s, { test: { sha, files, output }, attempts: 0, begun: undefined, green: false });
       return;
     }
     s.green = !output;
