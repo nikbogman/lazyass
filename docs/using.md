@@ -135,10 +135,24 @@ lazyass app --port 8701  # if another program uses 8700
 Here you start, follow, answer, pause and cancel threads. Each has a title that the Dispatcher writes, in the language of your request. A question comes with answers to tap.
 
 - **Projects:** it shows those that have a config and whose folder is next to that of lazyass, and those of threads you started anywhere else.
-- **Who can open it:** only this computer, and only a browser that was let in. `lazyass app` does that with a link that works once, within 10 minutes. On Linux and macOS it also prints such a link, for when no page opens: some browsers can't read the file that leads to it, in `~/.lazyass/tickets`.
+- **Who can open it:** only this computer, unless you [say otherwise](#the-page-on-your-other-devices), and only a browser that was let in. `lazyass app` does that with a link that works once, within 10 minutes. On Linux and macOS it also prints such a link, for when no page opens: some browsers can't read the file that leads to it, in `~/.lazyass/tickets`.
 - **Another browser, or after a restart:** run `lazyass app` again. A page that already runs is opened, not started twice. Tabs that are still open then go on, with what you typed in them.
 - **Programs** use the API with the key in `~/.lazyass/key`, which only you can read. To change the key, stop the page, delete that file and start it again.
 - **After `git pull`,** run `bun install --cwd path/to/lazyass/app` and restart the page.
+
+### The page on your other devices
+
+Put a proxy with https in front of it, such as `tailscale serve`, and tell lazyass the address that browsers open:
+
+```sh
+lazyass app --public https://lazyass.example.com
+lazyass app --public https://lazyass.example.com --listen 0.0.0.0  # the proxy is on another machine or outside the container
+```
+
+- **No browser opens.** It prints a link that lets one browser in, once, within 10 minutes. For the next device, run the same command again while the page runs.
+- **A device stays logged in,** also after a restart, until you change the key.
+- **Whoever gets in can start agents as you,** so let only your own devices reach that address.
+- **With `--listen`,** everything on that network can reach the port. They still need the key, but what the proxy sends there is not encrypted: use it only on a network you trust.
 
 ## What leaves your machine
 

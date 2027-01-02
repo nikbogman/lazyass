@@ -1829,3 +1829,57 @@ test.skipIf(!hasForbiddenPorts)("a port that isn't allowed says what to do", asy
     err: "This computer doesn't allow port 80. Choose another one with: lazyass app --port <n>",
   });
 });
+
+test("with a public address it opens no browser, and prints a link for each device", async () => {
+  const w = world();
+  const clone = copyOf(w, { packages: true });
+  const catcher = linkCatcher(w);
+  const start = (...args: string[]) =>
+    Bun.spawn([process.execPath, join(clone, "factory", "src", "cli.ts"), "app", ...args], {
+      cwd: w.root,
+      env: { ...w.env, BROWSER: catcher.path },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      windowsHide: true,
+    });
+  const refused = async (...args: string[]) => {
+    const p = start(...args);
+    expect(await p.exited).not.toBe(0);
+    return new Response(p.stderr).text();
+  };
+  for (const address of ["http://lazyass.example.com", "https://lazyass.example.com/page", "lazyass.example.com"])
+    expect(await refused("--public", address)).toContain("--public needs an https address without a path");
+  expect(await refused("--listen", "0.0.0.0")).toContain("--listen only works with --public");
+  expect(await refused("--public", "https://lazyass.example.com", "--listen", "here")).toContain(
+    "--listen needs an IP",
+  );
+
+  const args = ["--public", "https://lazyass.example.com/", "--listen", "0.0.0.0"];
+  const p = start("--port", "0", ...args);
+  running.push({
+    stop: async () => {
+      await killTree(p.pid);
+      await p.exited;
+    },
+  });
+  let out = "";
+  void (async () => {
+    for await (const chunk of p.stdout.pipeThrough(new TextDecoderStream())) out += chunk;
+  })();
+  const LINK = /^https:\/\/lazyass\.example\.com(\/\?ticket=[0-9a-f]{64})$/m;
+  const first = await until(() => LINK.exec(out)?.[1]);
+
+  const port = /^http:\/\/127\.0\.0\.1:(\d+)$/m.exec(out)![1]!;
+  const again = start("--port", port, ...args);
+  const second = LINK.exec(await new Response(again.stdout).text())?.[1];
+  expect(await again.exited).toBe(0);
+  expect(second).not.toBe(first);
+  // Through another address than 127.0.0.1, as a proxy would.
+  for (const path of [first, second!]) {
+    const opened = await fetch(`http://127.0.0.2:${port}${path}`);
+    expect(opened.status).toBe(200);
+    expect(opened.headers.get("set-cookie")).toContain("Secure");
+  }
+  expect(catcher.link()).toBeUndefined();
+});

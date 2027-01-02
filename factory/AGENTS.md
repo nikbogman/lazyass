@@ -32,7 +32,7 @@ The `lazyass` command, TypeScript on Bun. What it does and why is in [docs/spec.
 - `run/`: one run from start to pull request, its setup, updating from main, the queue for a place to run, its messages, and how it ends. A message is read in `reading.ts`, next to whatever runs, and what it changes is applied in `steer.ts`, between two steps. A change can stop the step (`stoppable` in `end.ts`), and a paused feature has a process that only reads (`readPaused`). `end.ts`, `mail.ts`, `steer.ts` and `pull-request.ts` are lower down: agents and recipes use them to stop, wait and read messages
 - `actions/`: what a user can do with features. An action does the work and returns data; `allowed.ts` has the conditions for it, and `untouched.ts` looks at whether finished work is still as its run left it
 - `commands/`: one file per command; `cli.ts` picks one. `app.ts` (`lazyass app`) loads the page from `../app`
-- `api/`: the same over HTTP, only on this computer and behind a key. `types.ts` is shared with the page and imports nothing; `thread.ts` picks what of the state is shown
+- `api/`: the same over HTTP, behind a key, and only on this computer unless `lazyass app --public` says otherwise. `types.ts` is shared with the page and imports nothing; `thread.ts` picks what of the state is shown
 
 `../app/` is the page of `lazyass app`: a package of its own, with React. `server/` builds and serves it next to the API, `page/` runs in the browser. It imports from `src/`. Only `commands/app.ts` knows of it, and only when that command runs, so every other command works without its packages. Its checks and tests are in this folder, and the rules below hold for it too, except the one on dependencies.
 
