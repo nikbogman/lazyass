@@ -386,7 +386,6 @@ function fieldLabel(thread: Thread, hasChoice: boolean): string {
   if (hasChoice) return "Add a note, if you like";
   if (thread.status === "waiting" || openQuestion(thread))
     return thread.question?.options.length ? "Or type your own answer" : "Type your answer";
-  if (thread.status === "paused") return "Add something for later";
   if (thread.status === "stuck") return "Tell it how to go on";
   const hasBegun = thread.runs.length > 0 && thread.step !== "dispatch";
   return hasBegun ? "Ask for a change" : "Add something to your request";
@@ -409,7 +408,7 @@ function whenRead(thread: Thread): string | undefined {
     return thread.status === "cancelled"
       ? "Not read: this thread was cancelled."
       : "Not read: the Dispatcher failed. This is read when the thread goes on.";
-  if (thread.status !== "running")
+  if (thread.status !== "running" && !thread.isBeingRead)
     return thread.actions.includes("resume") ? "This is read once you resume." : undefined;
   if (thread.readsAt) return `The usage limit of Claude is reached. This is read at ${timeOf(thread.readsAt)}.`;
   if (isReading(thread)) return;
@@ -736,7 +735,7 @@ export function ThreadScreen(props: {
         </>
       ),
     },
-    ...(thread.status === "running" && open
+    ...((thread.status === "running" || thread.status === "paused") && open
       ? [{ key: "question", agent: "dispatcher" as const, what: <Asked question={open} writing={writing} /> }]
       : []),
     ...(isReading(thread) ? [] : unread),

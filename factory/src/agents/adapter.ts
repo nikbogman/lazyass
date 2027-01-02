@@ -16,6 +16,8 @@ export type Request = {
   /** Told of each tool call while the agent works. */
   onTool?: (call: ToolCall) => void;
   mcp?: Mcp;
+  /** Ends the agent and all it started: a change made its step pointless. */
+  signal?: AbortSignal;
   agent: string;
   instructions: string;
   prompt: string;
@@ -136,6 +138,7 @@ const claude: Adapter = async (r) => {
     cwd: r.cwd,
     input: `${r.instructions}\n\n${r.prompt}`,
     timeoutMs: 30 * 60_000,
+    signal: r.signal,
     env,
     onLine: r.onTool && ((line) => toolCallsIn(line).forEach(r.onTool!)),
   });

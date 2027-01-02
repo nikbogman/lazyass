@@ -4,6 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { dirname, join } from "node:path";
 
 import type { Request, Response, ToolCall } from "../src/agents/adapter.ts";
+import { exec } from "../src/process.ts";
 
 type Step = { write?: Record<string, string>; delete?: string[]; commit?: boolean };
 /**
@@ -51,15 +52,16 @@ export default async function fake(r: Request): Promise<Response> {
     denials: [],
   };
 
+  // A process of its own, started and stopped as the adapter's is. It says which one it is.
   const hang = async () => {
-    const child = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], { windowsHide: true });
-    writeFileSync(join(dir, "child.pid"), String(child.pid));
-    await child.exited;
+    const script = `require("fs").writeFileSync(${JSON.stringify(join(dir, "child.pid"))}, String(process.pid)); setInterval(() => {}, 1000);`;
+    await exec([process.execPath, "-e", script], { cwd: dir, timeoutMs: 600_000, signal: r.signal });
   };
+  const killed = (): Response => ({ ...done, ok: false, text: "killed" });
   /** The limited answer, if this call is one. */
   const held = async (gate: string) => {
     writeFileSync(join(dir, `at-${gate}`), "");
-    while (!existsSync(join(dir, `go-${gate}`))) await Bun.sleep(50);
+    while (!existsSync(join(dir, `go-${gate}`)) && !r.signal?.aborted) await Bun.sleep(50);
   };
   const control = async (c: Control): Promise<Response | undefined> => {
     for (const { gate, ...call } of c.tools ?? []) {
@@ -69,6 +71,7 @@ export default async function fake(r: Request): Promise<Response> {
     if (c.gate) await held(c.gate);
     if (c.limit) return { ...done, ok: false, text: "You've hit your session limit", resetsAt: Date.now() + c.limit };
     if (c.hang) await hang();
+    if (r.signal?.aborted) return killed();
   };
 
   if (r.agent === "mapper") {
@@ -130,7 +133,7 @@ export default async function fake(r: Request): Promise<Response> {
   const spec = (request: string, verdict: string, goal = "Add the feature", title?: string) =>
     `## Request\n${request}\n\n## Recipe\n${verdict}\n\n${title === undefined ? "" : `## Title\n${title}\n\n`}## Goal\n${goal}\n\n## Out of scope\nNothing else\n\n## Assumptions\nNone\n\n## Done when\n- [ ] feature.txt says done\n`;
 
-  // `reply`: "change", "answer: ...", "question: ...", or the whole file.
+  // `reply`: "change", "stop" (a change that stops the step), "answer: ...", "question: ...", or the whole file.
   if (replying) {
     let answer: Answer = scenario.reply?.[before] === undefined ? "change" : scenario.reply[before];
     if (answer && typeof answer === "object") {
@@ -140,11 +143,11 @@ export default async function fake(r: Request): Promise<Response> {
     }
     if (answer === null) return done;
     const request = /## Request \(the user's exact words\)\n([\s\S]*?)(\n\n## |$)/.exec(r.prompt)![1]!;
-    const [, kind, rest] = /^(change|answer|question)(?:: ([\s\S]*))?$/.exec(answer) ?? [];
+    const [, kind, rest] = /^(change|stop|answer|question)(?:: ([\s\S]*))?$/.exec(answer) ?? [];
     const recipe = /A changed spec uses `(\w+)`/.exec(r.prompt)?.[1] ?? "quick";
     const text =
-      kind === "change"
-        ? `## Change\nWill do: ${rest ?? "the new way"}\n\n${spec(request, recipe, rest ?? "The new way", scenario.newTitle)}`
+      kind === "change" || kind === "stop"
+        ? `## Change\nWill do: ${rest ?? "the new way"}\n\n${kind === "stop" ? "## Current step\nstop\n\n" : ""}${spec(request, recipe, rest ?? "The new way", scenario.newTitle)}`
         : kind === "answer"
           ? `## Answer\n${rest}\n`
           : kind === "question"
@@ -207,6 +210,6 @@ export default async function fake(r: Request): Promise<Response> {
     }
   }
   if (limited) return limited; // after the writes: a limited Builder leaves work behind
-  await control({ gate: build.gate, hang: build.hang, tools: build.tools });
-  return build.fail ? { ...done, ok: false, text: build.fail } : done;
+  const stopped = await control({ gate: build.gate, hang: build.hang, tools: build.tools });
+  return stopped ?? (build.fail ? { ...done, ok: false, text: build.fail } : done);
 }

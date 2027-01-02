@@ -12,9 +12,20 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
+import { lockFile } from "../src/lock.ts";
+
 export const REPO = dirname(dirname(import.meta.dir));
 
 const temps: string[] = [];
+
+/** Whether the process that reads for a paused feature holds its file. */
+function isReading(feature: string) {
+  const file = join(feature, "reader.db");
+  if (!existsSync(file)) return false;
+  const held = lockFile(file, 0);
+  held?.close();
+  return !held;
+}
 
 /** A test that gave up early leaves its runs going, and features waiting in the queue. */
 function stopRuns(dir: string) {
@@ -34,8 +45,10 @@ function stopRuns(dir: string) {
       writeFileSync(file, JSON.stringify({ ...s, status: "cancelled" }));
       waiting = true;
     }
-  for (const { s } of all) {
-    if (s.status !== "running" || !s.pid || !running(s.pid)) continue;
+  for (const { file, s } of all) {
+    // A paused one has a process too while it reads a message.
+    const isAt = s.status === "running" || (s.status === "paused" && isReading(dirname(file)));
+    if (!isAt || !s.pid || !running(s.pid)) continue;
     if (process.platform === "win32")
       Bun.spawnSync(["taskkill", "/PID", String(s.pid), "/T", "/F"], { windowsHide: true });
     else process.kill(s.pid, "SIGKILL");

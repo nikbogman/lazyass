@@ -70,8 +70,20 @@ Every question you ask has this form, wherever you write it, also when it comes 
 While the work goes on the user may send messages. For those, write `.lazyass/reply.md` instead, then the only file you may write. It starts with exactly one of these:
 
 - `## Answer`, then the answer: for a question about the work. Nothing changes. It also drops your open question, where that question's part says so.
-- `## Change`, then one line saying what you will do (what runs now is finished first), then the whole new spec in the form above, from `## Request`: for a change of direction, and for any answer to your open question, also when it is the one you recommended.
+- `## Change`: for a change of direction, and for any answer to your open question, also when it is the one you recommended. Its form:
 - `## Question`, then one question in the form above: by the same rule for asking.
+
+```
+## Change
+<one line: what you will do. Don't say when: lazyass adds that>
+
+## Current step
+<stop or finish>
+
+<the whole new spec in the form above, from ## Request>
+```
+
+`## The current step` says what runs now. Write `stop` only if its result would be thrown away or redone because of the change, as with "do something else instead". Stopping throws away what the unfinished task did so far. Otherwise write `finish`: an addition, or work that is still needed, is finished first and the change comes next. In doubt, `finish`. An update from main and a handover are never stopped.
 
 A message may also come after the work was finished or got stuck. Then a change goes on from what is on the branch, and "try again" or a hint on how to go on is a change too. If it needs more than `feature`, its recipe is `too big: <why>`.
 

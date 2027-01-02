@@ -7,7 +7,7 @@ import { leave, mailLock, messageText, pauseFile, pending, sent, takeBack } from
 import { places } from "../run/queue.ts";
 import { dropQuestion, hasEnded, load, type State, update } from "../state.ts";
 import { whyNoMessage } from "./allowed.ts";
-import { ActionError, existing, refuse, relaunch, restart, SENT_OTHER } from "./shared.ts";
+import { ActionError, existing, launch, refuse, relaunch, restart, SENT_OTHER } from "./shared.ts";
 import { behindGitHub, notCheckedOut, notCommitted, notOpen, type Why } from "./untouched.ts";
 
 /** The message is saved as `id`. `kind` says when it is read. */
@@ -15,6 +15,7 @@ export type Steered = {
   id: string;
   kind:
     | "paused" // on resume
+    | "paused_reading" // at once; it stays paused
     | "continuing" // now: the feature waited for an answer, or had ended
     | "queued" // the same, once there is a place
     | "in_queue" // once the feature, which was queued already, runs
@@ -111,7 +112,11 @@ function deliver({ name, words, id: sender }: Message, isLookedAt: boolean): Out
     if (hasEnded(s) || s.status === "waiting") return goOn(s, before, () => leave(name, words, sender));
     const id = before ?? leave(name, words, sender);
     if (before) relaunch(name);
-    if (s.status === "paused") return { id, kind: "paused" };
+    if (s.status === "paused") {
+      if (!s.spec) return { id, kind: "paused" };
+      launch(name); // it reads, and leaves at once if another one is at it already
+      return { id, kind: "paused_reading" };
+    }
     if (s.status === "queued") return { id, kind: "in_queue" };
     if (!alive(s)) return { id, kind: "dead" };
     if (s.unread) return { id, kind: "unread" };

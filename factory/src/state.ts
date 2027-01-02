@@ -65,10 +65,13 @@ type Updated = { main: string; base?: string; builder: boolean; movedApp?: strin
 /**
  * A change that was read and waits to be applied between two steps. `from`: the id of the first message it is of.
  * `wasDone`: the work was finished when it was asked for. `stop`: it can't be made, which ends the feature; a spec next
- * to it is that of an earlier change that was accepted.
+ * to it is that of an earlier change that was accepted. `drop`: it makes the current step pointless, so that one is
+ * stopped and what its task did is thrown away.
  */
-type NewSpec = { spec: string; recipe: Recipe; why: string; title?: string };
+type NewSpec = { spec: string; recipe: Recipe; why: string; title?: string; drop?: boolean };
 export type Change = { from: string; wasDone: boolean } & (({ stop: string } & Partial<NewSpec>) | NewSpec);
+
+type Begun = { from: string; progress: string };
 
 /** Every status, with what is only there, or always there, in that status. */
 export type Status =
@@ -131,7 +134,7 @@ type Common = {
   /** Why the current agent's last output was refused. It gets one retry. */
   rejected?: string;
   specProblem?: string;
-  /** The checks passed on the code as it is now. */
+  /** The checks passed on the code as it is now. In `failingTest`, for a moment: they ended its task. */
   green?: boolean;
   /** Failed checks of the current Builder job. */
   attempts: number;
@@ -168,8 +171,11 @@ type Common = {
   unread?: boolean;
   /** The work was finished and pushed, and no change to it is made yet. */
   finished?: boolean;
-  /** The first Builder of the current task has started: an open question waits until the task is done. */
-  begun?: boolean;
+  /**
+   * The first Builder of the current task has started: an open question waits until the task is done. `from` and
+   * `progress`: the branch's commit and `.lazyass/progress.md` before it. States of older versions have only `true`.
+   */
+  begun?: boolean | Begun;
   /** The usage limit holds up the message that is being read, until then. */
   readsAt?: number;
   /** A message woke it up and is being read. A change drops this. */
@@ -206,7 +212,8 @@ const isAppBase = shape<{ sha: string; passed: boolean; before?: string }>({
 
 const isChangeBase = shape<{ from: string; wasDone: boolean }>({ from: isText, wasDone: isFlag });
 const isStop = shape<{ stop: string }>({ stop: isText });
-const isNewSpec = shape<{ spec: string; recipe: Recipe; why: string; title?: string }>({
+const isNewSpec = shape<NewSpec>({
+  drop: maybe(isFlag),
   spec: isText,
   recipe: isRecipe,
   why: isText,
@@ -311,7 +318,7 @@ const isCommon = shape<Common>({
   openFrom: maybe(isText),
   unread: maybe(isFlag),
   finished: maybe(isFlag),
-  begun: maybe(isFlag),
+  begun: maybe((v): v is boolean | Begun => isFlag(v) || shape<Begun>({ from: isText, progress: isText })(v)),
   readsAt: maybe(isNumber),
   ended: maybe(isEnded),
   changedFrom: maybe(isText),

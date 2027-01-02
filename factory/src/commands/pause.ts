@@ -51,7 +51,7 @@ function resumeText(name: string, r: Resumed): string {
   }
 }
 
-export function resume(args: string[]) {
+export async function resume(args: string[]) {
   const [name = ""] = args;
-  console.log(`[${name}] ${resumeText(name, resumeFeature({ name }))}`);
+  console.log(`[${name}] ${resumeText(name, await resumeFeature({ name }))}`);
 }

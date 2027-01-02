@@ -6,9 +6,10 @@ import { stateFile } from "../agents/files.ts";
 import { withRecipe } from "../agents/parse.ts";
 import { changedRecipe } from "../agents/roles.ts";
 import { hasChanges, headOf } from "../branch.ts";
-import { fresh, LEFT_OUT, MAYBE_READY, type State, type Status, update } from "../state.ts";
-import { beforePause, block, Blocked, Halt, pauseIfAsked, Redirect } from "./end.ts";
-import { mailLock, pauseFile } from "./mail.ts";
+import { lock } from "../lock.ts";
+import { fresh, LEFT_OUT, load, MAYBE_READY, type State, type Status, update } from "../state.ts";
+import { beforePause, block, Blocked, dropStopped, Halt, pauseIfAsked, Redirect } from "./end.ts";
+import { mailLock, pauseFile, pending } from "./mail.ts";
 import { dropText, markStuck } from "./pull-request.ts";
 import { type Reader, reader } from "./reading.ts";
 
@@ -23,8 +24,20 @@ let isApplying = false;
 // After a failed reading the change stays saved, for when the feature goes on.
 const isDue = (s: State) => !!s.change && s.change !== taken && !mail.isBroken();
 
+/** The drop of a stopped task. No reading begins while the state is between the old work and the new one. */
+async function drop(s: State) {
+  isApplying = true;
+  try {
+    await dropStopped(s);
+  } finally {
+    isApplying = false;
+  }
+}
+
 /** Makes the change that was read: what is left is built again, with fresh attempts and review rounds. */
 async function apply(s: State) {
+  // Also when the change itself is not made: the user was told that the task is stopped.
+  await drop(s);
   const change = s.change;
   if (!change || !isDue(s)) return;
   s.updateFailed = undefined;
@@ -146,9 +159,46 @@ async function endBlocked(s: State, reason: string) {
 /** For an end that does not go through `finish`: the message being read is saved first. */
 export const quiet = () => mail.stop();
 
+/**
+ * Reads the messages to a paused feature: it takes no place, nothing is built and it stays paused. "reader.db" says
+ * that this process is at it, so that `resume` and `cancel` can stop it: a message it had not saved is read again.
+ */
+export async function readPaused(name: string) {
+  // The run that just paused may still be on its way out.
+  let held = lock(name, 10_000);
+  if (!held) return;
+  let up: ReturnType<typeof lock>;
+  const leave = () => {
+    up?.close();
+    held?.close();
+    up = held = undefined;
+  };
+  try {
+    const s = load(name);
+    // Without a spec there is nothing to read a message with.
+    if (s?.status !== "paused" || !s.spec) return;
+    update(s, { pid: process.pid, readsAt: undefined, unread: undefined });
+    up = lock(name, 1000, "reader.db");
+    const dispatcher = reader(s, () => drop(s));
+    for (;;) {
+      // Under the mail lock: a message left now is either seen here, or finds this process gone.
+      const post = mailLock(name);
+      try {
+        // A usage limit that a pause cut short stays: then the message waits for the run.
+        if (dispatcher.isBroken() || (s.readsAt ?? 0) > Date.now() || !pending(s).length) return leave();
+      } finally {
+        post.close();
+      }
+      await dispatcher.beforePause(); // reads all of them, and waits for a usage limit
+    }
+  } finally {
+    leave();
+  }
+}
+
 /** Runs the steps to their end, from the top again after each change of direction. Messages are read all along. */
 export async function steered(s: State, steps: () => Promise<unknown>) {
-  mail = reader(s);
+  mail = reader(s, () => drop(s));
   beforePause(() => mail.beforePause());
   // Of the run before: every message it left unread is read again.
   if (s.readsAt || s.unread) update(s, { readsAt: undefined, unread: undefined });

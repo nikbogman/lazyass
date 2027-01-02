@@ -25,7 +25,7 @@ Show what lazyass prints, word for word. Then run `lazyass status <name> --wait`
 
 **Queued**: only so many features run at a time: 3, unless `config.toml` in the lazyass home folder (`~/.lazyass`, or `LAZYASS_HOME`) sets `features`. `queued` is no error and needs no action: the feature starts by itself, and `status --wait` keeps waiting until its run ends. `start`, `resume`, an answer and a message to finished or stuck work may all lead to it; `resume` joins the queue at the end.
 
-**Steer**: a change, an answer to its question, or a question about the work. Finished and stuck work takes one too, and the change goes into the same pull request. So steer the feature you have; start a new one only for something else, or once its pull request is merged or closed. Pass the user's words exactly; lazyass works out which it is.
+**Steer**: a change, an answer to its question, or a question about the work. A paused feature answers too and stays paused; a change to it is built after `resume`. The reply to a change says whether the current task goes on or was stopped. Finished and stuck work takes one too, and the change goes into the same pull request. So steer the feature you have; start a new one only for something else, or once its pull request is merged or closed. Pass the user's words exactly; lazyass works out which it is.
 
 ```sh
 lazyass steer <name> --wait - <<'EOF'

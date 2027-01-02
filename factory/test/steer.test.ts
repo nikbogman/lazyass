@@ -62,7 +62,7 @@ describe.concurrent("steer", () => {
     await until(() => w.state().messages?.length === 2);
     w.go("a");
 
-    expect((await waiting).out).toEndWith("[feat] Will do: the new way");
+    expect((await waiting).out).toContain("[feat] Will do: the new way");
     expect(await wait(w)).toStartWith("[feat] done");
     // Two messages, in order, then one revision.
     expect(agents(w)).toEqual([

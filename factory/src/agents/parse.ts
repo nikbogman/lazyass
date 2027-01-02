@@ -87,7 +87,7 @@ type Reply =
   | { answer: string }
   | { question: string }
   | { ack: string; spec: string; stop: string }
-  | { ack: string; spec: string; recipe: Recipe; why: string; title?: string };
+  | { ack: string; spec: string; recipe: Recipe; why: string; title?: string; drop?: boolean };
 
 /** The Dispatcher's answer to a message: `.lazyass/reply.md`. */
 export function parseReply(reply: string, request: string, forced?: Recipe): Invalid | Reply {
@@ -97,7 +97,9 @@ export function parseReply(reply: string, request: string, forced?: Recipe): Inv
   if (!body) return { error: "It must start with ## Answer, ## Change or ## Question, followed by text." };
   if (kind === "Answer") return { answer: body };
   if (kind === "Question") return { question: body };
-  const [, ack, spec] = /^(?!## )([^\n]+)\n\s*(## Request[\s\S]*)$/.exec(body) ?? [];
+  // The part about the current step may be missing or say anything: only a plain "stop" stops it.
+  const form = /^(?!## )([^\n]+)\n\s*(?:## Current step[ \t]*\n((?:(?!## )[^\n]*\n)*))?(## Request[\s\S]*)$/;
+  const [, ack, current, spec] = form.exec(body) ?? [];
   if (!spec) return { error: "After ## Change come one line of acknowledgement, then the whole spec from ## Request." };
   const checked = checkSpec(spec, request, forced);
   if ("error" in checked) return checked;
@@ -105,7 +107,8 @@ export function parseReply(reply: string, request: string, forced?: Recipe): Inv
     if (/^question:/i.test(checked.stop)) return { error: "To ask the user, write ## Question instead of a spec." };
     return { ack: ack!.trim(), spec, stop: checked.stop };
   }
-  return { ack: ack!.trim(), spec, recipe: checked.recipe, why: checked.why, title: checked.title };
+  const drop = /^stop\.?$/i.test(current?.trim() ?? "") || undefined;
+  return { ack: ack!.trim(), spec, recipe: checked.recipe, why: checked.why, title: checked.title, drop };
 }
 
 type Choice = { label: string; effect: string; example?: string };

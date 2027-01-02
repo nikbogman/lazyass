@@ -1,7 +1,7 @@
 // `lazyass steer`.
 import { parseArgs } from "node:util";
 
-import { existing } from "../actions/shared.ts";
+import { existing, isReading } from "../actions/shared.ts";
 import { steer as steerFeature, type Steered } from "../actions/steer.ts";
 import { alive } from "../lock.ts";
 import { queuedText, reviveApart, userWords } from "./shared.ts";
@@ -10,6 +10,8 @@ function said(name: string, kind: Steered["kind"]): string {
   switch (kind) {
     case "paused":
       return `message saved. It is applied on: lazyass resume ${name}`;
+    case "paused_reading":
+      return `message saved. It is read now, and the thread stays paused until: lazyass resume ${name}`;
     case "continuing":
       return "message saved; continuing.";
     case "queued":
@@ -39,13 +41,18 @@ export async function steer(args: string[]) {
     const s = existing(name);
     const live = s.status === "running" && alive(s);
     if (s.status === "queued" && !alive(s)) await reviveApart(name);
+    const reading = isReading(s);
     const done = existing(name); // read after probing: the run may have just ended
     const message = done.messages?.find((m) => m.id === id);
     if (message) return console.log(`[${name}] ${message.reply}`);
-    if (done.status === "paused" || (s.status === "running" && !live && done.status === "running")) return;
-    if (done.unread && done.status === "running")
+    if (
+      (done.status === "paused" && !reading && !done.unread) ||
+      (s.status === "running" && !live && done.status === "running")
+    )
+      return;
+    if (done.unread && (done.status === "running" || (done.status === "paused" && !reading)))
       throw new Error(`[${name}] the message was not read: the Dispatcher failed. See: lazyass status ${name}`);
-    if (done.status !== "running" && done.status !== "waiting" && done.status !== "queued")
+    if (!["running", "waiting", "queued", "paused"].includes(done.status))
       throw new Error(`[${name}] is ${done.status}; the message was not handled. See: lazyass status ${name}`);
     await Bun.sleep(300);
   }

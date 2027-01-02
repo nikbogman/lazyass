@@ -4,7 +4,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, writeFileSy
 import { join } from "node:path";
 
 import { type ActionCode, ActionError, messageOf } from "../errors.ts";
-import { alive, isUp, lock } from "../lock.ts";
+import { alive, isReaderUp, isUp, lock } from "../lock.ts";
 import { featureDir, home, ROOT } from "../paths.ts";
 import { killTree } from "../process.ts";
 import { takePlace } from "../run/queue.ts";
@@ -117,6 +117,9 @@ function isComing(s: State): boolean {
   }
 }
 
+/** Whether the messages of a paused feature are being read, or will be in a moment. */
+export const isReading = (s: State) => s.status === "paused" && (isReaderUp(s.name) || isComing(s));
+
 /** Launches the process of a feature that was saved as going on by somebody who was killed before launching it. */
 export function relaunch(name: string) {
   const isWithout = (s: State | undefined): s is State =>
@@ -134,14 +137,14 @@ export function relaunch(name: string) {
   launch(name);
 }
 
-/** Stops the run, if there is one, and returns the feature's lock. */
+/** Stops the run, or the reading of a paused one, if there is one, and returns the feature's lock. */
 export async function takeLock(name: string) {
   // Not 0: waiting features look at this lock all the time, and that must not get a process killed.
   let held = lock(name, 100);
   for (let i = 0; !held && i < 50; i++) {
     const s = load(name);
     // Only then is it the run that holds the lock. After a run its pid may belong to any program, and `clean` may hold the lock.
-    if (s?.status === "running" && s.pid) await killTree(s.pid);
+    if (s?.pid && (s.status === "running" || (s.status === "paused" && isReaderUp(name)))) await killTree(s.pid);
     held = lock(name, 200);
   }
   if (!held) throw new ActionError("failed", `[${name}] is busy with another lazyass command. Try again in a moment.`);

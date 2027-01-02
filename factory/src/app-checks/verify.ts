@@ -9,6 +9,7 @@ import { discardNoise, headOf } from "../branch.ts";
 import type { VerifyConfig } from "../config.ts";
 import { messageOf } from "../errors.ts";
 import { featureDir, screenshotDir, worktreeDir } from "../paths.ts";
+import { stoppable } from "../run/end.ts";
 import { between } from "../run/steer.ts";
 import { earlier, type Finding, log, type State, update } from "../state.ts";
 import { findBrowser } from "./chromium.ts";
@@ -87,9 +88,13 @@ export async function verify(s: State, review: Finding[]) {
 
   rmSync(screenshotDir(s.name), { recursive: true, force: true });
   update(s, { phase: "app", appFailure: undefined, app: undefined });
-  const app = await startApp(worktreeDir(s.name), join(featureDir(s.name), "app.log"), config.start);
+  let app: Awaited<ReturnType<typeof startApp>> | undefined;
   try {
-    if ("failure" in app) {
+    // Stopped while it starts, it ends here like any step: that is no failure of the app.
+    await stoppable(s, async (signal) => {
+      app = await startApp(worktreeDir(s.name), join(featureDir(s.name), "app.log"), config.start, signal);
+    });
+    if ("failure" in app!) {
       s.appFailure = app.failure;
       review.push({
         id: NO_START,
@@ -98,9 +103,9 @@ export async function verify(s: State, review: Finding[]) {
         body: "The project's start command did not report the app ready.",
       });
       s.app = { sha, passed: false, notChecked: "the app did not start" };
-    } else review.push(...(await tryChange(s, sha, app.url, config, visible.why)));
+    } else review.push(...(await tryChange(s, sha, app!.url, config, visible.why)));
   } finally {
-    await app.stop();
+    await app?.stop();
     removeProfile(profileOf(s));
     await discardNoise(s); // what the app wrote is never committed
   }

@@ -15,7 +15,7 @@ import {
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { isUp, lockFile } from "../../factory/src/lock.ts";
+import { isReaderUp, isUp, lockFile } from "../../factory/src/lock.ts";
 import { killTree } from "../../factory/src/process.ts";
 import { pauseFile, pending } from "../../factory/src/run/mail.ts";
 import { load, type State } from "../../factory/src/state.ts";
@@ -45,7 +45,10 @@ async function remove(dir: string, waitMs: number) {
         // First, so that none takes a place that comes free. They end by themselves without a state.
         for (const s of states) if (s.status === "queued") rmSync(join(home, "features", s.name, "state.json"));
         // After a run its pid may belong to any program.
-        for (const s of states) if (s.status === "running" && s.pid && isUp(s)) await killTree(s.pid);
+        // A paused one has a process too while it reads a message.
+        for (const s of states)
+          if (s.pid && (s.status === "running" ? isUp(s) : s.status === "paused" && isReaderUp(s.name)))
+            await killTree(s.pid);
       }
       rmSync(dir, { recursive: true, force: true });
     } catch {
@@ -342,6 +345,26 @@ async function main() {
       const thread = await start("yearly-overview", "Show how many films I saw each year.", { build: [{ gate: "g" }] });
       await thread.atGate();
       await killTree(load("yearly-overview")!.pid!);
+    })(),
+    (async () => {
+      // Paused, with a message that was answered since.
+      const thread = await start("films-by-year", "Group my films by year.", {
+        build: [{ gate: "g" }],
+        reply: ["answer: By the year they came out."],
+      });
+      await thread.atGate();
+      await thread.run("pause", "films-by-year", "--now");
+      await thread.run("steer", "films-by-year", "Which year do you mean?");
+      await until(() => load("films-by-year")?.messages?.length);
+    })(),
+    (async () => {
+      // A change that stops the step, and is built.
+      const agents = { build: [{ gate: "g" }, task("feature.txt")], reply: ["stop: Export as a table"] };
+      const thread = await start("films-export", "Export my films.", agents);
+      await thread.atGate();
+      await thread.run("steer", "films-export", "No, as a table instead.");
+      await is("films-export", "done");
+      onGitHub("films-export", "OPEN");
     })(),
     (async () => {
       const agents = { dispatch: ["question"], question: SORTING };
