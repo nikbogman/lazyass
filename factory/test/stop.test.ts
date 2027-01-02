@@ -215,7 +215,8 @@ describe.concurrent("a change that stops the step", () => {
 /** Holds the next `git fetch` of the project: the run is past its last task, with nothing to stop. */
 function holdFetch(w: World) {
   const dir = w.scenario.replaceAll("\\", "/");
-  const gate = `touch "${dir}/at-fetch"\nwhile [ ! -e "${dir}/go-fetch" ]; do sleep 0.1; done\nexec git-upload-pack "$@"\n`;
+  // It gives up once the folder is gone, so a test that fails leaves nothing behind.
+  const gate = `touch "${dir}/at-fetch"\nwhile [ -d "${dir}" ] && [ ! -e "${dir}/go-fetch" ]; do sleep 0.1; done\nexec git-upload-pack "$@"\n`;
   writeFileSync(join(w.scenario, "fetch.sh"), gate);
   sh(w.project, "git", "config", "remote.origin.uploadpack", `sh "${dir}/fetch.sh"`);
 }
