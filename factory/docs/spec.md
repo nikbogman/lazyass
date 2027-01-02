@@ -1,6 +1,6 @@
 # The factory: spec
 
-What the factory does now, and why. What isn't built is in [ideas.md](ideas.md). Setup, config and command examples are in the [README](../README.md), and the words used here in the [glossary](../AGENTS.md#glossary).
+How the factory works, and why, for people who change it. What you type is in [Using lazyass](../../docs/using.md), the settings are in [Config](../../docs/config.md), and what isn't built is in [ideas.md](ideas.md). This page says "feature" for what users know as a thread, as the code does: see the [glossary](../AGENTS.md#glossary).
 
 The problem: steering a coding agent through planning, review and fixes by hand depends on remembering each step, and one long chat gets worse as it fills up. The factory takes one request, works outside the chat, and ends with a pull request.
 
@@ -24,7 +24,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 | **Mapper** | Compares the feature map with the app, for `lazyass map check` | A report | standard | medium |
 
 - **Agent files name a level, never a model**, so that changing vendor or model doesn't touch them. For Claude, `standard` is Sonnet, `strong` is Opus and `max` is Fable. No agent file names `max`; it is used only when chosen.
-- **A level can be chosen,** with `start --level` for one feature or `level` in `.lazyass/config.toml` for a project. The table has the usual levels. The chosen one is a minimum: an agent that needs a higher one keeps it, so `standard` never weakens an agent. `--level` wins over the project's `level`, also when it is lower. With neither, each agent has its usual level. The level of a feature that has started can't be changed.
+- **A level can be [chosen](../../docs/config.md#level)** for one feature or for a project. The table has the usual levels. The chosen one is a minimum, so that `standard` never weakens an agent.
 - **Only the Builder changes code.** The others may write only their own file; the Mapper writes none.
 - **The Dispatcher runs separately from the session you type in.** That session only passes messages, word for word, so the intent isn't lost in a retelling.
 - **The Reviewer and the Verifier can't read the Builders' progress notes.** They judge the result, not what was said about it.
@@ -47,13 +47,13 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 ## The spec of a feature
 
 - Sections: the user's exact words, recipe, title, goal, out of scope, assumptions, and "done when" points that can be checked.
-- **The title** is a short line in the language of the request, for people. The [page](../README.md#the-page) shows it, and it is the title of the pull request; the command, the branch and the API's addresses use the name. A change of direction may change it. If it is missing, longer than 80 characters or not one plain line, the last good one stays, or else the name stands in. That is never a reason to refuse the spec. Without one, a pull request gets its goal as the title.
+- **The title** is a short line in the language of the request, for people. The [page](../../docs/using.md#the-page) shows it, and it is the title of the pull request; the command, the branch and the API's addresses use the name. A change of direction may change it. If it is missing, longer than 80 characters or not one plain line, the last good one stays, or else the name stands in. That is never a reason to refuse the spec. Without one, a pull request gets its goal as the title.
 - An agent's file that is incomplete or in the wrong form is sent back once. The second time the feature is stuck. The Verifier is the exception: the change then counts as not checked.
 - The Planner can send the spec back once, if it doesn't match the user's words or the code.
 - The Reviewer also sees the user's words, so a tidy spec for the wrong thing is caught.
 - Work starts without approval, with its assumptions in the spec and the pull request. The Dispatcher asks first only when a wrong guess would be costly (deleting data, changing a schema, spending money, touching secrets, two really different meanings), or when the request needs a change to something off limits. Each question has a recommended answer.
 - **A question offers 2 to 4 answers,** the recommended one first, each with what it leads to and maybe an example. It is saved as plain text, which `status` prints without control characters, and the API reads the answers from that text. If they can't be read, or the answer can't be picked, the question is only text. The user picks one, adds a note, or answers in their own words: the Dispatcher gets those words as any message.
-- Waiting for an answer ends the run. The answer starts it again, or [queues](#commands) it, so nothing sits open.
+- Waiting for an answer ends the run. The answer starts it again, or [queues](#runs-and-the-queue) it, so nothing sits open.
 
 ## The loop
 
@@ -71,7 +71,7 @@ The problem: steering a coding agent through planning, review and fixes by hand 
 
 A run looks once at `main`, the default branch of `origin`, freshly fetched: after its work is done and before it opens the pull request, in every recipe. Work that is stuck is not updated. Updating only when it matters is an idea from [pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT).
 
-Nothing watches `main` after the run has ended. `lazyass update <name>` updates a finished feature whose pull request is open, in the same way, through the [queue](#commands):
+Nothing watches `main` after the run has ended. `lazyass update <name>` updates a finished feature whose pull request is open, in the same way, through the [queue](#runs-and-the-queue):
 
 - **It changes nothing, and says why,** if no update is needed, the pull request is merged or closed, the worktree is gone, has another branch checked out or uncommitted files, the branch on GitHub has commits the local one lacks, or the feature is neither finished nor stuck only because of a failed update.
 - **The pull request** gets the new commits without a force push, and its title and text are brought up to date. One that was a draft because an update failed leaves draft.
@@ -119,7 +119,7 @@ A message to a finished or stuck feature wakes it up, in the same branch, worktr
 
 ## The Verifier
 
-Config, the start script, the browser's protection and the upkeep of the map are in [app-checks.md](app-checks.md).
+Config, the start command, the browser's protection and the feature map are in [Checking in the app](../../docs/config.md#checking-in-the-app).
 
 - **When:** on `feature` and `bugfix`, after a clean review, in a project with a `[verify]` table, if the Planner or Explorer says the change can be seen. Never on `quick` or `cleanup`.
 - **Something broken by the change** is blocking. A Builder fixes it, then the checks, the review and the Verifier run again, within the same 5 rounds. An app that doesn't start is blocking too.
@@ -137,30 +137,22 @@ A running feature says what it does right now and for how long, on the page and 
 - **Only fixed words, paths inside the worktree and the project's own `check` and `setup` commands.** Never file contents, other arguments, or the name of an off-limits, copied or git-ignored file. Anything else becomes general words, such as "Reading a file".
 - **It is not part of `state.json`:** it changes too often. It is in `live.json` in the feature's folder, written at most once a second, removed when the step ends, and ignored if its run is gone.
 
-## Commands
+## Runs and the queue
 
-| Command | Does |
-|---|---|
-| `start` | Checks that a pull request will be possible (`origin`, `gh` logged in), creates the branch and worktree and starts the run, or queues it. `--from <name>` [builds on another feature](#building-on-another-feature) |
-| `status` | One line per feature, or details of one, with [what a running one does now](#the-live-line), the feature it [builds on](#building-on-another-feature) and its chosen level, if any, and the number, time and cost at API prices of its agent runs. Warns when unfinished features [touch the same files](#commands). `--wait` returns when the run ends, also the run of a queued feature |
-| `steer` | Passes a message to a feature. The Dispatcher decides whether it is a question, an answer or a change. An answer starts the run again, or queues it, and so does a message to [finished or stuck work](#changing-finished-or-stuck-work) |
-| `pause` | Stops after the current task or step. `--now` stops at once. A queued feature is paused at once |
-| `resume` | Continues a feature that is paused, whose run was killed, whose handover failed, or in which lazyass itself failed, or queues it. A queued one keeps its position |
-| `cancel` | Stops at once, commits unfinished work to the branch, closes an open pull request and removes the worktree. Keeps the branch |
-| `update` | [Updates a finished feature from `main`](#updating-from-main) and pushes to its open pull request, or queues it. Says why if it does nothing |
-| `clean` | For every finished feature whose pull request is merged: removes the worktree and the local branch, and keeps the status, log and feature state. Skips a feature with a live run, uncommitted files, edited copied files or commits that are not in the pull request. Other git-ignored files go without a warning |
-| `run` | Internal: waits for a place, then runs a feature to its end. `start`, `resume`, `steer` and `update` start it in the background, and so does a command that [brings back](#commands) a queued feature |
-| `map`, `map check` | Compares the feature map with the code, or with the running app |
-| `app` | Opens a page in the browser that does the same as `start`, `status`, `steer`, `pause`, `resume`, `cancel`, `update` and `clean`. [How to use it](../README.md#the-page) |
-| `install` | Links the skills into Claude Code |
+What each command does is in [Using lazyass](../../docs/using.md). One is internal: `run` waits for a place, then runs a feature to its end. `start`, `resume`, `steer` and `update` start it in the background, and so does a command that brings back a queued feature.
 
+- **`start` checks first** that a pull request will be possible: there is an `origin`, and `gh` is logged in.
 - **Each run is its own process** and survives the session that started it. A lock allows one run per feature.
-- **At most 3 features run** on a machine, across all projects (all under one `LAZYASS_HOME`). The rest are `queued` and start by themselves, first come, first served. The 3 is a guess that has not been measured against usage limits. `map check` doesn't count.
-- **The number can be set** with `features = 5` in `config.toml` in `LAZYASS_HOME` (`~/.lazyass`): a whole number of 1 or more. A missing or empty file, or one without `features`, means 3. The file is read each time a place is given out, also by features already queued. Running features carry on; with a lower number, no new one starts until enough have ended.
-- **A wrong `config.toml`** (invalid TOML, an unknown key or a wrong value) never falls back to 3. `start`, `resume` and a `steer` that needs a place are refused before they change anything. Queued features keep their position and wait until the file is right; `status` shows what is wrong, and `pause` and `cancel` work.
+- **At most 3 features run** on a machine, across all projects (all under one `LAZYASS_HOME`). The rest are `queued`. `map check` doesn't count.
+- **[The number can be set](../../docs/config.md#your-own-settings).** The file is read each time a place is given out. A wrong one never falls back to 3: what needs a place is refused before it changes anything, and queued features keep their position. `status` shows what is wrong, and `pause` and `cancel` work.
 - **Only a live run holds a place,** also while it sleeps for a usage limit or is still pausing after its task. Done, stuck, paused, a question, cancelled or killed frees it.
-- **`start`, `resume`, `update` and `steer` go through the queue,** `steer` only for an answer and for finished or stuck work. A resumed or updated feature joins at the end. `start` still makes the branch and worktree at once, so its errors show at once; no agent, `setup` or check runs while a feature is queued.
+- **`start`, `resume`, `update` and `steer` go through the queue,** `steer` only for an answer and for finished or stuck work. A resumed or updated feature joins at the end; one that is queued already keeps its position. `start` still makes the branch and worktree at once, so its errors show at once; no agent, `setup` or check runs while a feature is queued.
 - **Each queued feature has a waiting process,** which becomes its run. There is no daemon. If that process is gone, say after a reboot, the next `start`, `status`, `pause`, `resume`, `cancel`, `update` or `clean` brings it back, in the same position and with that command's environment.
+- **Features don't share files:** each has its own branch and worktree, from the freshly fetched default branch of `origin`, or with `--from` from [the branch of another feature](#building-on-another-feature).
+- **Overlapping features get a warning.** `status` compares the features of one project that are running, queued, paused or waiting for an answer: the files their plans list under `## Files`, and those their branches have changed in commits. It names the other feature and the shared files, and suggests pausing one until the other is merged. It is only advice: nothing stops or waits by itself.
+
+## Messages
+
 - **A message is read at once,** by the Dispatcher next to whatever runs: another agent, `setup` or the checks. Only while the first spec is being written it waits for it. Several are read one after the other, each knowing the ones before. On a queued one they wait until it runs.
   - **An answer** is shown at once and changes nothing.
   - **A change** shows its reply at once and is made between two steps, also before a new attempt and before a feature ends as finished or stuck. The reply ends with when: after the current task, or that it stopped it and dropped its unfinished work. An update from `main` and a handover are finished first.
@@ -170,8 +162,6 @@ A running feature says what it does right now and for how long, on the page and 
   - **The Dispatcher fails** or reaches a usage limit next to a step: the step goes on. A failure makes the feature stuck once the step is done: a change accepted before stays saved, and the unread messages are read when the feature goes on. `steer`, `status` and the page say so at once. A limit holds only the message, until the run has to wait for it. A pause or a failed handover doesn't wait for it: the message stays unread.
   - A normal pause lets the message be read first. A question stays saved with the message that ended it.
 - **A change of direction** gives a new spec. In `feature`, finished tasks stay and the Planner revises the rest. A bugfix whose cause was already found, or a cleanup whose list was made, continues as a `feature`. Attempts and rounds start again.
-- **Features don't share files:** each has its own branch and worktree, from the freshly fetched default branch of `origin`, or with `--from` from [the branch of another feature](#building-on-another-feature).
-- **Overlapping features get a warning.** `status` compares the features of one project that are running, queued, paused or waiting for an answer: the files their plans list under `## Files`, and those their branches have changed in commits. It names the other feature and the shared files, and suggests pausing one until the other is merged. It is only advice: nothing stops or waits by itself.
 
 ## Permissions
 
@@ -186,16 +176,13 @@ This prevents accidents. It is not a sandbox: `setup` and `check` run code the B
 
 ## Config
 
-`.lazyass/config.toml` in the project; the keys are in the [README](../README.md#connect-a-project).
+The files and their keys are in [Config](../../docs/config.md).
 
 - **`.lazyass/` in a project has the config and the feature map,** both committed. In a worktree the feature state is in that folder too: git ignores it there, and a commit that has any of it is never pushed. A start is refused if the map belongs there and git ignores it, by the rules of the commit it starts from: a new file of it would get lost. An update after which such a rule counts is undone; if it had conflicts, that is checked once they are resolved.
 - **A feature keeps the config it started with.** Only the map is looked for in `.lazyass/map` too, if the project moved it there meanwhile.
 - `lazyass.toml` in the root is from before that, and is read only if there is no `.lazyass/config.toml`. If a project's `.lazyass/` is `~/.lazyass` or `LAZYASS_HOME`, only `lazyass.toml` counts, and its map has to be named and be outside `.lazyass/`. Agents can't read or edit either.
 - It is read once, at `start`, so an agent can't widen its own permissions. An edit, also of `level`, affects only new features.
-- `quickCheck` is optional: one command for the [Builder](#the-loop). Like the rest it is read once, at `start`.
-- `level` (`standard`, `strong` or `max`) is the [minimum level](#agents) for every agent of the project's features, and for the Mapper in `lazyass map check`.
 - Unknown keys are refused, so a typo in `offLimits` can't go unnoticed.
-- `deploy` is only shown in the pull request.
 - Knowledge about the project belongs in its `AGENTS.md`, which the Planner, Explorer and Builder read first.
 
 ## Testing

@@ -29,4 +29,4 @@ Starts a thread: the user says what they want, and how it should be done if they
 - Type something, open another screen and come back: the text is still there.
 
 ## Traps
-- See the README for the number of threads at once: without a free place the new thread waits its turn.
+- Only so many threads run at once (`docs/config.md` says how many): without a free place the new thread waits its turn.
