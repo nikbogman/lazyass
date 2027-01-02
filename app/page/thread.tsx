@@ -405,12 +405,13 @@ const openQuestion = (thread: Thread) => (thread.status === "cancelled" ? undefi
 
 /** What stands under the newest message that has no reply yet. */
 function whenRead(thread: Thread): string | undefined {
+  if (thread.unread) return "Not read: the Dispatcher failed. This is read when the thread goes on.";
   if (thread.status !== "running")
     return thread.actions.includes("resume") ? "This is read once you resume." : undefined;
   if (thread.readsAt) return `The usage limit of Claude is reached. This is read at ${timeOf(thread.readsAt)}.`;
   if (isReading(thread)) return;
   // The first spec is being written, and a message is read with it.
-  return thread.step === "dispatch" ? "This is read after the current step." : "Reading this now.";
+  return thread.step === "dispatch" ? "This is read once the first spec is written." : "Reading this now.";
 }
 
 /** It takes messages again once it goes on. */

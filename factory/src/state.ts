@@ -64,11 +64,11 @@ type Updated = { main: string; base?: string; builder: boolean; movedApp?: strin
 
 /**
  * A change that was read and waits to be applied between two steps. `from`: the id of the first message it is of.
- * `wasDone`: the work was finished when it was asked for. `stop`: it can't be made, which ends the feature.
+ * `wasDone`: the work was finished when it was asked for. `stop`: it can't be made, which ends the feature; a spec next
+ * to it is that of an earlier change that was accepted.
  */
-export type Change = { from: string; wasDone: boolean } & (
-  { stop: string } | { spec: string; recipe: Recipe; why: string; title?: string }
-);
+type NewSpec = { spec: string; recipe: Recipe; why: string; title?: string };
+export type Change = { from: string; wasDone: boolean } & (({ stop: string } & Partial<NewSpec>) | NewSpec);
 
 /** Every status, with what is only there, or always there, in that status. */
 export type Status =
@@ -162,6 +162,14 @@ type Common = {
    */
   messages?: { id: string; words: string; reply: string; question?: string; goal?: string }[];
   change?: Change;
+  /** The id of the message that the open question, or a chain of them, began with. Its outcome doesn't count yet. */
+  openFrom?: string;
+  /** The Dispatcher could not read a message of this run. It is read when the feature goes on. */
+  unread?: boolean;
+  /** The work was finished and pushed, and no change to it is made yet. */
+  finished?: boolean;
+  /** The first Builder of the current task has started: an open question waits until the task is done. */
+  begun?: boolean;
   /** The usage limit holds up the message that is being read, until then. */
   readsAt?: number;
   /** A message woke it up and is being read. A change drops this. */
@@ -300,6 +308,10 @@ const isCommon = shape<Common>({
     listOf(shape({ id: isText, words: isText, reply: isText, question: maybe(isText), goal: maybe(isText) })),
   ),
   change: isChange,
+  openFrom: maybe(isText),
+  unread: maybe(isFlag),
+  finished: maybe(isFlag),
+  begun: maybe(isFlag),
   readsAt: maybe(isNumber),
   ended: maybe(isEnded),
   changedFrom: maybe(isText),
@@ -388,6 +400,7 @@ export function dropQuestion(s: State) {
   if (asked) asked.goal = undefined;
   s.question = undefined;
   s.askedBy = undefined;
+  s.openFrom = undefined;
 }
 
 /** How the reason starts when an error nobody expected ended the run. */
@@ -408,7 +421,7 @@ export function withoutDraft(reason: string): { why: string; line?: string } {
 export const hasEnded = (s: State): s is Extract<State, { status: "done" | "stuck" }> => isOver(s.status);
 
 /** A Builder's next job starts from here: no attempt was made. */
-export const fresh = { attempts: 0, lastFailure: undefined, rejected: undefined };
+export const fresh = { attempts: 0, lastFailure: undefined, rejected: undefined, begun: undefined };
 
 /** The first version had only `quick` and saved no recipe. */
 export const recipeOf = (s: State): Recipe => s.recipe ?? "quick";

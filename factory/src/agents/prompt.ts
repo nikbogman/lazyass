@@ -15,9 +15,10 @@ export const titlePart = (s: State) => s.title && `## The title so far\n${s.titl
 
 /** For every agent that is shown the request. */
 export function said(s: State) {
-  // Those of a change that is not applied yet are not part of what is built now.
+  // Neither a change that is not applied yet nor an open question is part of what is built now.
   const all = s.messages ?? [];
-  const until = s.change ? all.findIndex((m) => m.id === s.change?.from) : all.length;
+  const from = s.change?.from ?? s.openFrom;
+  const until = from === undefined ? all.length : all.findIndex((m) => m.id === from);
   const messages = all.slice(0, until);
   return messages.length
     ? `## The user's later messages (their exact words, oldest first; where they differ from the request, the later one wins)\n${messages.map((m, i) => `### Message ${i + 1}\n${m.words}`).join("\n\n")}`

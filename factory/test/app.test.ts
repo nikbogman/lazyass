@@ -1155,7 +1155,7 @@ describe.skipIf(!installed)("the page", () => {
         reply: [`question: ${question} Recommended: no`, "change"],
       },
     });
-    const wait = () => w.cli(["status", "feat", "--wait"]);
+    const wait = () => w.atRest();
     await w.cli(["start", "--name", "feat", "--recipe", "feature", "add the feature"]);
     await w.atGate("p");
     await w.cli(["steer", "feat", "hm"]);

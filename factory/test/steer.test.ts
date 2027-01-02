@@ -119,7 +119,7 @@ describe.concurrent("steer", () => {
 
     const why = await w.cli(["steer", "feat", "--wait", "why?"]);
     expect(why.out).toBe("[feat] message saved; continuing.\n[feat] Because old ones clutter.");
-    expect(await wait(w)).toStartWith("[feat] waiting for an answer: Delete the old scores too?");
+    expect(await w.atRest()).toStartWith("[feat] waiting for an answer: Delete the old scores too?");
 
     await steer(w, "yes, delete them");
     expect(await wait(w)).toStartWith("[feat] done");
@@ -140,7 +140,7 @@ describe.concurrent("steer", () => {
     await w.atGate("a");
     await steer(w);
     w.go("a");
-    expect(await wait(w)).toStartWith("[feat] waiting for an answer: Drop the table? Recommended: no");
+    expect(await w.atRest()).toStartWith("[feat] waiting for an answer: Drop the table? Recommended: no");
     expect(agents(w)).toEqual(["dispatcher", "planner", "builder", "reply"]);
     expect(w.state().task).toBe(1);
     expect((await w.cli(["cancel", "feat"])).out).toContain("[feat] cancelled");

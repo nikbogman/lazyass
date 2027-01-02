@@ -160,7 +160,7 @@ export async function handover(s: State) {
     const blocked = s.blocked && [withoutDraft(s.blocked).why, line].filter(Boolean).join("\n");
     // From here on it is stuck work like any other: putting it back as it was is work too.
     const changedFrom = s.blocked && (await hasNewWork(s)) ? undefined : s.changedFrom;
-    update(s, { prUrl, blocked, changedFrom }); // a cancel from here on closes it
+    update(s, { prUrl, blocked, changedFrom, finished: !blocked }); // a cancel from here on closes it
   } catch (e) {
     if (e instanceof Redirect || e instanceof Halt) throw e;
     const failure = handoverFailure(s, e);

@@ -91,7 +91,7 @@ export async function buildUntilGreen(
   while (s.attempts < o.attempts) {
     // A task's retries belong to the task, so a pause waits for them. A message doesn't.
     await (s.attempts ? readMail(s) : between(s));
-    update(s, { phase: "build", green: false });
+    update(s, { phase: "build", green: false, begun: true });
     const retry = s.lastFailure && `## The last attempt failed these checks\n${s.lastFailure}`;
     await runBuilder(s, { ...o, retry });
     const failure = (await o.beforeChecks?.()) ?? (await runChecks(s));
@@ -99,6 +99,7 @@ export async function buildUntilGreen(
     s.lastFailure = failure;
     if (!failure) {
       s.attempts = 0;
+      s.begun = undefined;
       s.green = true;
       return;
     }

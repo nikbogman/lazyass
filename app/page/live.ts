@@ -32,6 +32,7 @@ const isThread = shape<Thread>({
   notes: isTexts,
   limitUntil: maybe(isNumber),
   readsAt: maybe(isNumber),
+  unread: maybe(isFlag),
   recipe: maybe(isText),
   why: maybe(isText),
   from: maybe(isText),

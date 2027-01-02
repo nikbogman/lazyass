@@ -42,9 +42,17 @@ function warning(s: State, { other, files }: Overlap): string {
 }
 
 /** A question that can be answered while the work goes on: no answer to it is on its way. */
-const isOpen = (s: State, pending: Details["pending"]) =>
+const isOpen = (s: State, pending: number) =>
   // A woken one has nothing else to do, so it is about to wait for the answer.
-  s.status === "running" && !s.ended && s.question !== undefined && !pending.length;
+  s.status === "running" && !s.ended && s.question !== undefined && !pending;
+
+/** Why a message is not read at once, if it isn't. */
+function held(s: State) {
+  if (s.unread) return "It could not be read: the Dispatcher failed. It is read when the thread goes on.";
+  if (s.status !== "running") return;
+  if (s.readsAt) return `It is read once the usage limit allows, ${new Date(s.readsAt).toLocaleString()}.`;
+  if (!s.ended && s.phase === "dispatch") return "It is read once the first spec is written.";
+}
 
 const details = ({ state: s, overlaps: others, pending, runs, live }: Details) =>
   [
@@ -52,15 +60,12 @@ const details = ({ state: s, overlaps: others, pending, runs, live }: Details) =
     s.status === "waiting" && s.question.includes("\n")
       ? `[${s.name}] waiting for an answer: ${s.question}\n`
       : summary(s),
-    isOpen(s, pending) && s.question?.includes("\n") && `\n${s.question}\n`,
+    isOpen(s, pending.length) && s.question?.includes("\n") && `\n${s.question}\n`,
     live && `Now: ${live.text} (${duration(Date.now() - live.since)})`,
     ...others.map((o) => warning(s, o)),
     s.status === "stuck" && s.reason,
     ...pending.map((m) => `Message not handled yet: ${m.words}`),
-    s.status === "running" &&
-      pending.length > 0 &&
-      s.readsAt &&
-      `It is read once the usage limit allows, ${new Date(s.readsAt).toLocaleString()}.`,
+    pending.length > 0 && held(s),
     s.why && `Recipe: ${s.why}`,
     s.config.level && `Level: ${s.config.level}`,
     s.from && `Builds on: ${s.from}`,
@@ -88,11 +93,7 @@ export async function status(args: string[]) {
   if (name) {
     let s = existing(name);
     // A question ends the wait too: it can be answered now.
-    const isAsked = () =>
-      isOpen(
-        s,
-        pending(s).map((id) => ({ id, words: "" })),
-      );
+    const isAsked = () => isOpen(s, pending(s).length);
     while (values.wait && (s.status === "queued" || (s.status === "running" && alive(s) && !isAsked()))) {
       if (s.status === "queued" && !alive(s)) await reviveApart(name);
       await Bun.sleep(500);

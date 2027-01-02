@@ -133,6 +133,7 @@ export function threadOf({ state, overlaps, pending, runs, live }: Details, proj
     assumptions: items(sections["Assumptions"]),
     limitUntil,
     readsAt: s.status === "running" && !stopped && pending.length ? s.readsAt : undefined,
+    unread: pending.length ? s.unread : undefined,
     recipe: s.recipe ?? s.forced,
     why: withoutBuilder(s, s.why),
     from: s.from,

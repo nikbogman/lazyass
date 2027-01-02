@@ -66,7 +66,7 @@ export async function updateFeature(o: { name: string }): Promise<Updated> {
     if ("why" in found) return { kind: "refused", ...found };
     source = found.source;
     places(); // a wrong config.toml is refused before anything is changed
-    update(s, { onlyUpdate: true, phase: "update" });
+    update(s, { onlyUpdate: true, finished: true, phase: "update" });
     got = takePlace(s);
   } finally {
     held.close();

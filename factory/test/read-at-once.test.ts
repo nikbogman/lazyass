@@ -1,6 +1,6 @@
 // A message is read while the work goes on: what the Dispatcher says shows at once, and a change waits for the step.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { killTree } from "../src/process.ts";
@@ -293,5 +293,231 @@ describe.concurrent("read next to any step", () => {
     w.go("s");
     expect(await wait(w)).toStartWith("[feat] done");
     expect(w.state().spec).toContain("## Goal\nThe new way");
+  });
+});
+
+const TOO_BIG = "## Change\nWill do: all of it\n\n## Request\nadd the feature\n\n## Recipe\ntoo big: it is five apps\n";
+const untilWaiting = (w: World) => until(() => w.state().status === "waiting", 150_000);
+const ofBuilder = (w: World) => agents(w).filter((a) => a === "builder").length;
+
+describe.concurrent("a reading and the moment the run acts on", () => {
+  test("resume keeps what a stopped Builder left and finishes the task before it asks", async () => {
+    const w = held({
+      reply: [QUESTION, "change"],
+      build: [{ write: { "extra.txt": "x" }, gate: "a" }, { ...task1, gate: "b" }, task2, task2],
+    });
+    await start(w);
+    await w.atGate("a");
+    await steer(w, "hm");
+    await handled(w, 1);
+    await w.cli(["pause", "feat", "--now"]);
+    await w.cli(["resume", "feat"]);
+    await w.atGate("b"); // the task goes on, with the question open
+    await steer(w, "no");
+    await handled(w, 2);
+    w.go("b");
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(w.state().setupFiles).toEqual([]);
+    expect(w.files(w.origin, "lazyass/feat")).toContain("extra.txt");
+  });
+
+  test("a resumed task with an open question is finished, and then it waits", async () => {
+    const w = held({ reply: [QUESTION], build: [{ write: { "extra.txt": "x" }, gate: "a" }, task1] });
+    await start(w);
+    await w.atGate("a");
+    await steer(w, "hm");
+    await handled(w, 1);
+    await w.cli(["pause", "feat", "--now"]);
+    await w.cli(["resume", "feat"]);
+    await untilWaiting(w);
+    expect(w.state().task).toBe(1);
+    expect(ofBuilder(w)).toBe(2);
+  });
+
+  test("a failed Dispatcher never ends as done, and keeps the change it accepted", async () => {
+    const w = held({ reply: ["change: Stars", "Sure!", "Sure!"] });
+    await start(w);
+    await w.atGate("a");
+    await steer(w, "stars");
+    await handled(w, 1);
+    await steer(w, "and delete the export");
+    await until(() => w.state().unread, 150_000);
+    expect(await steer(w, "third message")).toContain("It is not read now: the Dispatcher failed.");
+    expect(await status(w)).toContain("It could not be read: the Dispatcher failed.");
+    w.go("a");
+    expect(await wait(w)).toStartWith("[feat] stuck: The Dispatcher's reply.md was rejected twice.");
+    expect(w.state().change.spec).toContain("## Goal\nStars");
+    expect(words(w)).toEqual(["stars"]);
+    await steer(w, "go on");
+    expect(await wait(w)).toStartWith("[feat] done");
+    expect(words(w)).toEqual(["stars", "and delete the export", "third message", "go on"]);
+    expect(w.state().unread).toBeUndefined();
+  });
+
+  test("a message sent while the first spec is written is said to be read after it", async () => {
+    const w = world({ scenario: { dispatch: [{ kind: "ok", gate: "d" }] } });
+    await start(w);
+    await w.atGate("d");
+    expect(await steer(w, "stars")).toContain("It is read once the first spec is written.");
+    expect(await status(w)).toContain("It is read once the first spec is written.");
+    w.go("d");
+    expect(await wait(w)).toStartWith("[feat] done");
+  });
+
+  test("paused during an update from main, once the message is read", async () => {
+    // With a review: the last place an update can pause at.
+    const w = world({
+      scenario: {
+        dispatch: ["feature"],
+        build: [task1, task2, { ...task1, gate: "a" }],
+        reply: [{ gate: "m", text: "change" }],
+      },
+    });
+    await w.feature();
+    commitToMain(w.project, { "feature.txt": "bad" }, "conflict");
+    await w.cli(["update", "feat"]);
+    await w.atGate("a");
+    await steer(w, "stars");
+    await w.atGate("m");
+    await w.cli(["pause", "feat"]);
+    w.go("a");
+    await Bun.sleep(5000);
+    expect(w.state().status).toBe("running");
+    const { pid } = w.state();
+    w.go("m");
+    await until(() => w.state().status === "paused", 150_000);
+    expect(words(w)).toEqual(["stars"]);
+    await until(() => !running(pid), 15_000);
+    expect((await w.cli(["cancel", "feat"])).code).toBe(0);
+  });
+
+  test("paused while the Builder sleeps for a limit, once the message is read", async () => {
+    const w = world({
+      scenario: { build: [{ limit: 3_600_000 }], reply: [{ gate: "m", text: "change" }] },
+    });
+    await start(w);
+    await until(() => w.state().limitUntil, 150_000);
+    await steer(w, "stars");
+    await w.atGate("m");
+    const pausing = w.cli(["pause", "feat"]);
+    await Bun.sleep(3000);
+    expect(w.state().status).toBe("running");
+    const { pid } = w.state();
+    w.go("m");
+    await pausing;
+    expect(w.state().status).toBe("paused");
+    expect(words(w)).toEqual(["stars"]);
+    await until(() => !running(pid), 15_000);
+    expect((await w.cli(["resume", "feat"])).out).toContain("resumed");
+    expect(await wait(w)).toStartWith("[feat] done");
+  });
+
+  test("paused while both wait for a limit", async () => {
+    const w = world({ scenario: { build: [{ limit: 3_600_000 }], reply: [{ limit: 3_600_000 }] } });
+    await start(w);
+    await until(() => w.state().limitUntil, 150_000);
+    await steer(w, "stars");
+    await until(() => w.state().readsAt, 150_000);
+    const { pid } = w.state();
+    await w.cli(["pause", "feat"]);
+    expect(w.state().status).toBe("paused");
+    await until(() => !running(pid), 15_000);
+    expect(w.state().messages).toBeUndefined();
+  });
+
+  test("a failed handover does not wait for a limit that comes while it waits", async () => {
+    const w = world({ scenario: { build: [{ ...task1, gate: "a" }], reply: [{ gate: "m", limit: 3_600_000 }] } });
+    const dir = w.scenario.replaceAll("\\", "/");
+    const hook = join(w.origin, "hooks", "pre-receive");
+    await start(w);
+    await w.atGate("a");
+    writeFileSync(
+      hook,
+      `#!/bin/sh\ntouch '${dir}/at-push'\nwhile [ ! -f '${dir}/go-push' ]; do sleep 0.1; done\nexit 1\n`,
+    );
+    chmodSync(hook, 0o755);
+    w.go("a");
+    await w.atGate("push");
+    await steer(w, "stars");
+    await w.atGate("m");
+    w.go("push");
+    await Bun.sleep(3000); // the run waits for the message by now
+    w.go("m");
+    await until(() => w.state().status === "stuck", 30_000);
+    expect(w.state().messages).toBeUndefined();
+  });
+
+  test("a question asked during an update and answered after it is a change to finished work", async () => {
+    // The work, the repair of the conflict, then the change, which changes nothing.
+    const w = gated("check", [task1, task1, {}]);
+    const ask = join(w.scenario, "scenario.json");
+    writeFileSync(ask, JSON.stringify({ build: [task1, task1, {}], reply: [QUESTION, "change"] }));
+    await w.feature();
+    commitToMain(w.project, { "feature.txt": "bad" }, "conflict");
+    writeFileSync(join(w.scenario, "hold"), "");
+    await w.cli(["update", "feat"]);
+    await w.atGate("s");
+    await steer(w, "hm");
+    await handled(w, 1);
+    w.go("s");
+    await untilWaiting(w);
+    await steer(w, "no");
+    expect(await wait(w)).toStartWith("[feat] stuck: The Builder changed nothing.");
+  });
+
+  test("too big on top of an accepted change keeps the accepted one", async () => {
+    const w = held({ reply: ["change: Gold stars", TOO_BIG, "answer: Fine."] });
+    await start(w);
+    await w.atGate("a");
+    await steer(w, "gold stars");
+    await steer(w, "and five apps");
+    await handled(w, 2);
+    w.go("a");
+    expect(await wait(w)).toStartWith("[feat] stuck: too big");
+    expect(w.state().spec).toContain("## Goal\nGold stars");
+    await steer(w, "what now?");
+    await handled(w, 3);
+    expect(replies(w)[2].prompt).toContain("## Goal\nGold stars");
+  });
+
+  test("a judge does not see a message whose question is open, or its answer before the change", async () => {
+    const w = held({ reply: [QUESTION, "change"], build: [{ ...task1, gate: "a" }, task2, task2] });
+    await start(w);
+    await w.atGate("a");
+    await steer(w, "drop the old table");
+    await handled(w, 1);
+    await steer(w, "no, keep it");
+    await handled(w, 2);
+    w.go("a");
+    expect(await wait(w)).toStartWith("[feat] done");
+    const calls = w.calls();
+    const planners = calls.filter((c) => c.agent === "planner");
+    expect(planners.at(-1).prompt).toContain("drop the old table");
+    // The review is after the change, so it has both.
+    expect(calls.find((c) => c.agent === "reviewer").prompt).toContain("no, keep it");
+  });
+
+  test("an update's Reviewer does not see a message whose question is open", async () => {
+    const w = gated("check", [task1, task1]);
+    writeFileSync(
+      join(w.scenario, "scenario.json"),
+      JSON.stringify({ dispatch: ["feature"], build: [task1, task2, task1], reply: [QUESTION] }),
+    );
+    await w.feature();
+    const before = w.calls().length;
+    commitToMain(w.project, { "feature.txt": "bad" }, "conflict");
+    writeFileSync(join(w.scenario, "hold"), "");
+    await w.cli(["update", "feat"]);
+    await w.atGate("s");
+    await steer(w, "drop the old table");
+    await handled(w, 1);
+    w.go("s");
+    await untilWaiting(w);
+    const reviews = w
+      .calls()
+      .slice(before)
+      .filter((c) => c.agent === "reviewer");
+    expect(reviews.length).toBeGreaterThan(0);
+    for (const r of reviews) expect(r.prompt).not.toContain("drop the old table");
   });
 });

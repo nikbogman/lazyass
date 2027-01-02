@@ -19,6 +19,8 @@ export type Steered = {
     | "queued" // the same, once there is a place
     | "in_queue" // once the feature, which was queued already, runs
     | "running" // at once; a change is made before the next step
+    | "after_spec" // once the first spec is written
+    | "unread" // not by this run: its Dispatcher failed
     | "dead"; // on resume: the run stopped unexpectedly
 };
 
@@ -111,7 +113,9 @@ function deliver({ name, words, id: sender }: Message, isLookedAt: boolean): Out
     if (before) relaunch(name);
     if (s.status === "paused") return { id, kind: "paused" };
     if (s.status === "queued") return { id, kind: "in_queue" };
-    return { id, kind: alive(s) ? "running" : "dead" };
+    if (!alive(s)) return { id, kind: "dead" };
+    if (s.unread) return { id, kind: "unread" };
+    return { id, kind: !s.ended && s.phase === "dispatch" ? "after_spec" : "running" };
   } finally {
     mail.close();
   }

@@ -7,7 +7,7 @@ import { withRecipe } from "../agents/parse.ts";
 import { changedRecipe } from "../agents/roles.ts";
 import { hasChanges, headOf } from "../branch.ts";
 import { fresh, LEFT_OUT, MAYBE_READY, type State, type Status, update } from "../state.ts";
-import { block, Blocked, Halt, pauseIfAsked, Redirect } from "./end.ts";
+import { beforePause, block, Blocked, Halt, pauseIfAsked, Redirect } from "./end.ts";
 import { mailLock, pauseFile } from "./mail.ts";
 import { dropText, markStuck } from "./pull-request.ts";
 import { type Reader, reader } from "./reading.ts";
@@ -20,7 +20,8 @@ let mail: Reader;
 let taken: State["change"];
 let isApplying = false;
 
-const isDue = (s: State) => !!s.change && s.change !== taken;
+// After a failed reading the change stays saved, for when the feature goes on.
+const isDue = (s: State) => !!s.change && s.change !== taken && !mail.isBroken();
 
 /** Makes the change that was read: what is left is built again, with fresh attempts and review rounds. */
 async function apply(s: State) {
@@ -29,6 +30,12 @@ async function apply(s: State) {
   s.updateFailed = undefined;
   s.onlyUpdate = undefined;
   if ("stop" in change) {
+    // An accepted change keeps its spec, which the next message is read with.
+    const { spec, recipe, why, title = s.title } = change;
+    if (spec) {
+      writeFileSync(stateFile(s, "spec.md"), spec);
+      Object.assign(s, { spec, recipe, why, title, replan: !!s.plan });
+    }
     taken = change;
     block(s, `${change.stop}\nTo go on, say what to do instead: lazyass steer ${s.name} <words>`);
   }
@@ -50,6 +57,7 @@ async function apply(s: State) {
     dropText(s.name);
     update(s, {
       change: undefined,
+      finished: undefined,
       ended: undefined,
       changedFrom: change.wasDone ? await headOf(s) : s.changedFrom,
       spec,
@@ -87,20 +95,21 @@ export async function readMail(s: State) {
 export async function between(s: State) {
   if (s.updating) return pauseIfAsked(s);
   await mail.settle(); // a pause lets the message be read first
-  pauseIfAsked(s);
+  await pauseIfAsked(s);
   await apply(s);
-  if (s.question) await ask(s, s.question);
+  // A task that was begun is finished first, unless the work is stuck.
+  if (s.question && (!s.begun || s.blocked) && !mail.isBroken()) await ask(s, s.question);
 }
 
 type End = Status & { phase?: State["phase"]; ended?: undefined };
 /** Saves how the run ends, but only once no message is left to handle. `end` is asked then: a message can change it. */
 export async function finish(s: State, end: () => End) {
-  const asks = () => s.question !== undefined && end().status !== "waiting";
+  const asks = () => s.question !== undefined && end().status !== "waiting" && !mail.isBroken();
   for (;;) {
     const held = mailLock(s.name);
     try {
       if (!mail.isBusy() && !isDue(s) && !asks()) {
-        update(s, { ...end(), change: undefined });
+        update(s, { ...end(), change: mail.isBroken() && s.change !== taken ? s.change : undefined });
         rmSync(pauseFile(s.name), { force: true });
         return;
       }
@@ -135,12 +144,14 @@ async function endBlocked(s: State, reason: string) {
 }
 
 /** For an end that does not go through `finish`: the message being read is saved first. */
-export const quiet = () => mail.quiet();
+export const quiet = () => mail.stop();
 
 /** Runs the steps to their end, from the top again after each change of direction. Messages are read all along. */
 export async function steered(s: State, steps: () => Promise<unknown>) {
   mail = reader(s);
-  s.readsAt = undefined; // a killed run may have left one
+  beforePause(() => mail.beforePause());
+  // Of the run before: every message it left unread is read again.
+  if (s.readsAt || s.unread) update(s, { readsAt: undefined, unread: undefined });
   const look = setInterval(() => {
     // The first Dispatcher writes the spec that a message is read with. An ended one reads before anything else.
     if (s.status === "running" && !s.ended && s.phase !== "dispatch" && !isApplying) mail.look();

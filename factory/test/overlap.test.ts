@@ -55,7 +55,7 @@ describe.concurrent("overlap", () => {
     await waiting.atGate();
     await waiting.run("steer", "q", "hm?");
     waiting.go();
-    expect(await waiting.run("status", "q", "--wait")).toStartWith("[q] waiting");
+    expect(await waiting.atRest()).toStartWith("[q] waiting");
 
     const running = w.own("r", quick("feature.txt"));
     const others = [w.own("s", quick("s.txt")), w.own("t", quick("t.txt"))];

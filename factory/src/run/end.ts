@@ -49,7 +49,13 @@ export async function undoUpdate(s: State, patch?: Parameters<typeof update>[1])
   update(s, { ...undoable(s.updating), green: true, ...fresh, updating: undefined, ...patch });
 }
 
-export function pauseIfAsked(s: State) {
+let readFirst = async () => {};
+/** A run that reads messages says here how it reads what is left before it pauses. */
+export const beforePause = (read: () => Promise<void>) => (readFirst = read);
+
+export async function pauseIfAsked(s: State) {
+  if (!existsSync(pauseFile(s.name))) return;
+  await readFirst(); // "paused" is saved last: from then on the run is over
   const mail = mailLock(s.name);
   try {
     if (!existsSync(pauseFile(s.name))) return;
@@ -65,7 +71,7 @@ export function pauseIfAsked(s: State) {
 export async function waitForLimit(s: State, until: number) {
   update(s, { status: "running", limitUntil: until });
   while (Date.now() < until) {
-    pauseIfAsked(s);
+    await pauseIfAsked(s);
     await Bun.sleep(200);
   }
   update(s, { status: "running", limitUntil: undefined });

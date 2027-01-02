@@ -68,6 +68,8 @@ export type Thread = {
   limitUntil?: number;
   /** A usage limit holds up the message that is being read, until then. The work goes on. */
   readsAt?: number;
+  /** The Dispatcher failed at a message. It is read when the thread goes on. */
+  unread?: boolean;
   recipe?: string;
   /** Why this recipe. */
   why?: string;
