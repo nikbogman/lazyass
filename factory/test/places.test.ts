@@ -127,7 +127,7 @@ async function refused(w: World) {
   expect(sh(w.project, "git", "worktree", "list").split("\n")).toHaveLength(1);
   expect(sh(w.project, "git", "branch", "--list", "lazyass/*")).toBe("");
   expect(existsSync(join(w.home, "features", "feat", "feature-state"))).toBe(false);
-  expect((await w.cli(["status"])).out).toBe("No features yet.");
+  expect((await w.cli(["status"])).out).toBe("No threads yet.");
   return r.err;
 }
 

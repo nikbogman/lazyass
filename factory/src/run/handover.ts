@@ -37,10 +37,10 @@ function buildsOn(s: State, target: string) {
   const open = parentOf({ from: s.from, base: target });
   return blocks(
     open &&
-      `## Builds on\nThis builds on the feature \`${open}\`: ${load(open)?.prUrl}\nThat pull request has to be merged first.`,
+      `## Builds on\nThis builds on the thread \`${open}\`: ${load(open)?.prUrl}\nThat pull request has to be merged first.`,
     // Only a stuck one: any other is updated before its pull request.
     target !== s.base &&
-      `## Built on a merged feature\n\`${parentOf(s)}\` was merged, and this stuck work was not updated. The diff may also show the work of that feature.`,
+      `## Built on a merged thread\n\`${parentOf(s)}\` was merged, and this stuck work was not updated. The diff may also show the work of that thread.`,
   );
 }
 

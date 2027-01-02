@@ -99,8 +99,8 @@ describe.concurrent("start", () => {
     const { out: kept } = await w.cli(["start", "Con"]);
     for (const out of [digits, kept]) expect(out).toMatch(/^\[request-\d{8}-\d{6}(-\d)?\] started in /);
     // Only a missing name is made up.
-    expect((await w.cli(["start", "--name", "", words])).err).toStartWith('Invalid feature name ""');
-    expect((await w.cli(["start", "--name", "сортиране", words])).err).toStartWith("Invalid feature name");
+    expect((await w.cli(["start", "--name", "", words])).err).toStartWith('Invalid thread name ""');
+    expect((await w.cli(["start", "--name", "сортиране", words])).err).toStartWith("Invalid thread name");
   });
 
   test("takes a project by path or as a folder next to the clone", async () => {
@@ -124,8 +124,8 @@ describe.concurrent("start", () => {
       expect(r.code).toBe(1);
       expect(r.err).toContain(message);
     };
-    await fails(["--name", "../x", "add it"], "Invalid feature name");
-    await fails(["--name", "Feat", "add it"], "Invalid feature name");
+    await fails(["--name", "../x", "add it"], "Invalid thread name");
+    await fails(["--name", "Feat", "add it"], "Invalid thread name");
     await fails([], "What should be done?");
     const config = async (value: unknown, message: string) => {
       write(w.project, { ".lazyass/config.toml": typeof value === "string" ? value : toml(value as object) });
@@ -146,7 +146,7 @@ describe.concurrent("start", () => {
     Bun.spawnSync(["git", "rm", "-q", "-f", ".lazyass/config.toml"], { cwd: w.project });
     await fails(["add it"], 'check = ["bun test"]');
     expect(existsSync(join(w.home, "features", "feat"))).toBe(false);
-    expect((await w.cli(["status"])).out).toBe("No features yet.");
+    expect((await w.cli(["status"])).out).toBe("No threads yet.");
   });
 
   test("refuses a project that can't get a pull request, before it creates anything", async () => {

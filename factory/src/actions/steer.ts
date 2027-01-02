@@ -104,7 +104,7 @@ function deliver({ name, words, id: sender }: Message, isLookedAt: boolean): Out
       });
     if (refused === "ended")
       throw new ActionError("not_allowed", `[${name}] this thread has ended.`, {
-        full: `[${name}] is ${s.status} and can't be steered. Start a new feature: lazyass start --name <new-name> <what to do>`,
+        full: `[${name}] is ${s.status} and can't be steered. Start a new thread: lazyass start --name <new-name> <what to do>`,
       });
     if (wakesUp(s) && !isLookedAt) return "look_first";
     if (wakesUp(s) || s.status === "waiting") places(); // it needs a place: a wrong config.toml refuses it unsaved

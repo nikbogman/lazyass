@@ -145,7 +145,7 @@ describe.concurrent("steer", () => {
     expect(w.state().task).toBe(1);
     expect((await w.cli(["cancel", "feat"])).out).toContain("[feat] cancelled");
     expect((await w.cli(["steer", "feat", "no"])).err).toContain(
-      "[feat] is cancelled and can't be steered. Start a new feature",
+      "[feat] is cancelled and can't be steered. Start a new thread",
     );
   });
 

@@ -2,7 +2,7 @@
 
 Everyday use, by task. For the settings see [Config](config.md), and for the design and its reasons the [spec](../factory/docs/spec.md).
 
-Each request is a **thread**: one piece of work, with a name, a branch `lazyass/<name>` and a copy of the project. Some messages of the command still say "feature" for it.
+Each request is a **thread**: one piece of work, with a name, a branch `lazyass/<name>` and a copy of the project.
 
 You can do all of this in three ways, on the same work:
 

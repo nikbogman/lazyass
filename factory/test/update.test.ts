@@ -467,7 +467,7 @@ describe.concurrent("lazyass update", () => {
     };
     await refuses("main has not moved.");
     commitToMain(w.project, { "other.txt": "new" });
-    await refuses("nothing in it matters to this feature.");
+    await refuses("nothing in it matters to this thread.");
     commitToMain(w.project, { "notes.txt": theirs });
     pr(w, "MERGED");
     await refuses("its pull request is merged.");
@@ -488,9 +488,9 @@ describe.concurrent("lazyass update", () => {
     await asState({ status: "queued", queuedAt: 1, pid: undefined, spawnedAt: Date.now() }, `is queued: ${looks}`);
     await asState({ status: "paused" }, `is paused: ${looks}`);
     await asState({ status: "waiting", question: "why?" }, `is waiting: ${looks}`);
-    await asState({ status: "cancelled" }, "is cancelled: only a finished feature can be updated.");
+    await asState({ status: "cancelled" }, "is cancelled: only a finished thread can be updated.");
     const stuck = { status: "stuck", reason: "Checks still fail", blocked: "Checks still fail" };
-    await asState(stuck, "is stuck: only a finished feature can be updated.");
+    await asState(stuck, "is stuck: only a finished thread can be updated.");
     await asState(
       { status: "stuck", reason: "Handover failed: no network" },
       "its handover failed. Fix the problem, then: lazyass resume feat",

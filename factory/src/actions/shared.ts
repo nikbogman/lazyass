@@ -28,16 +28,13 @@ export const isName = (name: string) => NAME.test(name);
 
 export function checkName(name: string | undefined): string {
   if (!name || !isName(name))
-    throw new ActionError(
-      "invalid",
-      `Invalid feature name "${name ?? ""}": use a-z, 0-9 and "-", up to 50 characters.`,
-    );
+    throw new ActionError("invalid", `Invalid thread name "${name ?? ""}": use a-z, 0-9 and "-", up to 50 characters.`);
   return name;
 }
 
 export function existing(name: string | undefined): State {
   const s = load(checkName(name));
-  if (!s) throw new ActionError("not_found", `[${name}] no such feature.`);
+  if (!s) throw new ActionError("not_found", `[${name}] no such thread.`);
   return s;
 }
 

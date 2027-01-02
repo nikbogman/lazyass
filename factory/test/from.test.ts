@@ -99,7 +99,7 @@ describe.concurrent("start --from", () => {
     const answer = (state: string) =>
       write(scenario, { "pr.json": JSON.stringify({ state, headRefOid: "0".repeat(40) }) });
 
-    await refused("nobody", "there is no feature");
+    await refused("nobody", "there is no thread");
 
     const gone = w.own("gone", { build: [{ ...done, gate: "g" }] });
     await gone.start();
@@ -203,7 +203,7 @@ describe.concurrent("the handover of a feature that builds on another", () => {
     expect(await f.feat.run(...from("other"))).toStartWith("[new] started");
     expect(await f.wait()).toStartWith("[new] done");
     expect(f.base()).toBe("lazyass/other");
-    expect(f.created().body).toContain(`## Builds on\nThis builds on the feature \`other\`: ${URL}1\n`);
+    expect(f.created().body).toContain(`## Builds on\nThis builds on the thread \`other\`: ${URL}1\n`);
     expect(f.created().body).toContain("has to be merged first");
     expect(f.listed()).toContain("mine.txt");
     expect(f.listed()).not.toContain("theirs.txt");
@@ -319,7 +319,7 @@ describe.concurrent("the handover of a feature that builds on another", () => {
     expect(status).toStartWith("[new] stuck: ");
     expect(f.created().args).toContain("--draft");
     expect(f.base()).toBe("main");
-    expect(f.created().body).toContain("## Built on a merged feature\n`other` was merged");
+    expect(f.created().body).toContain("## Built on a merged thread\n`other` was merged");
   });
 
   test("pushes nothing if an unpushed commit of the other has a forbidden file", async () => {

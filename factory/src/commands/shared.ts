@@ -55,7 +55,7 @@ export async function reviveApart(name: string) {
 export function queuedText() {
   try {
     const n = places();
-    return `${n === 1 ? "1 feature runs" : `${n} features run`} at a time. It starts by itself when a place is free.`;
+    return `${n === 1 ? "1 thread runs" : `${n} threads run`} at a time. It starts by itself when a place is free.`;
   } catch (e) {
     return `It starts once this is fixed: ${messageOf(e)}`;
   }

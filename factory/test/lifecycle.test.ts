@@ -96,7 +96,7 @@ describe.concurrent("lifecycle", () => {
   test("two starts for one name: the second is refused while the first is in its fetch", async () => {
     const w = world();
     const first = await starting(w, "remote.origin.uploadpack", "git-upload-pack");
-    expect((await w.cli(["status"])).out).toBe("No features yet.");
+    expect((await w.cli(["status"])).out).toBe("No threads yet.");
     expect((await w.cli(["start", "--name", "feat", "second"])).err).toBe(
       "[feat] already exists. Pick another --name.",
     );
